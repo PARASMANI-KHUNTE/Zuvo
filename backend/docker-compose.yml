@@ -38,6 +38,7 @@ services:
       - CHAT_SERVICE_URL=http://chat:8007
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
     depends_on:
       - redis
       - jaeger
@@ -50,6 +51,7 @@ services:
       - PORT=8000
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
     depends_on:
       - mongodb
@@ -64,6 +66,7 @@ services:
       - PORT=8001
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
@@ -81,6 +84,7 @@ services:
       - PORT=8002
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
@@ -98,6 +102,7 @@ services:
       - PORT=8003
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME}
       - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY}
       - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET}
@@ -116,6 +121,7 @@ services:
       - PORT=8004
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
       - CORS_ORIGIN=http://localhost:3000
@@ -131,6 +137,7 @@ services:
     environment:
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
@@ -149,6 +156,7 @@ services:
       - PORT=8005
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
@@ -166,6 +174,7 @@ services:
       - PORT=8006
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
@@ -183,6 +192,7 @@ services:
       - PORT=8007
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - AUTH_INTERNAL_URL=http://auth:8000
     depends_on:

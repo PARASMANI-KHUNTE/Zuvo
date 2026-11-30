@@ -22,7 +22,7 @@ const {
 } = require("../controllers/auth");
 const passport = require("passport");
 const { registerSchema, loginSchema } = require("../validations/auth");
-const { authenticate, validator, rateLimiter, logger } = require("@zuvo/shared");
+const { authenticate, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
 
 /**
  * @openapi
@@ -172,7 +172,8 @@ router.get("/profile/:username", rateLimiter(3600, 500), getPublicProfile);
 router.get("/check-username/:username", checkUsername);
 router.get("/check-email/:email", checkEmail);
 
-// Internal route for service-to-service communication
+// Internal routes for service-to-service communication (shared secret required)
+router.use("/internal", requireInternalToken);
 router.get("/internal/user/:id", getInternalUser);
 router.post("/internal/users", getInternalUsers);
 router.get("/internal/users/search", searchInternalUsers);

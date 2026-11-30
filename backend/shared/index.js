@@ -18,7 +18,7 @@ const HealthCheck = require("./infra/health");
 const models = require("./domain/models");
 
 // Domain Layer (Business Rules & Plugins)
-const { authenticate, authorize, optionalAuth } = require("./domain/auth");
+const { authenticate, authorize, optionalAuth, requireInternalToken } = require("./domain/auth");
 const rateLimiter = require("./domain/rateLimiter");
 const security = require("./domain/security");
 const validator = require("./domain/validator");
@@ -52,6 +52,7 @@ module.exports = {
     authenticate,
     authorize,
     optionalAuth,
+    requireInternalToken,
     rateLimiter,
     security,
     validator,

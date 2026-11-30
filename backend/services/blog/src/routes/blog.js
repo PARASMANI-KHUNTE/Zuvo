@@ -8,7 +8,7 @@ const {
     deletePost,
     getInternalPost
 } = require("../controllers/blog");
-const { authenticate } = require("@zuvo/shared");
+const { authenticate, requireInternalToken } = require("@zuvo/shared");
 
 
 
@@ -46,7 +46,8 @@ router.route("/")
     .post(authenticate, createPost)
     .get(getPosts);
 
-// Internal route
+// Internal route (service-to-service only)
+router.use("/internal", requireInternalToken);
 router.get("/internal/:id", getInternalPost);
 
 /**

@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 
 const authenticate = (req, res, next) => {
@@ -46,4 +47,31 @@ const optionalAuth = (req, res, next) => {
     next();
 };
 
-module.exports = { authenticate, authorize, optionalAuth };
+/**
+ * Service-to-service authentication for /internal/* routes.
+ * Compares in constant time and fails closed when no token is configured.
+ */
+const requireInternalToken = (req, res, next) => {
+    const expected = process.env.INTERNAL_SERVICE_TOKEN;
+
+    if (!expected) {
+        return res.status(503).json({
+            success: false,
+            message: "Internal service authentication is not configured"
+        });
+    }
+
+    const provided = Buffer.from((req.headers && req.headers["x-internal-token"]) || "");
+    const secret = Buffer.from(expected);
+
+    if (provided.length !== secret.length || !crypto.timingSafeEqual(provided, secret)) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid internal service token"
+        });
+    }
+
+    next();
+};
+
+module.exports = { authenticate, authorize, optionalAuth, requireInternalToken };

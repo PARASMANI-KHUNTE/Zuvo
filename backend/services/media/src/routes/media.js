@@ -2,7 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { uploadFile, deleteFile, getDownloadUrl, getStreamUrl, compressMedia } = require("../controllers/media");
 const { upload } = require("../configs/cloudinary");
-const { authenticate } = require("@zuvo/shared");
+const { authenticate, requireInternalToken } = require("@zuvo/shared");
 
 /**
  * @openapi
@@ -71,6 +71,7 @@ router.delete("/:publicId", authenticate, deleteFile);
  *       200:
  *         description: Compression scheduled
  */
+router.use("/internal", requireInternalToken);
 router.post("/internal/compress", compressMedia);
 
 module.exports = router;
