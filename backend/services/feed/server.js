@@ -2,6 +2,7 @@ const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
 const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, internalServices, models, HealthCheck } = require("@zuvo/shared");
+const startService = require("./src/startup");
 
 dotenv.config();
 process.env.SERVICE_NAME = "feed-service";
@@ -148,8 +149,13 @@ app.get("/ready", async (req, res) => {
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 8005;
-app.listen(PORT, async () => {
-    await connectDB();
-    await connectRedis();
-    logger.info(`Feed service running on port ${PORT}`);
+startService({
+    connectDB,
+    connectRedis,
+    listen: () => app.listen(PORT, () => {
+        logger.info(`Feed service running on port ${PORT}`);
+    })
+}).catch(err => {
+    logger.error("Feed Service Startup Failed", err);
+    process.exit(1);
 });
