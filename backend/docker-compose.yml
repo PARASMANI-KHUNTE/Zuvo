@@ -52,6 +52,8 @@ services:
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+      - OAUTH_STATE_SECRET=${OAUTH_STATE_SECRET:-dev-oauth-state-secret}
+      - OAUTH_MOBILE_REDIRECT_URIS=${OAUTH_MOBILE_REDIRECT_URIS:-zuvomobile://auth/callback}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
     depends_on:
       - mongodb
