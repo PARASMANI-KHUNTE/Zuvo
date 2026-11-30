@@ -10,9 +10,9 @@ class InternalServiceClient {
 
         // Dedicated Circuit Breakers for inter-service communication
         this._httpGetBreaker = createCircuitBreaker(
-            async ({ url, requestId }) => {
+            async ({ url, requestId, headers }) => {
                 const response = await axios.get(url, {
-                    headers: { "X-Request-ID": requestId },
+                    headers,
                     timeout: timeoutMs
                 });
                 return response.data?.data ?? response.data;
@@ -26,9 +26,9 @@ class InternalServiceClient {
         );
 
         this._httpPostBreaker = createCircuitBreaker(
-            async ({ url, body, requestId }) => {
+            async ({ url, body, requestId, headers }) => {
                 const response = await axios.post(url, body, {
-                    headers: { "X-Request-ID": requestId },
+                    headers,
                     timeout: timeoutMs
                 });
                 return response.data?.data ?? response.data;
@@ -75,9 +75,17 @@ class InternalServiceClient {
         };
     }
 
+    _headers(requestId) {
+        const headers = { "X-Request-ID": requestId };
+        if (process.env.INTERNAL_SERVICE_TOKEN) {
+            headers["X-Internal-Token"] = process.env.INTERNAL_SERVICE_TOKEN;
+        }
+        return headers;
+    }
+
     async _get(url, requestId) {
         try {
-            return await this._httpGetBreaker.fire({ url, requestId });
+            return await this._httpGetBreaker.fire({ url, requestId, headers: this._headers(requestId) });
         } catch (err) {
             logger.error(`Internal call to ${url} failed [Req: ${requestId}]: ${err.message}`, {
                 status: err.response?.status,
@@ -89,7 +97,7 @@ class InternalServiceClient {
 
     async _post(url, body, requestId) {
         try {
-            return await this._httpPostBreaker.fire({ url, body, requestId });
+            return await this._httpPostBreaker.fire({ url, body, requestId, headers: this._headers(requestId) });
         } catch (err) {
             logger.error(`Internal call to ${url} failed [Req: ${requestId}]: ${err.message}`, {
                 status: err.response?.status,

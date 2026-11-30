@@ -133,6 +133,19 @@ const proxyConfig = (prefix, target) => ({
     }
 });
 
+// Internal service routes must never be reachable through the public gateway.
+const internalPrefixes = [
+    "/api/v1/auth/internal",
+    "/api/v1/blogs/internal",
+    "/api/v1/media/internal"
+];
+app.use((req, res, next) => {
+    if (internalPrefixes.some(prefix => req.path.startsWith(prefix))) {
+        return res.status(404).json({ success: false, message: "Not found" });
+    }
+    next();
+});
+
 app.use(createProxyMiddleware(proxyConfig("/api/v1/auth", AUTH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/blogs", BLOG_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/media", MEDIA_SERVICE_URL)));
