@@ -3,6 +3,7 @@ const compression = require("compression");
 const dotenv = require("dotenv");
 const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, internalServices, attachAuthorProfiles, models, HealthCheck } = require("@zuvo/shared");
 const startService = require("./src/startup");
+const { filterVisibleFeedItems } = require("./src/filterFeedItems");
 
 dotenv.config();
 process.env.SERVICE_NAME = "feed-service";
@@ -60,11 +61,17 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
         const cachedFeed = await redisClient.lRange(`user:${userId}:feed`, 0, 50);
 
         if (cachedFeed && cachedFeed.length > 0) {
-            const items = cachedFeed
+            const rawItems = cachedFeed
                 .map(item => {
                     try { return JSON.parse(item); } catch { return null; }
                 })
                 .filter(Boolean);
+            const items = await filterVisibleFeedItems({
+                items: rawItems,
+                userId,
+                Post,
+                HiddenPost
+            });
             const paginated = items.slice(skip, skip + limit);
             return res.status(200).json({
                 success: true,
