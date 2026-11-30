@@ -11,10 +11,107 @@ initTracing(process.env.SERVICE_NAME);
 const tracer = trace.getTracer("worker-service");
 
 
-const STREAM_NAME = "zuvo_tasks";
-const GROUP_NAME = "worker_group";
+const {
+    STREAM_NAME,
+    GROUP_NAME,
+    MAX_RETRIES,
+    LOCK_TTL_SECONDS,
+    RECOVERY_INTERVAL_MS,
+    lockKey,
+    handleTaskFailure,
+    claimStalledTasks
+} = require("./src/taskRecovery");
+
 const CONSUMER_NAME = `worker_${process.pid}`;
 const SEARCH_CACHE_VERSION_KEY = "search:cache:version";
+
+const failTask = (id, task, error, options = {}) => handleTaskFailure({
+    redisClient,
+    publish: MessageBus.publish,
+    id,
+    task,
+    error,
+    ...options
+});
+
+const processStreamMessage = async (id, data, traceparent, { recovered = false } = {}) => {
+    let task;
+    try {
+        task = JSON.parse(data.data);
+    } catch (err) {
+        logger.error(`Task [${id}] has invalid JSON. Moving to DLQ.`, err);
+        await failTask(id, { raw: data.data }, err, { forceDlq: true });
+        return;
+    }
+
+    const isNew = await redisClient.set(lockKey(id), "1", { NX: true, EX: LOCK_TTL_SECONDS });
+    if (!isNew) {
+        // A recovered message may still be locked by a slow worker. Leave it
+        // pending so a later recovery pass can try again instead of dropping it.
+        if (!recovered) {
+            logger.warn(`Task [${id}] already processed or in progress. Skipping.`);
+            await redisClient.xAck(STREAM_NAME, GROUP_NAME, id);
+        } else {
+            logger.warn(`Task [${id}] is still locked by another worker. Leaving it pending.`);
+        }
+        return;
+    }
+
+    task.retries = (task.retries || 0) + 1;
+    const correlationId = task.correlationId || `req_${id}`;
+
+    if (task.retries > MAX_RETRIES) {
+        logger.error(`Task [${id}] [Correlation: ${correlationId}] max retries reached. Moving to DLQ.`);
+        await failTask(id, task, new Error("Max retries exceeded"));
+        return;
+    }
+
+    const parentContext = propagation.extract(context.active(), { traceparent });
+
+    await context.with(parentContext, async () => {
+        await tracer.startActiveSpan(`worker.process.${task.type}`, async (span) => {
+            logger.info(`Processing task [${id}]: ${task.type}`);
+            span.setAttribute("task.id", id);
+            span.setAttribute("task.type", task.type);
+
+            try {
+                const start = process.hrtime();
+                await handleTask(task);
+                const duration = process.hrtime(start);
+                const durationInSeconds = duration[0] + duration[1] / 1e9;
+
+                await redisClient.xAck(STREAM_NAME, GROUP_NAME, id);
+                span.setStatus({ code: 1 }); // Ok
+                logger.info(`Task [${id}] completed in ${durationInSeconds.toFixed(3)}s`);
+            } catch (err) {
+                logger.error(`Task [${id}] failed. Retrying or moving to DLQ.`, err);
+                span.recordException(err);
+                span.setStatus({ code: 2, message: err.message }); // Error
+                await failTask(id, task, err);
+            } finally {
+                span.end();
+            }
+        });
+    });
+};
+
+/** Reclaim messages left pending by crashed or slow consumers. */
+const recoverPendingTasks = async () => {
+    const seenCursors = new Set();
+    let cursor = "0-0";
+
+    while (cursor === "0-0" || (cursor && !seenCursors.has(cursor))) {
+        if (cursor !== "0-0") seenCursors.add(cursor);
+
+        const { nextId, messages } = await claimStalledTasks(redisClient, CONSUMER_NAME, cursor);
+        for (const { id, data } of messages) {
+            await processStreamMessage(id, data, data.traceparent, { recovered: true });
+        }
+
+        if (!nextId || nextId === "0-0" || nextId === cursor) break;
+        cursor = nextId;
+    }
+};
 
 /**
  * Worker logic to process messages from the MessageBus.
@@ -43,11 +140,24 @@ const startWorker = async () => {
 
     logger.info(`Worker ${CONSUMER_NAME} started. Listening for tasks...`);
 
+    // Recover messages that were claimed but never acknowledged (e.g. crash).
+    let recoveryRunning = false;
+    setInterval(async () => {
+        if (recoveryRunning) return;
+        recoveryRunning = true;
+        try {
+            await recoverPendingTasks();
+        } catch (err) {
+            logger.error("Pending task recovery failed", err);
+        } finally {
+            recoveryRunning = false;
+        }
+    }, RECOVERY_INTERVAL_MS);
+
     let retryDelay = 1000;
 
     while (true) {
         try {
-            // Read new messages from the group
             const results = await redisClient.xReadGroup(
                 GROUP_NAME,
                 CONSUMER_NAME,
@@ -55,74 +165,19 @@ const startWorker = async () => {
                 { COUNT: 1, BLOCK: 5000 }
             );
 
-            // Reset delay on successful interaction with Redis
             retryDelay = 1000;
 
             if (results) {
                 for (const stream of results) {
                     for (const message of stream.messages) {
                         const { id, message: data } = message;
-                        const task = JSON.parse(data.data);
-                        const traceparent = data.traceparent;
-
-                        // 1. Idempotency Guard (SETNX with 24h TTL)
-                        const lockKey = `zuvo:worker:processed:${id}`;
-                        const isNew = await redisClient.set(lockKey, "1", { NX: true, EX: 86400 });
-
-                        if (!isNew) {
-                            logger.warn(`Task [${id}] already processed or in progress. Skipping.`);
-                            await redisClient.xAck(STREAM_NAME, GROUP_NAME, id);
-                            continue;
-                        }
-
-                        // Track retries
-                        task.retries = (task.retries || 0) + 1;
-                        const correlationId = task.correlationId || `req_${id}`;
-
-                        if (task.retries > 5) {
-                            logger.error(`Task [${id}] [Correlation: ${correlationId}] max retries reached. Moving to DLQ.`);
-                            await handleFailure(id, task, new Error("Max retries exceeded"));
-                            await redisClient.xAck(STREAM_NAME, GROUP_NAME, id);
-                            continue;
-                        }
-
-                        // Extract remote context
-                        const parentContext = propagation.extract(context.active(), { traceparent });
-
-                        await context.with(parentContext, async () => {
-                            await tracer.startActiveSpan(`worker.process.${task.type}`, async (span) => {
-                                logger.info(`Processing task [${id}]: ${task.type}`);
-                                span.setAttribute("task.id", id);
-                                span.setAttribute("task.type", task.type);
-
-                                try {
-                                    const start = process.hrtime();
-                                    await handleTask(task);
-                                    const duration = process.hrtime(start);
-                                    const durationInSeconds = duration[0] + duration[1] / 1e9;
-
-                                    // Acknowledge the message upon success
-                                    await redisClient.xAck(STREAM_NAME, GROUP_NAME, id);
-                                    span.setStatus({ code: 1 }); // Ok
-
-                                    logger.info(`Task [${id}] completed in ${durationInSeconds.toFixed(3)}s`);
-                                } catch (err) {
-                                    logger.error(`Task [${id}] failed. Moving to DLQ.`, err);
-                                    span.recordException(err);
-                                    span.setStatus({ code: 2, message: err.message }); // Error
-                                    await handleFailure(id, task, err);
-                                } finally {
-                                    span.end();
-                                }
-                            });
-                        });
+                        await processStreamMessage(id, data, data.traceparent);
                     }
                 }
             }
         } catch (err) {
             logger.error(`Worker loop error. Retrying in ${retryDelay}ms...`, err);
             await new Promise(resolve => setTimeout(resolve, retryDelay));
-            // Exponential backoff
             retryDelay = Math.min(retryDelay * 2, 30000);
         }
     }
@@ -605,16 +660,6 @@ const handleTask = async (task) => {
         default:
             logger.warn(`Unknown task type: ${task.type}`);
     }
-};
-
-const handleFailure = async (id, task, error) => {
-    // DLQ implementation: Push to a separate stream/list for manual review or retry
-    await redisClient.lPush("zuvo_dlq", JSON.stringify({
-        originalId: id,
-        task,
-        error: error.message,
-        timestamp: Date.now()
-    }));
 };
 
 startWorker().catch(err => logger.error("Fatal Worker Error", err));
