@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, internalServices, models, HealthCheck } = require("@zuvo/shared");
+const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, internalServices, attachAuthorProfiles, models, HealthCheck } = require("@zuvo/shared");
 const startService = require("./src/startup");
 
 dotenv.config();
@@ -115,12 +115,8 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
             .select('title slug author tags content media createdAt likesCount commentsCount status')
             .lean();
 
-        // Enrich with author profiles
-        const postsWithAuthors = await Promise.all(posts.map(async (post) => {
-            const postObj = { ...post };
-            postObj.author = await internalServices.getUserProfile(post.author);
-            return postObj;
-        }));
+        // One batched author lookup instead of one HTTP call per post
+        const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
 
         res.status(200).json({
             success: true,

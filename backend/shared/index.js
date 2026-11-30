@@ -23,6 +23,7 @@ const rateLimiter = require("./domain/rateLimiter");
 const security = require("./domain/security");
 const validator = require("./domain/validator");
 const softDelete = require("./domain/softDelete");
+const attachAuthorProfiles = require("./domain/postAuthors");
 const audit = require("./domain/audit");
 const versioning = require("./domain/versioning");
 const MigrationRunner = require("./domain/migrations");
@@ -57,6 +58,7 @@ module.exports = {
     security,
     validator,
     softDelete,
+    attachAuthorProfiles,
     audit,
     versioning,
     MigrationRunner

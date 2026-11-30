@@ -1,4 +1,4 @@
-const { asyncHandler, MessageBus, audit, internalServices, models, logger } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, audit, internalServices, attachAuthorProfiles, models, logger } = require("@zuvo/shared");
 const { findPostByIdOrSlug } = require("../utils/findPostByIdOrSlug");
 const Post = models.Post();
 
@@ -81,12 +81,8 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
         .select('title slug author tags content media createdAt likesCount commentsCount status')
         .lean();
 
-    // DECOUPLING FIX: Manually compose author data via internal service call
-    const postsWithAuthors = await Promise.all(posts.map(async (post) => {
-        const postObj = { ...post };
-        postObj.author = await internalServices.getUserProfile(post.author);
-        return postObj;
-    }));
+    // One batched author lookup instead of one HTTP call per post
+    const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
 
     res.status(200).json({
         success: true,
