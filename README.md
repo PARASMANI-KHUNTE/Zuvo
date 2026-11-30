@@ -41,7 +41,7 @@ npm test
 ### 4. Interactive Endpoints
 - **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs)
 - **Jaeger Distributed Tracing UI**: [http://localhost:16686](http://localhost:16686)
-- **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics)
+- **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics) (requires `Authorization: Bearer $METRICS_SECRET`; the endpoint returns 503 when no secret is configured)
 - **Gateway Health Check**: [http://localhost:5000/health](http://localhost:5000/health)
 
 ---

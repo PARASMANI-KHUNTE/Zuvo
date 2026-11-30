@@ -438,7 +438,7 @@ Every service in the cluster exposes `/health` and `/ready` endpoints:
 | :--- | :--- | :--- |
 | `GET https://yourdomain.com/api/v1/health` | Gateway Liveness | `200 OK {"status": "UP"}` |
 | `GET https://yourdomain.com/api/v1/ready` | Dependency Readiness | `200 OK {"status": "UP", "dependencies": {...}}` |
-| `GET http://localhost:5000/metrics` | Prometheus Metrics | `200 OK` (OpenMetrics format) |
+| `GET http://localhost:5000/metrics` | Prometheus Metrics (requires `Authorization: Bearer $METRICS_SECRET`; `503` when unset) | `200 OK` (OpenMetrics format) |
 
 ---
 
