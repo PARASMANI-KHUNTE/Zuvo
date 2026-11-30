@@ -1,4 +1,5 @@
 const { asyncHandler, MessageBus, audit, internalServices, models, logger } = require("@zuvo/shared");
+const { findPostByIdOrSlug } = require("../utils/findPostByIdOrSlug");
 const Post = models.Post();
 
 // @route   POST /api/v1/blogs
@@ -100,16 +101,7 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/blogs/:slugOrId
 // @access  Public
 exports.getPost = asyncHandler(async (req, res, next) => {
-    let post;
-
-    // Check if it's a valid ObjectId or a slug
-    if (req.params.id.match(/^[0-9a-fA-F]{24}$/)) {
-        post = await Post.findById(req.params.id).select('title slug author tags content media createdAt likesCount commentsCount status').lean();
-    }
-
-    if (!post) {
-        post = await Post.findOne({ slug: req.params.id }).select('title slug author tags content media createdAt likesCount commentsCount status').lean();
-    }
+    const post = await findPostByIdOrSlug(Post, req.params.id);
 
     if (!post) {
         return res.status(404).json({ success: false, message: "Post not found" });
