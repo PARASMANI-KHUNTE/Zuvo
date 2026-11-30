@@ -1,7 +1,10 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { asyncHandler, MessageBus, logger, models } = require("@zuvo/shared");
+const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
 const User = models.User();
+
+const withQuery = (baseUri, query) => `${baseUri}${baseUri.includes("?") ? "&" : "?"}${query}`;
 
 const buildRefreshCookieOptions = () => ({
     expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
@@ -330,22 +333,22 @@ exports.resetPassword = asyncHandler(async (req, res, next) => {
 });
 
 exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
-    // Parse encoded state
-    let stateObj = { platform: 'web' };
-    if (req.query.state) {
-        try {
-            stateObj = JSON.parse(Buffer.from(req.query.state, 'base64').toString());
-        } catch (e) {
-            logger.error("googleAuthSuccess: Failed to parse state", e);
-        }
+    // State is HMAC-signed by /google; reject anything else before using it.
+    const state = parseState(req.query.state);
+    if (!state.valid) {
+        logger.warn("googleAuthSuccess: Invalid OAuth state");
+        return res.status(400).json({ success: false, message: "Invalid OAuth state" });
     }
+
+    const isMobile = state.platform === 'mobile';
+    const mobileCallback = state.redirect_uri || DEFAULT_MOBILE_REDIRECT_URI;
+    const errorRedirect = (reason) => isMobile
+        ? withQuery(mobileCallback, `error=${reason}`)
+        : `${process.env.CORS_ORIGIN}/auth/login?error=${reason}`;
 
     if (!req.user) {
         logger.warn("googleAuthSuccess: No user found in request");
-        const errorRedirect = stateObj.platform === 'mobile'
-            ? (stateObj.redirect_uri || 'zuvomobile://auth/login') + (stateObj.redirect_uri?.includes('?') ? '&' : '?') + 'error=oauth_failed'
-            : `${process.env.CORS_ORIGIN}/auth/login?error=oauth_failed`;
-        return res.redirect(errorRedirect);
+        return res.redirect(errorRedirect('oauth_failed'));
     }
 
     logger.info(`googleAuthSuccess: OAuth successful for user: ${req.user._id}`);
@@ -358,7 +361,7 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
         const userWithTokens = await User.findById(req.user._id).select("+refreshTokens").setOptions({ includeAllStates: true });
         if (!userWithTokens) {
             logger.warn(`googleAuthSuccess: User record not found for ID: ${req.user._id}`);
-            return res.redirect(stateObj.platform === 'mobile' ? 'zuvomobile://auth/login?error=user_not_found' : `${process.env.CORS_ORIGIN}/auth/login?error=user_not_found`);
+            return res.redirect(errorRedirect('user_not_found'));
         }
 
         userWithTokens.refreshTokens.push({ tokenHash, ip: req.ip, userAgent: req.get("user-agent") || "unknown" });
@@ -368,21 +371,16 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
         // For Web
         res.cookie("refreshToken", refreshToken, buildRefreshCookieOptions());
 
-        if (stateObj.platform === 'mobile') {
-            const baseUri = stateObj.redirect_uri || 'zuvomobile://auth/callback';
-            const redirectUrl = `${baseUri}${baseUri.includes('?') ? '&' : '?'}token=${accessToken}`;
+        if (isMobile) {
             logger.info("googleAuthSuccess: Redirecting mobile user to callback URI");
-            return res.redirect(redirectUrl);
+            return res.redirect(withQuery(mobileCallback, `token=${accessToken}`));
         }
 
         logger.info(`googleAuthSuccess: Redirecting web user to CORS_ORIGIN callback`);
         res.redirect(`${process.env.CORS_ORIGIN}/auth/callback`);
     } catch (error) {
         logger.error(`googleAuthSuccess Error: ${error.message}`, error);
-        const errorRedirect = stateObj.platform === 'mobile'
-            ? (stateObj.redirect_uri || 'zuvomobile://auth/login') + (stateObj.redirect_uri?.includes('?') ? '&' : '?') + 'error=server_error'
-            : `${process.env.CORS_ORIGIN}/auth/login?error=server_error`;
-        res.redirect(errorRedirect);
+        res.redirect(errorRedirect('server_error'));
     }
 });
 

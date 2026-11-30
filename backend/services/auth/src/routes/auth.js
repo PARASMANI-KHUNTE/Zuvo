@@ -21,6 +21,7 @@ const {
     getPublicProfile
 } = require("../controllers/auth");
 const passport = require("passport");
+const { createState, isAllowedMobileRedirectUri } = require("../utils/oauthState");
 const { registerSchema, loginSchema } = require("../validations/auth");
 const { authenticate, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
 
@@ -77,17 +78,26 @@ router.get("/google", (req, res, next) => {
     const isMobile = req.query.mobile === 'true';
     const clientRedirectUri = req.query.redirect_uri;
 
-    // Construct state as a JSON string to pass multiple values
-    const state = JSON.stringify({
-        platform: isMobile ? 'mobile' : 'web',
-        redirect_uri: clientRedirectUri || null
-    });
+    if (clientRedirectUri !== undefined && !isAllowedMobileRedirectUri(clientRedirectUri)) {
+        return res.status(400).json({ success: false, message: "Invalid redirect_uri" });
+    }
+
+    let state;
+    try {
+        state = createState({
+            platform: isMobile ? 'mobile' : 'web',
+            redirectUri: isMobile ? (clientRedirectUri || null) : null
+        });
+    } catch (err) {
+        logger.error(`OAuth: Failed to create state: ${err.message}`);
+        return res.status(500).json({ success: false, message: "OAuth configuration error" });
+    }
 
     logger.info(`OAuth: Google flow started`);
 
     passport.authenticate("google", {
         scope: ["profile", "email"],
-        state: Buffer.from(state).toString('base64')
+        state
     })(req, res, next);
 });
 
