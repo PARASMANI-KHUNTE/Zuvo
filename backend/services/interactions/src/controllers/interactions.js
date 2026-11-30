@@ -1,4 +1,5 @@
 const { asyncHandler, MessageBus, audit, internalServices, models, redisClient, logger } = require("@zuvo/shared");
+const { acceptedRelationshipFilter } = require("../utils/followQueries");
 const Comment = models.Comment();
 const Relationship = models.Relationship();
 const Like = models.Like();
@@ -616,7 +617,7 @@ exports.getFollowers = asyncHandler(async (req, res, next) => {
     const limit = parseInt(req.query.limit) || 50;
     const skip = (page - 1) * limit;
 
-    const relationships = await Relationship.find({ following: userId })
+    const relationships = await Relationship.find(acceptedRelationshipFilter("following", userId))
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -633,7 +634,7 @@ exports.getFollowers = asyncHandler(async (req, res, next) => {
     if (currentUserId && profiles.length > 0) {
         const profileIds = profiles.map(p => p._id || p.id);
         const existingRelationships = await Relationship.find({
-            follower: currentUserId,
+            ...acceptedRelationshipFilter("follower", currentUserId),
             following: { $in: profileIds }
         }).select('following').lean();
         followingSet = new Set(existingRelationships.map(r => r.following.toString()));
@@ -661,7 +662,7 @@ exports.getFollowing = asyncHandler(async (req, res, next) => {
     const limit = parseInt(req.query.limit) || 50;
     const skip = (page - 1) * limit;
 
-    const relationships = await Relationship.find({ follower: userId })
+    const relationships = await Relationship.find(acceptedRelationshipFilter("follower", userId))
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -676,7 +677,7 @@ exports.getFollowing = asyncHandler(async (req, res, next) => {
     if (currentUserId && profiles.length > 0) {
         const profileIds = profiles.map(p => p._id || p.id);
         const existingRelationships = await Relationship.find({
-            follower: currentUserId,
+            ...acceptedRelationshipFilter("follower", currentUserId),
             following: { $in: profileIds }
         }).select('following').lean();
         followingSet = new Set(existingRelationships.map(r => r.following.toString()));
