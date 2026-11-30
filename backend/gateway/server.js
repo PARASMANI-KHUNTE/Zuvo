@@ -7,6 +7,7 @@ const morgan = require("morgan");
 const swaggerUi = require("swagger-ui-express");
 const swaggerDocs = require("./src/docs/swagger");
 const contractValidator = require("./src/middleware/contractValidator");
+const requireMetricsAuth = require("./src/middleware/metricsAuth");
 
 const { logger, requestTrace, metrics, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler } = require("@zuvo/shared");
 
@@ -162,7 +163,7 @@ app.use("/socket.io", wsProxy);
 
 
 // Metrics endpoint for Prometheus
-app.get("/metrics", async (req, res) => {
+app.get("/metrics", requireMetricsAuth, async (req, res) => {
     res.set("Content-Type", metrics.register.contentType);
     res.end(await metrics.register.metrics());
 });

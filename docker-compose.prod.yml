@@ -259,6 +259,7 @@ services:
     restart: always
     environment:
       - GATEWAY_PORT=5000
+      - METRICS_SECRET=${METRICS_SECRET}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
       - AUTH_SERVICE_URL=http://auth:8000
       - BLOG_SERVICE_URL=http://blog:8001
