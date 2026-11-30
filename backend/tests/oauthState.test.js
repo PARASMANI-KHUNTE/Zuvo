@@ -37,10 +37,10 @@ describe("OAuth State & Redirect Allow-list", () => {
     });
 
     it("rejects tampered state", () => {
-        const state = createState({ platform: "mobile" });
-        const tampered = state.slice(0, -1) + (state.endsWith("A") ? "B" : "A");
+        const [payload, signature] = createState({ platform: "mobile" }).split(".");
+        const tamperedPayload = (payload[0] === "A" ? "B" : "A") + payload.slice(1);
 
-        assert.strictEqual(parseState(tampered).valid, false);
+        assert.strictEqual(parseState(`${tamperedPayload}.${signature}`).valid, false);
     });
 
     it("rejects state signed with a different secret", () => {

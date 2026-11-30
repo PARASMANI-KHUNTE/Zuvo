@@ -28,8 +28,10 @@ app.get("/ready", async (req, res) => {
 });
 
 const { models, authenticate, connectDB: dbConnect, internalServices } = require("@zuvo/shared");
+const { canJoinConversation } = require("./src/chatMembership");
 const Notification = models.Notification();
 const User = models.User();
+const Conversation = models.Conversation();
 const DEFAULT_NOTIFICATION_PREFERENCES = {
     email: true,
     push: true,
@@ -202,15 +204,33 @@ const startServer = async () => {
         socket.join(`user:${userId}`);
         logger.info(`User ${userId} connected to WebSocket`);
 
-        // Chat Room Events
-        socket.on("chat:join", (conversationId) => {
-            socket.join(`room:${conversationId}`);
-            logger.info(`User ${userId} joined room ${conversationId}`);
+        // Chat Room Events — verify conversation membership before granting access
+        const denyChatAccess = (conversationId) => {
+            logger.warn(`User ${userId} denied access to conversation ${conversationId}`);
+            socket.emit("error", { message: "Not authorized to access this conversation" });
+        };
+
+        socket.on("chat:join", async (conversationId) => {
+            try {
+                if (!(await canJoinConversation(Conversation, conversationId, userId))) {
+                    return denyChatAccess(conversationId);
+                }
+
+                socket.join(`room:${conversationId}`);
+                logger.info(`User ${userId} joined room ${conversationId}`);
+            } catch (err) {
+                logger.error(`Error joining chat room for user ${userId}`, err);
+                socket.emit("error", { message: "Failed to join conversation" });
+            }
         });
 
         socket.on("chat:message", async (data) => {
             try {
                 const { conversationId, content, attachments } = data;
+
+                if (!(await canJoinConversation(Conversation, conversationId, userId))) {
+                    return denyChatAccess(conversationId);
+                }
 
                 const messageData = {
                     _id: new ObjectId().toString(),
@@ -237,6 +257,9 @@ const startServer = async () => {
 
         socket.on("chat:typing", (data) => {
             const { conversationId, isTyping } = data;
+            // Only broadcast to rooms this socket was authorized to join.
+            if (!socket.rooms.has(`room:${conversationId}`)) return;
+
             socket.to(`room:${conversationId}`).emit("chat:typing", {
                 userId,
                 isTyping
