@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
-import apiClient from "@/lib/api";
+import apiClient, { refreshAccessToken } from "@/lib/api";
 import { Loader2 } from "lucide-react";
 
 import { Suspense } from "react";
@@ -38,8 +38,7 @@ function CallbackContent() {
 
                 let activeToken = token;
                 if (!activeToken) {
-                    const refreshRes = await apiClient.post("/auth/refresh-token");
-                    activeToken = refreshRes.data?.accessToken;
+                    activeToken = await refreshAccessToken();
                 }
 
                 if (!activeToken) {

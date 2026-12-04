@@ -1,6 +1,6 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
-import apiClient from "@/lib/api";
+import apiClient, { refreshAccessToken } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
 
 interface User {
@@ -88,11 +88,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const executeAuth = async () => {
             try {
                 setLoading(true);
-                // Try to refresh first
-                const refreshRes = await apiClient.post("/auth/refresh-token");
-                if (refreshRes.data?.accessToken) {
-                    tokenRef.current = refreshRes.data.accessToken;
-                    setAccessToken(refreshRes.data.accessToken);
+                // Try to refresh first (uses single-flight lock to avoid 409 Concurrent refresh)
+                const refreshedToken = await refreshAccessToken();
+                if (refreshedToken) {
+                    tokenRef.current = refreshedToken;
+                    setAccessToken(refreshedToken);
 
                     const meRes = await apiClient.get("/auth/me", {
                         headers: { "Cache-Control": "no-cache" }
