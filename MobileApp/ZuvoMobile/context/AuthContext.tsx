@@ -9,7 +9,21 @@ interface User {
     username?: string;
     email: string;
     role?: string;
+    avatar?: string | null;
 }
+
+/**
+ * Normalizes the different user shapes returned by auth endpoints (login
+ * returns `id`, MongoDB documents use `_id`) into the mobile User model.
+ */
+const normalizeUser = (raw: any, fallbackId = 'user_id'): User => ({
+    id: raw?.id || raw?._id || fallbackId,
+    email: raw?.email || '',
+    name: raw?.name || raw?.username || 'User',
+    username: raw?.username,
+    role: raw?.role,
+    avatar: raw?.avatar,
+});
 
 interface AuthContextType {
     user: User | null;
@@ -43,20 +57,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const token = await getAccessToken();
             if (token) {
                 setAccessToken(token);
-                // Option 1: Decode JWT to get user info if the payload has it
+                // Decode the JWT for an immediate session while the profile
+                // request fills in username/avatar from the auth service.
+                let decodedUser = normalizeUser(undefined);
                 try {
-                    const decoded: any = jwtDecode(token);
-                    // Assuming the token has at least 'id', 'email', etc.
-                    // Fallback to minimal user structure if exactly not known
-                    setUser({
-                        id: decoded.id || decoded.sub || 'user_id',
-                        email: decoded.email || '',
-                        name: decoded.name || 'User',
-                    });
+                    decodedUser = normalizeUser(jwtDecode(token));
+                    setUser(decodedUser);
                 } catch (e) {
                     console.error("[AuthContext] Failed to decode token", e);
-                    // If decode fails, just set a placeholder user to indicate logged in state
-                    setUser({ id: 'active', email: 'user@zuvo.com' });
+                    // Keep the placeholder user so the app stays in a logged-in state.
+                    setUser(decodedUser);
+                }
+
+                try {
+                    const res = await api.get('/api/v1/auth/me');
+                    if (res.data?.data) {
+                        setUser(normalizeUser(res.data.data, decodedUser.id));
+                    }
+                } catch (e) {
+                    // Offline or expired session: keep the decoded profile.
+                    console.warn('[AuthContext] Could not hydrate user profile', e);
                 }
             }
         } catch (error) {
@@ -71,20 +91,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAccessToken(token);
 
         if (userData) {
-            setUser(userData);
-        } else {
-            // Attempt to decode
-            try {
-                const decoded: any = jwtDecode(token);
-                setUser({
-                    id: decoded.id || decoded.sub || 'user_id',
-                    email: decoded.email || '',
-                    name: decoded.name || 'User',
-                });
-            } catch {
-                // fallback
-                setUser({ id: 'active', email: 'user@zuvo.com' });
+            setUser(normalizeUser(userData));
+            return;
+        }
+
+        // Token-only sign-in (OAuth callback / registration): decode now and
+        // hydrate the full profile from the auth service.
+        let decodedUser = normalizeUser(undefined);
+        try {
+            decodedUser = normalizeUser(jwtDecode(token));
+            setUser(decodedUser);
+        } catch {
+            setUser(decodedUser);
+        }
+
+        try {
+            const res = await api.get('/api/v1/auth/me');
+            if (res.data?.data) {
+                setUser(normalizeUser(res.data.data, decodedUser.id));
             }
+        } catch {
+            // Keep the decoded profile if the profile request fails.
         }
     };
 
