@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Image, RefreshControl, ActivityIndicator } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
+import { useSocket } from '../../context/SocketContext';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -35,6 +36,7 @@ const PAGE_SIZE = 10;
 
 export default function HomeScreen() {
   const { user } = useAuth();
+  const { unreadCount } = useSocket();
   const router = useRouter();
 
   const [feed, setFeed] = useState<FeedItem[]>([]);
@@ -150,6 +152,11 @@ export default function HomeScreen() {
         </View>
         <TouchableOpacity style={styles.notificationBtn} onPress={() => router.push('/notifications' as Href)}>
           <Ionicons name="notifications-outline" size={24} color="#F8FAFC" />
+          {unreadCount > 0 && (
+            <View style={styles.notificationBadge}>
+              <Text style={styles.notificationBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+            </View>
+          )}
         </TouchableOpacity>
       </View>
 
@@ -260,6 +267,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E293B',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: '#EF4444',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  notificationBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
   scrollContent: {
     paddingHorizontal: 24,

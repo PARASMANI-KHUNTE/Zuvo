@@ -76,7 +76,7 @@ export default function NotificationsScreen() {
   const markAsRead = async (id: string) => {
     setNotifications(prev => prev.map(n => (n._id === id ? { ...n, isRead: true } : n)));
     try {
-      await api.put(`/api/v1/notifications/${id}/read`);
+      await api.patch(`/api/v1/notifications/${id}/read`);
     } catch {
       // Non-critical: keep optimistic state.
     }
@@ -87,7 +87,7 @@ export default function NotificationsScreen() {
     if (!hadUnread) return;
     setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
     try {
-      await api.put('/api/v1/notifications/read-all');
+      await api.patch('/api/v1/notifications/read-all');
     } catch {
       // Non-critical: keep optimistic state.
     }

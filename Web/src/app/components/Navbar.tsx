@@ -33,8 +33,12 @@ export default function Navbar() {
                 setUnread(prev => prev + 1);
                 shake();
             });
+            socket.on("notification_count", (data) => {
+                setUnread(Number(data?.count ?? data?.unreadCount ?? 0));
+            });
             return () => {
                 socket.off("notification");
+                socket.off("notification_count");
             };
         }
     }, [socket]);

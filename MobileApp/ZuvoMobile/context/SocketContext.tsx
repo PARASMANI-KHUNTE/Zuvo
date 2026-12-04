@@ -14,9 +14,10 @@ const SOCKET_URL = getRealtimeUrl();
 interface SocketContextType {
     socket: Socket | null;
     isConnected: boolean;
+    unreadCount: number;
 }
 
-const SocketContext = createContext<SocketContextType>({ socket: null, isConnected: false });
+const SocketContext = createContext<SocketContextType>({ socket: null, isConnected: false, unreadCount: 0 });
 
 export const useSocket = () => useContext(SocketContext);
 
@@ -24,6 +25,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     const { accessToken, user } = useAuth();
     const [socket, setSocket] = useState<Socket | null>(null);
     const [isConnected, setIsConnected] = useState(false);
+    const [unreadCount, setUnreadCount] = useState(0);
     const connectionVersion = useRef(0);
 
     const connectSocket = useCallback((token: string) => {
@@ -60,6 +62,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
         newSocket.on('notification', (data: any) => {
             console.log('[Socket] Notification received:', data);
+            setUnreadCount(prev => prev + 1);
+        });
+
+        newSocket.on('notification_count', (data: any) => {
+            setUnreadCount(Number(data?.count ?? data?.unreadCount ?? 0));
         });
 
         setSocket(newSocket);
@@ -76,6 +83,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
                 setSocket(null);
                 setIsConnected(false);
             }
+            setUnreadCount(0);
             return;
         }
 
@@ -84,13 +92,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         return () => {
             if (s) {
                 s.off('notification');
+                s.off('notification_count');
                 s.close();
             }
         };
     }, [accessToken, connectSocket]);
 
     return (
-        <SocketContext.Provider value={{ socket, isConnected }}>
+        <SocketContext.Provider value={{ socket, isConnected, unreadCount }}>
             {children}
         </SocketContext.Provider>
     );
