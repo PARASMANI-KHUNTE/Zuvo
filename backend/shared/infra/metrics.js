@@ -27,6 +27,12 @@ const messageBusEventsTotal = new client.Counter({
     labelNames: ["service", "stream", "type"]
 });
 
+const streamDlqTotal = new client.Counter({
+    name: "stream_dlq_total",
+    help: "Total count of stream messages moved to a dead-letter stream",
+    labelNames: ["stream"]
+});
+
 const httpRequestsTotal = new client.Counter({
     name: "http_requests_total",
     help: "Total count of HTTP requests",
@@ -36,6 +42,7 @@ const httpRequestsTotal = new client.Counter({
 register.registerMetric(httpRequestDurationMicroseconds);
 register.registerMetric(redisOperationDurationMicroseconds);
 register.registerMetric(messageBusEventsTotal);
+register.registerMetric(streamDlqTotal);
 register.registerMetric(httpRequestsTotal);
 
 const metricsMiddleware = (serviceName) => (req, res, next) => {
@@ -61,5 +68,6 @@ module.exports = {
     register,
     metricsMiddleware,
     messageBusEventsTotal,
+    streamDlqTotal,
     redisOperationDurationMicroseconds
 };

@@ -5,6 +5,7 @@ const { redisClient, connectRedis } = require("./infra/redis");
 const createCircuitBreaker = require("./infra/resilience");
 const MessageBus = require("./infra/messageBus");
 const metrics = require("./infra/metrics");
+const requireMetricsAuth = require("./infra/metricsAuth");
 const asyncHandler = require("./infra/asyncHandler");
 const { requestTrace, asyncLocalStorage } = require("./infra/requestTrace");
 const { initTracing } = require("./infra/tracing");
@@ -37,6 +38,7 @@ module.exports = {
     createCircuitBreaker,
     MessageBus,
     metrics,
+    requireMetricsAuth,
     asyncHandler,
     requestTrace,
     asyncLocalStorage,

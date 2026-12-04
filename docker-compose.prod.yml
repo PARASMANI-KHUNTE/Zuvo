@@ -243,6 +243,8 @@ services:
     container_name: zuvo-worker
     restart: always
     environment:
+      - HEALTH_PORT=8010
+      - METRICS_SECRET=${METRICS_SECRET}
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
@@ -280,8 +282,10 @@ services:
       - FEED_SERVICE_URL=http://feed:8005
       - SEARCH_SERVICE_URL=http://search:8006
       - CHAT_SERVICE_URL=http://chat:8007
+      - WORKER_SERVICE_URL=http://worker:8010
       - REDIS_URL=redis://redis:6379
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - METRICS_SECRET=${METRICS_SECRET}
     depends_on:
       - auth
       - blog

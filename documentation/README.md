@@ -22,4 +22,4 @@ Welcome to the official documentation for the Zuvo Microservices Ecosystem.
 - **Feed (Port 8005)**: Timeline service.
 - **Search (Port 8006)**: Discovery engine.
 - **Chat (Port 8007)**: Messaging service.
-- **Worker (Port 8008)**: Background processing.
+- **Worker (Port 8010)**: Background processing.

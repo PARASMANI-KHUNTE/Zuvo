@@ -7,9 +7,8 @@ const morgan = require("morgan");
 const swaggerUi = require("swagger-ui-express");
 const swaggerDocs = require("./src/docs/swagger");
 const contractValidator = require("./src/middleware/contractValidator");
-const requireMetricsAuth = require("./src/middleware/metricsAuth");
 
-const { logger, requestTrace, metrics, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler } = require("@zuvo/shared");
+const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize } = require("@zuvo/shared");
 
 
 // Initialize Tracing FIRST
@@ -81,6 +80,7 @@ const FEED_SERVICE_URL = process.env.FEED_SERVICE_URL || "http://localhost:8005"
 const SEARCH_SERVICE_URL = process.env.SEARCH_SERVICE_URL || "http://localhost:8006";
 const CHAT_SERVICE_URL = process.env.CHAT_SERVICE_URL || "http://localhost:8007";
 const REALTIME_SERVICE_URL = process.env.REALTIME_SERVICE_URL || "http://localhost:8004";
+const WORKER_SERVICE_URL = process.env.WORKER_SERVICE_URL || "http://localhost:8010";
 
 
 // Route grouping
@@ -154,6 +154,10 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/feed", FEED_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/search", SEARCH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/chat", CHAT_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/notifications", REALTIME_SERVICE_URL)));
+
+// Admin-only operational endpoints (dead-letter queue inspection).
+app.use("/admin", authenticate, authorize("admin"));
+app.use(createProxyMiddleware(proxyConfig("/admin", WORKER_SERVICE_URL)));
 
 // WebSocket Proxy
 const wsProxy = createProxyMiddleware({
