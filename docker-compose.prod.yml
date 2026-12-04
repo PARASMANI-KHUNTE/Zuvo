@@ -245,6 +245,7 @@ services:
     environment:
       - HEALTH_PORT=8010
       - METRICS_SECRET=${METRICS_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
