@@ -84,7 +84,7 @@ export default function NotificationsPage() {
 
     const markAllRead = async () => {
         try {
-            await apiClient.put("/notifications/read-all");
+            await apiClient.patch("/notifications/read-all");
             setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
         } catch (err) {
             console.error("Failed to mark all as read", err);
@@ -93,7 +93,7 @@ export default function NotificationsPage() {
 
     const markAsRead = async (id: string) => {
         try {
-            await apiClient.put(`/notifications/${id}/read`);
+            await apiClient.patch(`/notifications/${id}/read`);
             setNotifications(prev => prev.map(n => n._id === id ? { ...n, isRead: true } : n));
         } catch (err) {
             console.error("Failed to mark as read", err);

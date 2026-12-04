@@ -29,6 +29,13 @@ app.get("/ready", async (req, res) => {
 
 const { models, authenticate, connectDB: dbConnect, internalServices } = require("@zuvo/shared");
 const { canJoinConversation } = require("./src/chatMembership");
+const {
+    parsePagination,
+    buildPaginationMeta,
+    serializeNotification,
+    getUserId,
+    isValidObjectId
+} = require("./src/notifications");
 const Notification = models.Notification();
 const User = models.User();
 const Conversation = models.Conversation();
@@ -95,69 +102,143 @@ app.put("/api/v1/notifications/preferences", authenticate, async (req, res) => {
 });
 
 /**
- * @desc Get user's notifications
- * @route GET /api/v1/notifications
+ * @desc Get user's notifications (paginated, newest first)
+ * @route GET /api/v1/notifications?page=1&limit=20
  */
 app.get("/api/v1/notifications", authenticate, async (req, res) => {
     try {
-        const userId = req.user._id || req.user.id;
-        const notifications = await Notification.find({ userId })
-            .sort({ createdAt: -1 })
-            .limit(50)
-            .select('type read data createdAt userId targetId actorId notificationType actor content targetImage')
-            .lean();
+        const userId = getUserId(req);
+        if (!userId) {
+            return res.status(401).json({ success: false, message: "Not authorized to access this route" });
+        }
 
-        const data = notifications.map(n => {
-            const obj = { ...n };
-            obj.type = (obj.type || "system").toUpperCase();
-            obj.isRead = obj.read; // normalize for frontend
-            return obj;
+        const { page, limit, skip } = parsePagination(req.query);
+        const filter = { userId };
+
+        const [notifications, total, unreadCount] = await Promise.all([
+            Notification.find(filter)
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .select("type read data createdAt userId targetId actorId notificationType actor content targetImage")
+                .lean(),
+            Notification.countDocuments(filter),
+            Notification.countDocuments({ userId, read: false })
+        ]);
+
+        const data = notifications.map(serializeNotification);
+
+        res.status(200).json({
+            success: true,
+            data,
+            pagination: buildPaginationMeta({ total, page, limit, count: data.length }),
+            unreadCount
         });
-
-        res.status(200).json({ success: true, data });
     } catch (err) {
+        logger.error("Failed to fetch notifications", err);
         res.status(500).json({ success: false, message: "Server Error" });
     }
 });
 
 /**
- * @desc Mark notification as read
- * @route PUT /api/v1/notifications/:id/read
+ * @desc Get the current user's unread notification count
+ * @route GET /api/v1/notifications/unread-count
  */
-app.put("/api/v1/notifications/:id/read", authenticate, async (req, res) => {
+app.get("/api/v1/notifications/unread-count", authenticate, async (req, res) => {
     try {
-        await Notification.findOneAndUpdate(
-            { _id: req.params.id, userId: req.user._id || req.user.id },
-            { read: true }
-        );
-        res.status(200).json({ success: true });
+        const userId = getUserId(req);
+        const unreadCount = await Notification.countDocuments({ userId, read: false });
+        res.status(200).json({ success: true, unreadCount });
     } catch (err) {
+        logger.error("Failed to count unread notifications", err);
         res.status(500).json({ success: false, message: "Server Error" });
     }
 });
+
+/**
+ * @desc Mark a single notification as read
+ * @route PATCH /api/v1/notifications/:id/read (PUT kept for backwards compatibility)
+ */
+const markNotificationRead = async (req, res) => {
+    try {
+        const userId = getUserId(req);
+
+        if (!isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: "Invalid notification id" });
+        }
+
+        const notification = await Notification.findOneAndUpdate(
+            { _id: req.params.id, userId },
+            { read: true },
+            { new: true }
+        );
+
+        if (!notification) {
+            return res.status(404).json({ success: false, message: "Notification not found" });
+        }
+
+        const unreadCount = await emitUnreadCount(userId);
+        res.status(200).json({ success: true, unreadCount });
+    } catch (err) {
+        logger.error("Failed to mark notification as read", err);
+        res.status(500).json({ success: false, message: "Server Error" });
+    }
+};
+
+app.patch("/api/v1/notifications/:id/read", authenticate, markNotificationRead);
+app.put("/api/v1/notifications/:id/read", authenticate, markNotificationRead);
 
 /**
  * @desc Mark all notifications as read
- * @route PUT /api/v1/notifications/read-all
+ * @route PATCH /api/v1/notifications/read-all (PUT kept for backwards compatibility)
  */
-app.put("/api/v1/notifications/read-all", authenticate, async (req, res) => {
+const markAllNotificationsRead = async (req, res) => {
     try {
-        await Notification.updateMany(
-            { userId: req.user._id || req.user.id, read: false },
+        const userId = getUserId(req);
+        const result = await Notification.updateMany(
+            { userId, read: false },
             { read: true }
         );
-        res.status(200).json({ success: true, message: "All notifications marked as read" });
+
+        const unreadCount = await emitUnreadCount(userId);
+        res.status(200).json({
+            success: true,
+            message: "All notifications marked as read",
+            updated: result.modifiedCount,
+            unreadCount
+        });
     } catch (err) {
+        logger.error("Failed to mark all notifications as read", err);
         res.status(500).json({ success: false, message: "Server Error" });
     }
-});
+};
+
+app.patch("/api/v1/notifications/read-all", authenticate, markAllNotificationsRead);
+app.put("/api/v1/notifications/read-all", authenticate, markAllNotificationsRead);
+
 const io = new Server(httpServer, {
     cors: {
         origin: process.env.CORS_ORIGIN || "http://localhost:3000",
-        methods: ["GET", "POST"]
+        methods: ["GET", "POST", "PATCH"]
     },
     maxHttpBufferSize: 1e6 // 1 MB max message size (fix E3)
 });
+
+/**
+ * Push the current unread count to every socket connected for this user.
+ * Called on connect (so reconnecting clients catch up) and after read changes.
+ */
+async function emitUnreadCount(userId) {
+    if (!userId) return 0;
+
+    const unreadCount = await Notification.countDocuments({ userId, read: false });
+
+    if (typeof io !== "undefined" && io) {
+        io.to(`user:${userId}`).emit("notification_count", { count: unreadCount, unreadCount });
+    }
+
+    return unreadCount;
+}
 
 // ============================================================
 // FIX E1 (Critical): JWT-based WebSocket Authentication
@@ -203,6 +284,12 @@ const startServer = async () => {
 
         socket.join(`user:${userId}`);
         logger.info(`User ${userId} connected to WebSocket`);
+
+        // Reconnecting clients have missed push events while offline. Send the
+        // authoritative unread count so badges stay correct after a reconnect.
+        emitUnreadCount(userId).catch(err => {
+            logger.warn(`Failed to send unread notification count for user ${userId}: ${err.message}`);
+        });
 
         // Chat Room Events — verify conversation membership before granting access
         const denyChatAccess = (conversationId) => {
@@ -285,6 +372,11 @@ const startServer = async () => {
 
             logger.info(`Relaying notification to user ${data.userId} via Socket.io: ${normalizedType}`);
             io.to(`user:${data.userId}`).emit("notification", data);
+
+            // Keep the client badge in sync with persisted unread state.
+            emitUnreadCount(data.userId).catch(err => {
+                logger.warn(`Failed to update unread count for user ${data.userId}: ${err.message}`);
+            });
         } catch (err) {
             logger.error("Failed to parse notification message", err);
         }
