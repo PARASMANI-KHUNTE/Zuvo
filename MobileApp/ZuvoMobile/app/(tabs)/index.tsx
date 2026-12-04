@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Image, RefreshControl, ActivityIndicator } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Image, RefreshControl, ActivityIndicator, NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { StatusBar } from 'expo-status-bar';
@@ -46,8 +46,12 @@ export default function HomeScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
   const fetchFeed = useCallback(async (pageNum: number, isRefresh = false) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+
     if (isRefresh) setRefreshing(true);
     else if (pageNum === 1) setLoading(true);
     else setLoadingMore(true);
@@ -66,6 +70,7 @@ export default function HomeScreen() {
       const message = err?.response?.data?.message || 'Could not load your feed.';
       if (pageNum === 1) setError(message);
     } finally {
+      inFlight.current = false;
       setLoading(false);
       setRefreshing(false);
       setLoadingMore(false);
@@ -84,6 +89,15 @@ export default function HomeScreen() {
     fetchFeed(page + 1);
   };
 
+  // Load the next page before the user reaches the bottom of the list.
+  const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
+    const distanceFromBottom = contentSize.height - (layoutMeasurement.height + contentOffset.y);
+    if (distanceFromBottom < 240) {
+      handleLoadMore();
+    }
+  };
+
   const features = [
     { id: '1', title: 'Start a Blog', icon: 'create-outline', color: '#3B82F6', onPress: () => router.push('/compose' as Href) },
     { id: '2', title: 'Your Feed', icon: 'newspaper-outline', color: '#10B981', onPress: () => fetchFeed(1, true) },
@@ -96,7 +110,12 @@ export default function HomeScreen() {
     const authorName = item.author?.name || item.author?.username || 'Zuvo user';
 
     return (
-      <View key={item._id} style={styles.postCard}>
+      <TouchableOpacity
+        key={item._id}
+        activeOpacity={0.85}
+        style={styles.postCard}
+        onPress={() => router.push(`/post/${item.slug || item._id}` as Href)}
+      >
         <View style={styles.postHeader}>
           <View style={styles.postAvatar}>
             {item.author?.avatar ? (
@@ -136,7 +155,7 @@ export default function HomeScreen() {
             <Text style={styles.postStatText}>{item.commentsCount || 0}</Text>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -163,6 +182,8 @@ export default function HomeScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => fetchFeed(1, true)} tintColor="#3B82F6" colors={['#3B82F6']} />
         }

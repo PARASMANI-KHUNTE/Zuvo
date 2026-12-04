@@ -311,6 +311,12 @@ const startServer = async () => {
             }
         });
 
+        socket.on("chat:leave", (conversationId) => {
+            if (typeof conversationId !== "string" || !conversationId) return;
+            socket.leave(`room:${conversationId}`);
+            logger.info(`User ${userId} left room ${conversationId}`);
+        });
+
         socket.on("chat:message", async (data) => {
             try {
                 const { conversationId, content, attachments } = data;
@@ -348,6 +354,7 @@ const startServer = async () => {
             if (!socket.rooms.has(`room:${conversationId}`)) return;
 
             socket.to(`room:${conversationId}`).emit("chat:typing", {
+                conversationId,
                 userId,
                 isTyping
             });

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { jwtDecode } from 'jwt-decode';
 import { clearTokens, onSessionExpired, storeTokens, default as api } from '../utils/api';
+import { getAccessToken, getRefreshToken } from '../utils/tokenStorage';
 
 interface User {
     id: string;
@@ -40,7 +40,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const loadToken = async () => {
         try {
-            const token = await AsyncStorage.getItem('auth_token');
+            const token = await getAccessToken();
             if (token) {
                 setAccessToken(token);
                 // Option 1: Decode JWT to get user info if the payload has it
@@ -91,7 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const logout = async () => {
         // Best effort: revoke the refresh session server-side before clearing local state.
         try {
-            const refreshToken = await AsyncStorage.getItem('refresh_token');
+            const refreshToken = await getRefreshToken();
             await api.post('/api/v1/auth/logout', refreshToken ? { refreshToken } : {});
         } catch {
             // Session may already be invalid; local sign-out still proceeds.

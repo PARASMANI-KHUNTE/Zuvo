@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
 import { excerpt, timeAgo } from '../utils/format';
 
 interface Profile {
@@ -38,14 +39,20 @@ interface Conversation {
 
 interface Message {
   _id: string;
+  conversationId?: string;
   content?: string;
-  sender?: Profile;
+  sender?: Profile | string;
   createdAt: string;
+  pending?: boolean;
 }
+
+const senderIdOf = (sender?: Profile | string) =>
+  typeof sender === 'string' ? sender : sender?.id || sender?._id;
 
 export default function MessagesScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { socket } = useSocket();
   const currentUserId = user?.id;
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -58,6 +65,11 @@ export default function MessagesScreen() {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [typingUser, setTypingUser] = useState<string | null>(null);
+
+  const activeRef = useRef<Conversation | null>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listRef = useRef<FlatList<Message>>(null);
 
   const fetchConversations = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -79,10 +91,110 @@ export default function MessagesScreen() {
     fetchConversations();
   }, [fetchConversations]);
 
+  React.useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  React.useEffect(() => () => {
+    if (typingTimer.current) {
+      clearTimeout(typingTimer.current);
+    }
+  }, []);
+
+  // Realtime chat: join the active room and merge incoming messages.
+  React.useEffect(() => {
+    if (!socket) return;
+
+    const handleIncomingMessage = (incoming: Message) => {
+      const current = activeRef.current;
+      if (!current || incoming?.conversationId !== current._id) return;
+
+      setMessages(prev => {
+        if (prev.some(message => message._id === incoming._id)) return prev;
+
+        const senderId = senderIdOf(incoming.sender);
+        const withoutPending = senderId && senderId === currentUserId
+          ? prev.filter(message => !(message.pending && message.content === incoming.content))
+          : prev;
+
+        return [...withoutPending, incoming];
+      });
+      setTypingUser(null);
+
+      if (incoming.content) {
+        updateConversationPreview(current._id, incoming.content);
+      }
+    };
+
+    const handleTyping = (data: { conversationId?: string; userId?: string; isTyping?: boolean }) => {
+      const current = activeRef.current;
+      if (!current || data?.conversationId !== current._id || data.userId === currentUserId) return;
+      setTypingUser(data.isTyping ? data.userId || 'someone' : null);
+    };
+
+    const handleSocketError = (payload: { message?: string }) => {
+      setMessages(prev => prev.filter(message => !message.pending));
+      if (payload?.message) setError(payload.message);
+    };
+
+    const handleConnect = () => {
+      const current = activeRef.current;
+      if (current) socket.emit('chat:join', current._id);
+    };
+
+    socket.on('chat:message', handleIncomingMessage);
+    socket.on('chat:typing', handleTyping);
+    socket.on('error', handleSocketError);
+    socket.on('connect', handleConnect);
+
+    if (socket.connected && activeRef.current) {
+      socket.emit('chat:join', activeRef.current._id);
+    }
+
+    return () => {
+      socket.off('chat:message', handleIncomingMessage);
+      socket.off('chat:typing', handleTyping);
+      socket.off('error', handleSocketError);
+      socket.off('connect', handleConnect);
+    };
+  }, [socket, currentUserId]);
+
+  const stopTyping = () => {
+    if (typingTimer.current) {
+      clearTimeout(typingTimer.current);
+      typingTimer.current = null;
+    }
+    if (socket && activeRef.current) {
+      socket.emit('chat:typing', { conversationId: activeRef.current._id, isTyping: false });
+    }
+  };
+
+  const updateConversationPreview = (conversationId: string, content: string) => {
+    const now = new Date().toISOString();
+    setConversations(prev => prev.map(conversation =>
+      conversation._id === conversationId
+        ? { ...conversation, lastMessage: { content, createdAt: now }, updatedAt: now }
+        : conversation
+    ));
+  };
+
   const openConversation = async (conversation: Conversation) => {
+    const previous = activeRef.current;
+    if (socket && previous && previous._id !== conversation._id) {
+      socket.emit('chat:leave', previous._id);
+    }
+
+    activeRef.current = conversation;
     setActive(conversation);
     setMessages([]);
     setMessagesLoading(true);
+    setTypingUser(null);
+    setError(null);
+
+    if (socket) {
+      socket.emit('chat:join', conversation._id);
+    }
+
     try {
       const res = await api.get(`/api/v1/chat/messages/${conversation._id}?page=1&limit=50`);
       const data = res.data?.data;
@@ -94,10 +206,59 @@ export default function MessagesScreen() {
     }
   };
 
+  const closeConversation = () => {
+    stopTyping();
+    if (socket && activeRef.current) {
+      socket.emit('chat:leave', activeRef.current._id);
+    }
+    activeRef.current = null;
+    setActive(null);
+    setTypingUser(null);
+  };
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value);
+    if (!socket || !activeRef.current) return;
+
+    socket.emit('chat:typing', {
+      conversationId: activeRef.current._id,
+      isTyping: value.trim().length > 0,
+    });
+
+    if (typingTimer.current) {
+      clearTimeout(typingTimer.current);
+    }
+    typingTimer.current = setTimeout(() => {
+      if (activeRef.current) {
+        socket.emit('chat:typing', { conversationId: activeRef.current._id, isTyping: false });
+      }
+    }, 1500);
+  };
+
   const handleSend = async () => {
     const content = draft.trim();
     if (!content || !active || sending) return;
 
+    stopTyping();
+    setDraft('');
+    updateConversationPreview(active._id, content);
+
+    // Prefer the realtime channel so both participants see the message instantly.
+    if (socket?.connected) {
+      const optimistic: Message = {
+        _id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        conversationId: active._id,
+        content,
+        sender: currentUserId,
+        createdAt: new Date().toISOString(),
+        pending: true,
+      };
+      setMessages(prev => [...prev, optimistic]);
+      socket.emit('chat:message', { conversationId: active._id, content });
+      return;
+    }
+
+    // Fallback for offline sockets: persist over HTTP.
     setSending(true);
     try {
       const res = await api.post('/api/v1/chat/message', {
@@ -106,10 +267,9 @@ export default function MessagesScreen() {
       });
       const created: Message | undefined = res.data?.data;
       if (created) setMessages(prev => [...prev, created]);
-      setDraft('');
     } catch (err: any) {
       const msg = err?.response?.data?.message || 'Message failed to send.';
-      console.error(msg);
+      setError(msg);
     } finally {
       setSending(false);
     }
@@ -153,14 +313,17 @@ export default function MessagesScreen() {
   };
 
   const renderMessage = ({ item }: { item: Message }) => {
-    const senderId = item.sender?.id || item.sender?._id;
+    const senderId = senderIdOf(item.sender);
     const isMine = !!senderId && senderId === currentUserId;
+    const senderName = typeof item.sender === 'object' ? item.sender?.name : undefined;
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-          {!isMine && item.sender?.name ? <Text style={styles.bubbleSender}>{item.sender.name}</Text> : null}
+        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, item.pending && styles.bubblePending]}>
+          {!isMine && senderName ? <Text style={styles.bubbleSender}>{senderName}</Text> : null}
           <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.content}</Text>
-          <Text style={[styles.bubbleTime, isMine && styles.bubbleTimeMine]}>{timeAgo(item.createdAt)}</Text>
+          <Text style={[styles.bubbleTime, isMine && styles.bubbleTimeMine]}>
+            {item.pending ? 'sending…' : timeAgo(item.createdAt)}
+          </Text>
         </View>
       </View>
     );
@@ -175,12 +338,14 @@ export default function MessagesScreen() {
       >
         <StatusBar style="light" />
         <View style={styles.header}>
-          <TouchableOpacity style={styles.headerBtn} onPress={() => setActive(null)}>
+          <TouchableOpacity style={styles.headerBtn} onPress={closeConversation}>
             <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
           </TouchableOpacity>
           <View style={styles.headerTitleWrap}>
             <Text style={styles.headerTitle} numberOfLines={1}>{titleFor(active)}</Text>
-            <Text style={styles.headerSubtitle}>{active.isGroup ? 'Group' : 'Direct message'}</Text>
+            <Text style={styles.headerSubtitle}>
+              {typingUser ? 'typing…' : active.isGroup ? 'Group' : 'Direct message'}
+            </Text>
           </View>
           <View style={styles.headerBtn} />
         </View>
@@ -191,10 +356,12 @@ export default function MessagesScreen() {
           </View>
         ) : (
           <FlatList
+            ref={listRef}
             data={messages}
             keyExtractor={item => item._id}
             renderItem={renderMessage}
             contentContainerStyle={styles.messageList}
+            onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
             ListEmptyComponent={
               <View style={styles.center}>
                 <Text style={styles.emptySub}>Say hello — this is the start of the conversation.</Text>
@@ -203,13 +370,15 @@ export default function MessagesScreen() {
           />
         )}
 
+        {error ? <Text style={styles.chatError}>{error}</Text> : null}
+
         <View style={styles.composer}>
           <TextInput
             style={styles.composerInput}
             placeholder="Message..."
             placeholderTextColor="#64748B"
             value={draft}
-            onChangeText={setDraft}
+            onChangeText={handleDraftChange}
             multiline
           />
           <TouchableOpacity
@@ -393,6 +562,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#3B82F6',
     borderBottomRightRadius: 4,
   },
+  bubblePending: {
+    opacity: 0.65,
+  },
   bubbleTheirs: {
     backgroundColor: '#1E293B',
     borderBottomLeftRadius: 4,
@@ -431,6 +603,12 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#1E293B',
     backgroundColor: '#0F172A',
+  },
+  chatError: {
+    color: '#F87171',
+    fontSize: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
   },
   composerInput: {
     flex: 1,
