@@ -42,6 +42,8 @@ npm test
 - **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs)
 - **Jaeger Distributed Tracing UI**: [http://localhost:16686](http://localhost:16686)
 - **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics) (requires `Authorization: Bearer $METRICS_SECRET`; the endpoint returns 503 when no secret is configured)
+- **Worker Metrics**: `http://localhost:8010/metrics` (same bearer-token protection; includes `stream_dlq_total`)
+- **Dead-Letter Queue**: `GET http://localhost:5000/admin/dlq?limit=50` (admin JWT required) lists entries moved to `zuvo_tasks:dlq` with their error reasons
 - **Gateway Health Check**: [http://localhost:5000/health](http://localhost:5000/health)
 
 ---

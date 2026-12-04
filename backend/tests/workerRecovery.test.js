@@ -4,11 +4,13 @@ const assert = require("node:assert");
 const {
     STREAM_NAME,
     GROUP_NAME,
-    DLQ_KEY,
+    DLQ_STREAM,
+    DLQ_MAX_LENGTH,
     MAX_RETRIES,
     RECOVERY_MIN_IDLE_MS,
     lockKey,
     buildRetryTask,
+    parseDlqEntries,
     handleTaskFailure,
     parseClaimedMessages,
     claimStalledTasks
@@ -20,7 +22,7 @@ const createRedis = () => {
         calls,
         del: async (key) => calls.push({ op: "del", key }),
         xAck: async (stream, group, id) => calls.push({ op: "ack", stream, group, id }),
-        lPush: async (key, value) => calls.push({ op: "dlq", key, value: JSON.parse(value) })
+        xAdd: async (stream, id, fields, options) => calls.push({ op: "dlq", stream, id, fields, options })
     };
 };
 
@@ -53,7 +55,7 @@ describe("Worker Failure Recovery", () => {
         assert.strictEqual(redisClient.calls.some(call => call.op === "dlq"), false);
     });
 
-    it("moves exhausted tasks to the DLQ and acknowledges them", async () => {
+    it("moves exhausted tasks to the dead-letter stream and acknowledges them", async () => {
         const redisClient = createRedis();
         let published = false;
         const task = { type: "SAVE_CHAT_MESSAGE", retries: MAX_RETRIES + 1 };
@@ -67,15 +69,22 @@ describe("Worker Failure Recovery", () => {
         });
 
         assert.strictEqual(result.action, "dlq");
+        assert.strictEqual(result.dlqStream, DLQ_STREAM);
         assert.strictEqual(published, false);
+
         const dlqCall = redisClient.calls.find(call => call.op === "dlq");
-        assert.strictEqual(dlqCall.key, DLQ_KEY);
-        assert.strictEqual(dlqCall.value.originalId, "11-0");
-        assert.strictEqual(dlqCall.value.error, "Max retries exceeded");
+        assert.strictEqual(dlqCall.stream, DLQ_STREAM);
+        assert.strictEqual(dlqCall.fields.originalId, "11-0");
+        assert.strictEqual(dlqCall.fields.stream, STREAM_NAME);
+        assert.strictEqual(dlqCall.fields.error, "Max retries exceeded");
+        assert.strictEqual(dlqCall.fields.retries, String(MAX_RETRIES + 1));
+        assert.deepStrictEqual(JSON.parse(dlqCall.fields.task), task);
+        assert.strictEqual(dlqCall.options.TRIM.strategy, "MAXLEN");
+        assert.strictEqual(dlqCall.options.TRIM.threshold, DLQ_MAX_LENGTH);
         assert.strictEqual(redisClient.calls.some(call => call.op === "ack"), true);
     });
 
-    it("sends malformed messages directly to the DLQ", async () => {
+    it("sends malformed messages directly to the dead-letter stream", async () => {
         const redisClient = createRedis();
         let published = false;
 
@@ -90,6 +99,25 @@ describe("Worker Failure Recovery", () => {
 
         assert.strictEqual(published, false);
         assert.strictEqual(redisClient.calls.some(call => call.op === "dlq"), true);
+    });
+
+    it("notifies the DLQ metric hook after a successful write", async () => {
+        const redisClient = createRedis();
+        let hookPayload;
+
+        await handleTaskFailure({
+            redisClient,
+            publish: async () => {},
+            id: "12-1",
+            task: { type: "EMAIL_SEND" },
+            error: new Error("SMTP down"),
+            forceDlq: true,
+            onDlq: (payload) => { hookPayload = payload; }
+        });
+
+        assert.strictEqual(hookPayload.stream, STREAM_NAME);
+        assert.strictEqual(hookPayload.dlqStream, DLQ_STREAM);
+        assert.strictEqual(hookPayload.error, "SMTP down");
     });
 
     it("builds a retry payload without double-incrementing retries", () => {
@@ -133,5 +161,58 @@ describe("Worker Failure Recovery", () => {
             "0-0"
         ]);
         assert.deepStrictEqual(result.messages, []);
+    });
+});
+
+describe("Dead-letter stream parsing", () => {
+    it("parses stored tasks and numeric metadata", () => {
+        const parsed = parseDlqEntries([
+            {
+                id: "1700000000000-0",
+                message: {
+                    originalId: "1699999999999-0",
+                    stream: STREAM_NAME,
+                    task: JSON.stringify({ type: "EMAIL_SEND", to: "user@example.com" }),
+                    error: "SMTP timeout",
+                    retries: "3",
+                    timestamp: "1700000000000"
+                }
+            }
+        ]);
+
+        assert.deepStrictEqual(parsed[0], {
+            id: "1700000000000-0",
+            originalId: "1699999999999-0",
+            stream: STREAM_NAME,
+            error: "SMTP timeout",
+            retries: 3,
+            timestamp: 1700000000000,
+            task: { type: "EMAIL_SEND", to: "user@example.com" }
+        });
+    });
+
+    it("keeps unparseable task payloads and applies safe defaults", () => {
+        const parsed = parseDlqEntries([
+            {
+                id: "2-0",
+                message: {
+                    originalId: "1-0",
+                    task: "not-json",
+                    error: "Bad payload"
+                }
+            },
+            null
+        ]);
+
+        assert.strictEqual(parsed.length, 1);
+        assert.strictEqual(parsed[0].task, "not-json");
+        assert.strictEqual(parsed[0].stream, STREAM_NAME);
+        assert.strictEqual(parsed[0].retries, null);
+        assert.strictEqual(parsed[0].timestamp, null);
+    });
+
+    it("returns an empty list when the DLQ has no entries", () => {
+        assert.deepStrictEqual(parseDlqEntries([]), []);
+        assert.deepStrictEqual(parseDlqEntries(undefined), []);
     });
 });

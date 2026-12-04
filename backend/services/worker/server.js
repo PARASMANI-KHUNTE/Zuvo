@@ -2,7 +2,7 @@
 dotenv.config();
 const express = require("express");
 const { trace, context, propagation } = require("@opentelemetry/api");
-const { logger, connectRedis, MessageBus, redisClient, connectDB, initTracing, metrics, faultInjection, HealthCheck, internalServices, models } = require("@zuvo/shared");
+const { logger, connectRedis, MessageBus, redisClient, connectDB, initTracing, metrics, requireMetricsAuth, faultInjection, HealthCheck, internalServices, models, authenticate, authorize } = require("@zuvo/shared");
 process.env.SERVICE_NAME = process.env.SERVICE_NAME || "worker-service";
 
 // Initialize Tracing FIRST
@@ -14,10 +14,12 @@ const tracer = trace.getTracer("worker-service");
 const {
     STREAM_NAME,
     GROUP_NAME,
+    DLQ_STREAM,
     MAX_RETRIES,
     LOCK_TTL_SECONDS,
     RECOVERY_INTERVAL_MS,
     lockKey,
+    parseDlqEntries,
     handleTaskFailure,
     claimStalledTasks
 } = require("./src/taskRecovery");
@@ -31,6 +33,7 @@ const failTask = (id, task, error, options = {}) => handleTaskFailure({
     id,
     task,
     error,
+    onDlq: ({ stream }) => metrics.streamDlqTotal.labels(stream).inc(),
     ...options
 });
 
@@ -129,7 +132,35 @@ const startWorker = async () => {
         const ready = await HealthCheck.getReady();
         res.status(ready.status === "UP" ? 200 : 503).json(ready);
     });
-    const HEALTH_PORT = process.env.HEALTH_PORT || 8008;
+
+    app.get("/metrics", requireMetricsAuth, async (req, res) => {
+        res.set("Content-Type", metrics.register.contentType);
+        res.end(await metrics.register.metrics());
+    });
+
+    // Administrative view of the dead-letter stream. Reachable through the
+    // gateway at /admin/dlq for admins only (the gateway forwards the JWT).
+    app.get("/admin/dlq", authenticate, authorize("admin"), async (req, res) => {
+        try {
+            const requested = Number.parseInt(req.query.limit, 10);
+            const limit = Math.min(Math.max(Number.isFinite(requested) ? requested : 50, 1), 500);
+
+            const entries = await redisClient.xRevRange(DLQ_STREAM, "+", "-", { COUNT: limit });
+            const data = parseDlqEntries(entries);
+
+            res.status(200).json({
+                success: true,
+                dlqStream: DLQ_STREAM,
+                count: data.length,
+                data
+            });
+        } catch (err) {
+            logger.error("Failed to read the dead-letter stream", err);
+            res.status(500).json({ success: false, message: "Failed to read the dead-letter stream" });
+        }
+    });
+
+    const HEALTH_PORT = process.env.HEALTH_PORT || 8010;
     app.listen(HEALTH_PORT, () => {
         logger.info(`Worker health check server running on port ${HEALTH_PORT}`);
     });

@@ -1,0 +1,18 @@
+# Prometheus alert rules for Zuvo's Redis Streams pipeline.
+#
+# Load this file into a Prometheus instance that scrapes the gateway
+# (gateway:5000/metrics) and worker (worker:8010/metrics).
+groups:
+  - name: zuvo-streams
+    rules:
+      - alert: ZuvoStreamDeadLetterQueueNotEmpty
+        expr: sum by (stream) (increase(stream_dlq_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Zuvo stream {{ $labels.stream }} wrote messages to its dead-letter stream"
+          description: >-
+            {{ $value }} message(s) from stream {{ $labels.stream }} were moved to a
+            dead-letter stream in the last 5 minutes. Inspect it with
+            GET /admin/dlq (admin JWT required) and fix the failing task type.
