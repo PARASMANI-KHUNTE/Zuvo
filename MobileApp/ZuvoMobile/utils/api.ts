@@ -1,9 +1,14 @@
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GATEWAY_URL } from './config';
-
-const ACCESS_TOKEN_KEY = 'auth_token';
-const REFRESH_TOKEN_KEY = 'refresh_token';
+import {
+  ACCESS_TOKEN_KEY,
+  REFRESH_TOKEN_KEY,
+  clearSessionTokens,
+  getAccessToken,
+  getRefreshToken,
+  setToken,
+  storeSessionTokens,
+} from './tokenStorage';
 
 const NO_REFRESH_PATHS = ['/api/v1/auth/refresh-token', '/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/logout'];
 
@@ -35,7 +40,7 @@ const emitSessionExpired = () => {
 
 api.interceptors.request.use(
   async (config) => {
-    const token = await AsyncStorage.getItem(ACCESS_TOKEN_KEY);
+    const token = await getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -51,7 +56,7 @@ const refreshAccessToken = async (): Promise<string | null> => {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const refreshToken = await AsyncStorage.getItem(REFRESH_TOKEN_KEY);
+        const refreshToken = await getRefreshToken();
         if (!refreshToken) return null;
 
         const { data } = await axios.post(
@@ -60,10 +65,10 @@ const refreshAccessToken = async (): Promise<string | null> => {
           { headers: { 'Content-Type': 'application/json', 'X-Client-Platform': 'mobile' }, timeout: 15000 }
         );
 
-        if (data?.success && data?.accessToken) {
-          await AsyncStorage.setItem(ACCESS_TOKEN_KEY, data.accessToken);
+        if (data?.success && data.accessToken) {
+          await setToken(ACCESS_TOKEN_KEY, data.accessToken);
           if (data.refreshToken) {
-            await AsyncStorage.setItem(REFRESH_TOKEN_KEY, data.refreshToken);
+            await setToken(REFRESH_TOKEN_KEY, data.refreshToken);
           }
           return data.accessToken;
         }
@@ -104,7 +109,7 @@ api.interceptors.response.use(
       }
 
       // Refresh failed: drop stale credentials and force a new sign-in.
-      await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY]);
+      await clearSessionTokens();
       emitSessionExpired();
     }
 
@@ -112,17 +117,7 @@ api.interceptors.response.use(
   }
 );
 
-export const storeTokens = async (accessToken: string, refreshToken?: string) => {
-  await AsyncStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-  if (refreshToken) {
-    await AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-  } else {
-    await AsyncStorage.removeItem(REFRESH_TOKEN_KEY);
-  }
-};
-
-export const clearTokens = async () => {
-  await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY]);
-};
+export const storeTokens = storeSessionTokens;
+export const clearTokens = clearSessionTokens;
 
 export default api;
