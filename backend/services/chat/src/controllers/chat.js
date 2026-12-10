@@ -207,3 +207,35 @@ exports.sendMessage = asyncHandler(async (req, res) => {
 
     res.status(201).json({ success: true, data: message });
 });
+
+// @route   GET /api/v1/chat/messages/:conversationId/smart-replies
+// @access  Private
+exports.getSmartReplies = asyncHandler(async (req, res) => {
+    const currentUserId = req.user._id || req.user.id;
+    const { conversationId } = req.params;
+
+    const conversation = await Conversation.findById(conversationId).select("participants").lean();
+    if (!conversation) {
+        return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+    const isParticipant = conversation.participants.some(p => p.toString() === currentUserId.toString());
+    if (!isParticipant) {
+        return res.status(403).json({ success: false, message: "Not authorized for this conversation" });
+    }
+
+    const recent = await Message.find({ conversationId })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .select("content")
+        .lean();
+
+    const texts = recent.reverse().map(m => m.content).filter(Boolean);
+    const fallback = { replies: ["Got it!", "Thanks!", "Sounds good!"], isFallback: true };
+    const result = await internalServices.callAiMl(
+        "/internal/ai/chat-replies",
+        { messages: texts },
+        fallback,
+        req.requestId
+    );
+    res.status(200).json({ success: true, data: result });
+});

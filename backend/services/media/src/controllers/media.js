@@ -1,4 +1,4 @@
-const { asyncHandler, logger, MessageBus } = require("@zuvo/shared");
+const { asyncHandler, logger, MessageBus, internalServices } = require("@zuvo/shared");
 const { cloudinary } = require("../configs/cloudinary");
 
 const isMediaOwner = (req, publicId) => {
@@ -41,14 +41,36 @@ exports.uploadFile = asyncHandler(async (req, res, next) => {
         }
     }
 
+    const altRes = await internalServices.callAiMl(
+        "/internal/ai/media-alt",
+        { url: req.file.path, context: req.body?.context || resourceType },
+        { altText: "" },
+        req.requestId
+    );
+
     res.status(200).json({
         success: true,
         data: {
             url: req.file.path,
             publicId: req.file.filename,
-            resourceType
+            resourceType,
+            altText: altRes?.altText || ""
         }
     });
+});
+
+exports.generateAltText = asyncHandler(async (req, res) => {
+    const { url, context = "" } = req.body || {};
+    if (!url) {
+        return res.status(400).json({ success: false, message: "Media url is required" });
+    }
+    const result = await internalServices.callAiMl(
+        "/internal/ai/media-alt",
+        { url, context },
+        { altText: context ? `Media: ${context}` : "Media attachment", isFallback: true },
+        req.requestId
+    );
+    res.status(200).json({ success: true, data: result });
 });
 
 /**
