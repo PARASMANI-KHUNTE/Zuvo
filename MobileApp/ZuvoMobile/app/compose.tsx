@@ -29,6 +29,33 @@ export default function ComposeScreen() {
   const [previewMode, setPreviewMode] = useState(false);
   const [pickedAsset, setPickedAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [loading, setLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const handleAiAssist = async () => {
+    if (!content.trim() && !title.trim()) {
+      Alert.alert('Add text first', 'Enter a title or draft to use AI Assist.');
+      return;
+    }
+    setAiLoading(true);
+    try {
+      const [rewriteRes, tagsRes] = await Promise.all([
+        api.post('/api/v1/blogs/ai/assist', { mode: 'rewrite', prompt: title, content }),
+        api.post('/api/v1/blogs/ai/assist', { mode: 'tags', prompt: title, content }),
+      ]);
+      const polished = rewriteRes.data?.data?.text;
+      const suggestedTags: string[] = tagsRes.data?.data?.tags || [];
+      if (polished && !rewriteRes.data?.data?.isFallback) {
+        setContent(polished);
+      }
+      if (!tags.trim() && suggestedTags.length > 0) {
+        setTags(suggestedTags.join(', '));
+      }
+    } catch {
+      Alert.alert('AI Assist', 'AI Assistant is temporarily unavailable.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const handlePickMedia = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -144,6 +171,13 @@ export default function ComposeScreen() {
         </View>
 
         <View style={styles.toolbarRight}>
+          <TouchableOpacity style={styles.toolIconBtn} onPress={handleAiAssist} disabled={loading || aiLoading}>
+            {aiLoading ? (
+              <ActivityIndicator size="small" color={ZuvoTheme.primary} />
+            ) : (
+              <Ionicons name="sparkles-outline" size={18} color={ZuvoTheme.primary} />
+            )}
+          </TouchableOpacity>
           <TouchableOpacity style={styles.toolIconBtn} onPress={handlePickMedia} disabled={loading}>
             <Ionicons name="image-outline" size={20} color={ZuvoTheme.primary} />
           </TouchableOpacity>

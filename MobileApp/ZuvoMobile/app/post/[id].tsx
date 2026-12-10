@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -51,6 +52,37 @@ export default function PostDetailScreen() {
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [qaQuestion, setQaQuestion] = useState('');
+  const [qaAnswer, setQaAnswer] = useState<string | null>(null);
+  const [qaLoading, setQaLoading] = useState(false);
+
+  const handleSummarize = async () => {
+    if (!post?._id || aiLoading) return;
+    setAiLoading(true);
+    try {
+      const res = await api.post(`/api/v1/blogs/${post._id}/ai/summarize`);
+      setAiSummary(res.data?.data?.summary || 'No summary available.');
+    } catch {
+      setAiSummary('Summary unavailable right now.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleAskAi = async () => {
+    if (!post?._id || !qaQuestion.trim() || qaLoading) return;
+    setQaLoading(true);
+    try {
+      const res = await api.post(`/api/v1/blogs/${post._id}/ai/qa`, { question: qaQuestion.trim() });
+      setQaAnswer(res.data?.data?.answer || 'No answer found.');
+    } catch {
+      setQaAnswer('AI Q&A is unavailable right now.');
+    } finally {
+      setQaLoading(false);
+    }
+  };
 
   const fetchPost = useCallback(async () => {
     if (!postId) {
@@ -157,6 +189,32 @@ export default function PostDetailScreen() {
           ))}
 
           <Markdown content={post.content} />
+
+          <View style={styles.aiBox}>
+            <View style={styles.aiHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+                <Text style={styles.aiTitle}>AI Companion</Text>
+              </View>
+              <TouchableOpacity style={styles.aiBtn} onPress={handleSummarize} disabled={aiLoading}>
+                <Text style={styles.aiBtnText}>{aiLoading ? 'Summarizing...' : 'TL;DR'}</Text>
+              </TouchableOpacity>
+            </View>
+            {aiSummary ? <Text style={styles.aiSummaryText}>{aiSummary}</Text> : null}
+            <View style={styles.qaRow}>
+              <TextInput
+                style={styles.qaInput}
+                placeholder="Ask a question about this article..."
+                placeholderTextColor="#64748B"
+                value={qaQuestion}
+                onChangeText={setQaQuestion}
+              />
+              <TouchableOpacity style={styles.aiBtn} onPress={handleAskAi} disabled={qaLoading}>
+                <Text style={styles.aiBtnText}>{qaLoading ? '...' : 'Ask'}</Text>
+              </TouchableOpacity>
+            </View>
+            {qaAnswer ? <Text style={styles.aiSummaryText}>{qaAnswer}</Text> : null}
+          </View>
 
           <View style={styles.stats}>
             <View style={styles.stat}>
@@ -314,5 +372,36 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '600',
     fontSize: 14,
+  },
+  aiBox: {
+    marginTop: 20,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: '#111113',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    gap: 10,
+  },
+  aiHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  aiTitle: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  aiBtn: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  aiBtnText: { color: '#09090B', fontWeight: '700', fontSize: 12 },
+  aiSummaryText: { color: '#E4E4E7', fontSize: 13, lineHeight: 19 },
+  qaRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  qaInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#18181B',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 12,
+    color: '#FFFFFF',
+    fontSize: 13,
   },
 });

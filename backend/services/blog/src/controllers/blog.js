@@ -44,6 +44,13 @@ exports.createPost = asyncHandler(async (req, res, next) => {
         title: post.title
     });
 
+    if (post.status === "published") {
+        await MessageBus.publish("zuvo_tasks", {
+            type: "AI_POST_ENRICH",
+            postId: post._id
+        });
+    }
+
     res.status(201).json({
         success: true,
         data: post
@@ -78,7 +85,7 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('title slug author tags content media createdAt likesCount commentsCount status')
+        .select('title slug author tags content media createdAt likesCount commentsCount status aiSummary aiTags')
         .lean();
 
     // One batched author lookup instead of one HTTP call per post
@@ -204,4 +211,75 @@ exports.getInternalPost = asyncHandler(async (req, res, next) => {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
     res.status(200).json({ success: true, data: post });
+});
+
+// @route   POST /api/v1/blogs/ai/assist
+// @access  Private
+exports.aiWritingAssist = asyncHandler(async (req, res) => {
+    const { mode = "rewrite", prompt = "", content = "" } = req.body || {};
+    const fallback = { text: content || prompt, tags: [], isFallback: true };
+    const result = await internalServices.callAiMl(
+        "/internal/ai/assist",
+        { mode, prompt, content },
+        fallback,
+        req.requestId
+    );
+    res.status(200).json({ success: true, data: result });
+});
+
+// @route   POST /api/v1/blogs/:id/ai/summarize
+// @access  Public
+exports.aiSummarizePost = asyncHandler(async (req, res) => {
+    const post = await findPostByIdOrSlug(Post, req.params.id);
+    if (!post) {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    if (post.aiSummary) {
+        return res.status(200).json({
+            success: true,
+            data: { summary: post.aiSummary, suggestedTags: post.aiTags || [] }
+        });
+    }
+    const fallback = {
+        summary: (post.content || "").slice(0, 220),
+        suggestedTags: post.tags || [],
+        isFallback: true
+    };
+    const result = await internalServices.callAiMl(
+        "/internal/ai/summarize",
+        { title: post.title, content: post.content },
+        fallback,
+        req.requestId
+    );
+    if (result?.summary && !result.isFallback) {
+        await Post.findByIdAndUpdate(post._id, {
+            aiSummary: result.summary,
+            aiTags: result.suggestedTags || []
+        }).catch(() => null);
+    }
+    res.status(200).json({ success: true, data: result });
+});
+
+// @route   POST /api/v1/blogs/:id/ai/qa
+// @access  Public
+exports.aiArticleQA = asyncHandler(async (req, res) => {
+    const { question } = req.body || {};
+    if (!question || !String(question).trim()) {
+        return res.status(400).json({ success: false, message: "Question is required" });
+    }
+    const post = await findPostByIdOrSlug(Post, req.params.id);
+    if (!post) {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    const fallback = {
+        answer: (post.content || "").slice(0, 250) || "Unable to answer right now.",
+        isFallback: true
+    };
+    const result = await internalServices.callAiMl(
+        "/internal/ai/qa",
+        { postId: post._id.toString(), title: post.title, content: post.content, question: String(question).trim() },
+        fallback,
+        req.requestId
+    );
+    res.status(200).json({ success: true, data: result });
 });
