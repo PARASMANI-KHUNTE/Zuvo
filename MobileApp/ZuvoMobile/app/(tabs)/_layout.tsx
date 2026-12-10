@@ -68,6 +68,15 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="shorts"
+        options={{
+          title: 'Shorts',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons size={22} name={focused ? 'play-circle' : 'play-circle-outline'} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="explore"
         options={{
           title: 'Profile',
