@@ -29,10 +29,11 @@ export default function ProfileScreen() {
   };
 
   const settingsItems = [
-    { id: '1', title: 'Account Settings', icon: 'person-outline', onPress: () => Alert.alert('Account Settings', 'Account settings are coming soon.') },
-    { id: '2', title: 'Privacy & Security', icon: 'shield-checkmark-outline', onPress: () => Alert.alert('Privacy & Security', 'Privacy controls are coming soon.') },
+    { id: '0', title: 'View Public Profile', icon: 'person-circle-outline', onPress: () => user?.username ? router.push(`/profile/${user.username}` as Href) : router.push('/settings' as Href) },
+    { id: '1', title: 'Account Settings', icon: 'person-outline', onPress: () => router.push('/settings' as Href) },
+    { id: '2', title: 'Privacy & Security', icon: 'shield-checkmark-outline', onPress: () => router.push('/settings' as Href) },
     { id: '3', title: 'Notifications', icon: 'notifications-outline', onPress: () => router.push('/notifications' as Href) },
-    { id: '4', title: 'Help & Support', icon: 'help-circle-outline', onPress: () => Alert.alert('Help & Support', 'Support is coming soon.') },
+    { id: '4', title: 'Messages', icon: 'chatbubbles-outline', onPress: () => router.push('/messages' as Href) },
     { id: '5', title: 'About Zuvo', icon: 'information-circle-outline', onPress: () => Alert.alert('Zuvo Mobile', 'Version 1.0.0') },
   ];
 
@@ -53,7 +54,7 @@ export default function ProfileScreen() {
 
           <TouchableOpacity
             style={styles.editProfileBtn}
-            onPress={() => Alert.alert('Edit Profile', 'Profile editing is coming soon.')}
+            onPress={() => router.push('/settings' as Href)}
           >
             <Text style={styles.editProfileBtnText}>Edit Profile</Text>
           </TouchableOpacity>
