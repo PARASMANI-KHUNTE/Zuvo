@@ -2,6 +2,7 @@ const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
 const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, HealthCheck, rateLimiter } = require("@zuvo/shared");
+const { mergeHybridResults } = require("./src/utils/hybridSearch");
 const Post = models.Post();
 
 dotenv.config();
@@ -101,22 +102,49 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
         let postAuthorIds = new Set();
 
         if (type === "posts" || type === "all") {
-            const posts = await Post.find({
-                isDeleted: { $ne: true },
-                status: "published",
-                $or: [
-                    { title: searchRegex },
-                    { content: searchRegex },
-                    { tags: { $in: [searchRegex] } }
-                ]
-            })
-                .select("title content slug tags author media image likesCount commentsCount createdAt")
-                .sort({ createdAt: -1 })
-                .skip(skip)
-                .limit(parseInt(limit))
-                .lean();
+            const parsedLimit = parseInt(limit);
+            const [posts, semanticHits] = await Promise.all([
+                Post.find({
+                    isDeleted: { $ne: true },
+                    status: "published",
+                    $or: [
+                        { title: searchRegex },
+                        { content: searchRegex },
+                        { tags: { $in: [searchRegex] } }
+                    ]
+                })
+                    .select("title content slug tags author media image likesCount commentsCount createdAt")
+                    .sort({ createdAt: -1 })
+                    .skip(skip)
+                    .limit(parsedLimit)
+                    .lean(),
+                internalServices.callAiMl(
+                    "/internal/ai/search",
+                    { query: q.trim(), limit: parsedLimit },
+                    [],
+                    req.requestId
+                )
+            ]);
 
-            const postsWithAuthors = await Promise.all(posts.map(async (post) => {
+            const regexIds = new Set(posts.map(p => p._id.toString()));
+            const extraIds = (Array.isArray(semanticHits) ? semanticHits : [])
+                .map(h => String(h.id || ""))
+                .filter(id => id && !regexIds.has(id));
+
+            let extraPosts = [];
+            if (extraIds.length > 0) {
+                extraPosts = await Post.find({
+                    _id: { $in: extraIds },
+                    isDeleted: { $ne: true },
+                    status: "published"
+                })
+                    .select("title content slug tags author media image likesCount commentsCount createdAt")
+                    .lean()
+                    .catch(() => []);
+            }
+
+            const allPosts = [...posts, ...extraPosts];
+            const hydratedPosts = await Promise.all(allPosts.map(async (post) => {
                 const postObj = { ...post };
                 postObj.author = await internalServices.getUserProfile(post.author);
                 if (postObj.author && postObj.author._id) {
@@ -125,7 +153,17 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
                 return postObj;
             }));
 
-            results.posts = postsWithAuthors;
+            const extraMap = {};
+            hydratedPosts.slice(posts.length).forEach(p => {
+                extraMap[p._id.toString()] = p;
+            });
+
+            results.posts = mergeHybridResults(
+                hydratedPosts.slice(0, posts.length),
+                Array.isArray(semanticHits) ? semanticHits : [],
+                extraMap,
+                parsedLimit
+            );
         }
 
         if (type === "users" || type === "all") {
@@ -167,6 +205,52 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
         }
 
         res.status(200).json(payload);
+    } catch (err) {
+        next(err);
+    }
+});
+
+app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, res, next) => {
+    try {
+        const { postId } = req.params;
+        const limit = parseInt(req.query.limit) || 5;
+        const target = await Post.findById(postId).select("title content tags").lean();
+        if (!target) {
+            return res.status(404).json({ success: false, message: "Post not found" });
+        }
+
+        const hits = await internalServices.callAiMl(
+            "/internal/ai/related",
+            { postId, title: target.title || "", content: target.content || "", limit },
+            [],
+            req.requestId
+        );
+
+        const hitIds = (Array.isArray(hits) ? hits : []).map(h => h.id).filter(Boolean);
+        let related = [];
+        if (hitIds.length > 0) {
+            related = await Post.find({
+                _id: { $in: hitIds },
+                isDeleted: { $ne: true },
+                status: "published"
+            })
+                .select("title slug tags author media likesCount commentsCount createdAt")
+                .limit(limit)
+                .lean();
+        } else if (Array.isArray(target.tags) && target.tags.length > 0) {
+            related = await Post.find({
+                _id: { $ne: postId },
+                tags: { $in: target.tags },
+                isDeleted: { $ne: true },
+                status: "published"
+            })
+                .select("title slug tags author media likesCount commentsCount createdAt")
+                .sort({ createdAt: -1 })
+                .limit(limit)
+                .lean();
+        }
+
+        res.status(200).json({ success: true, data: related });
     } catch (err) {
         next(err);
     }
