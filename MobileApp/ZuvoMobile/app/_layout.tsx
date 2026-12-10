@@ -1,5 +1,5 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import 'react-native-reanimated';
@@ -26,10 +26,13 @@ function RootLayoutNav() {
     if (isLoading) return;
 
     const inAuthGroup = segments[0] === 'auth';
+    const inOnboarding = inAuthGroup && (segments[1] as string) === 'onboarding';
 
     if (!user && !inAuthGroup && segments[0] !== undefined && segments[0] !== '(tabs)') {
       router.replace('/auth/login');
-    } else if (user && inAuthGroup) {
+    } else if (user && user.hasSetUsername === false && !inOnboarding) {
+      router.replace('/auth/onboarding' as Href);
+    } else if (user && user.hasSetUsername !== false && inAuthGroup) {
       router.replace('/(tabs)');
     }
   }, [user, isLoading, segments, router]);
@@ -41,6 +44,10 @@ function RootLayoutNav() {
         <Stack.Screen name="auth/login" options={{ animation: 'fade' }} />
         <Stack.Screen name="auth/register" options={{ animation: 'fade' }} />
         <Stack.Screen name="auth/callback" options={{ animation: 'none' }} />
+        <Stack.Screen name="auth/onboarding" options={{ animation: 'fade' }} />
+        <Stack.Screen name="auth/forgot-password" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="auth/verify-email" options={{ animation: 'fade' }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="compose" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="notifications" options={{ animation: 'slide_from_right' }} />
