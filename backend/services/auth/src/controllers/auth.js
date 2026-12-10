@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { asyncHandler, MessageBus, logger, models } = require("@zuvo/shared");
 const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
+const { evaluateAuthRisk } = require("../utils/fraudRisk");
 const User = models.User();
 
 const withQuery = (baseUri, query) => `${baseUri}${baseUri.includes("?") ? "&" : "?"}${query}`;
@@ -110,6 +111,12 @@ exports.searchInternalUsers = asyncHandler(async (req, res, next) => {
 exports.register = asyncHandler(async (req, res, next) => {
     const { name, email, username, password } = req.body;
 
+    const risk = await evaluateAuthRisk(email, req);
+    if (risk.action === "block") {
+        logger.warn(`Blocked high-risk registration for ${email} (${(risk.reasons || []).join(",")})`);
+        return res.status(403).json({ success: false, message: "Registration blocked due to suspicious activity" });
+    }
+
     // SEAT LIMIT: Max 3 users
     // const userCount = await User.countDocuments();
     // if (userCount >= 3) {
@@ -149,6 +156,12 @@ exports.login = asyncHandler(async (req, res, next) => {
     const { email, password } = req.body;
     if (!email || !password) {
         return res.status(400).json({ success: false, message: "Please provide an email and password" });
+    }
+
+    const risk = await evaluateAuthRisk(email, req);
+    if (risk.action === "block") {
+        logger.warn(`Blocked high-risk login for ${email} (${(risk.reasons || []).join(",")})`);
+        return res.status(403).json({ success: false, message: "Login temporarily blocked due to suspicious activity" });
     }
 
     // Include all states during login to allow reactivation
