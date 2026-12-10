@@ -44,6 +44,8 @@ coverage/
 .stylelintcache
 .node_repl_history
 .cache/
+__pycache__/
+*.py[cod]
 
 # OS Files
 .DS_Store
