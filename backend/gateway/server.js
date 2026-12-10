@@ -8,7 +8,8 @@ const swaggerUi = require("swagger-ui-express");
 const swaggerDocs = require("./src/docs/swagger");
 const contractValidator = require("./src/middleware/contractValidator");
 
-const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize } = require("@zuvo/shared");
+const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize, optionalAuth, MessageBus } = require("@zuvo/shared");
+const { normalizeBehaviourBatch } = require("./src/utils/behaviourEvents");
 
 
 // Initialize Tracing FIRST
@@ -157,6 +158,21 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/search", SEARCH_SERVICE_URL))
 app.use(createProxyMiddleware(proxyConfig("/api/v1/chat", CHAT_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/notifications", REALTIME_SERVICE_URL)));
 app.use("/api/v1/ai", authenticate, createProxyMiddleware(proxyConfig("/api/v1/ai", AI_ML_SERVICE_URL)));
+
+// Behaviour Event Ingestion (non-blocking -> Redis Streams)
+app.post("/api/v1/events/batch", express.json({ limit: "64kb" }), optionalAuth, async (req, res) => {
+    const userId = req.user?._id || req.user?.id || null;
+    const events = normalizeBehaviourBatch(req.body?.events, userId);
+    if (events.length === 0) {
+        return res.status(400).json({ success: false, message: "No valid behaviour events provided" });
+    }
+    MessageBus.publish("zuvo_tasks", {
+        type: "BEHAVIOUR_BATCH",
+        events
+    }).catch(err => logger.warn(`Failed to queue BEHAVIOUR_BATCH: ${err.message}`));
+
+    res.status(202).json({ success: true, accepted: events.length });
+});
 
 // Admin-only operational endpoints (dead-letter queue inspection).
 app.use("/admin", authenticate, authorize("admin"));

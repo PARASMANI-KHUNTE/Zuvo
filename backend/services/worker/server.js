@@ -607,6 +607,27 @@ const handleTask = async (task) => {
                 logger.warn(`MODERATE_CONTENT failed for ${task.targetId}: ${modErr.message}`);
             }
             break;
+        case "BEHAVIOUR_BATCH":
+            try {
+                const events = Array.isArray(task.events) ? task.events : [];
+                for (const ev of events) {
+                    if (ev.userId && Array.isArray(ev.tags) && ev.tags.length > 0 && redisClient?.isOpen) {
+                        const key = `user:interests:${ev.userId}`;
+                        const weight = ev.type === "post_read_heartbeat" ? 2 : 1;
+                        for (const tag of ev.tags) {
+                            await redisClient.zIncrBy(key, weight, tag).catch(() => null);
+                        }
+                        await redisClient.expire(key, 60 * 60 * 24 * 30).catch(() => null);
+                    }
+                    if (ev.postId && ev.dwellMs > 0 && redisClient?.isOpen) {
+                        await redisClient.hIncrBy(`post:dwell:${ev.postId}`, "totalMs", Math.round(ev.dwellMs)).catch(() => null);
+                        await redisClient.hIncrBy(`post:dwell:${ev.postId}`, "views", 1).catch(() => null);
+                    }
+                }
+            } catch (behErr) {
+                logger.warn(`BEHAVIOUR_BATCH failed: ${behErr.message}`);
+            }
+            break;
         case "LIKE_TOGGLE":
             logger.info(`Syncing like for post ${task.postId}`);
             try {
