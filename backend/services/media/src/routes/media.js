@@ -1,6 +1,6 @@
 const express = require("express");
 const router = express.Router();
-const { uploadFile, deleteFile, getDownloadUrl, getStreamUrl, compressMedia } = require("../controllers/media");
+const { uploadFile, deleteFile, getDownloadUrl, getStreamUrl, compressMedia, generateAltText } = require("../controllers/media");
 const { upload } = require("../configs/cloudinary");
 const { authenticate, requireInternalToken } = require("@zuvo/shared");
 
@@ -14,6 +14,7 @@ const { authenticate, requireInternalToken } = require("@zuvo/shared");
  *       - bearerAuth: []
  */
 router.post("/upload", authenticate, upload.single("file"), uploadFile);
+router.post("/ai/alt-text", authenticate, generateAltText);
 
 /**
  * @openapi
