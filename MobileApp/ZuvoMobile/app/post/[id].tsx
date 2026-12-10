@@ -9,9 +9,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import api from '../../utils/api';
+import { useAuth } from '../../context/AuthContext';
 import { timeAgo } from '../../utils/format';
 import Markdown from '../../components/markdown';
 
@@ -43,6 +44,7 @@ interface Post {
 
 export default function PostDetailScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const postId = Array.isArray(params.id) ? params.id[0] : params.id;
 
@@ -79,6 +81,8 @@ export default function PostDetailScreen() {
 
   const authorName = post?.author?.name || post?.author?.username || 'Zuvo user';
   const images = (post?.media || []).filter((item) => item?.type === 'image' && item?.url);
+  const authorId = post?.author?._id || post?.author?.id;
+  const isAuthor = Boolean(user?.id && authorId && user.id === authorId);
 
   return (
     <View style={styles.container}>
@@ -89,7 +93,15 @@ export default function PostDetailScreen() {
           <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Post</Text>
-        <View style={styles.headerBtn} />
+        {isAuthor && post?._id ? (
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={() => router.push(`/post/edit/${post._id}` as Href)}>
+            <Ionicons name="create-outline" size={20} color="#F8FAFC" />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.headerBtn} />
+        )}
       </View>
 
       {loading ? (

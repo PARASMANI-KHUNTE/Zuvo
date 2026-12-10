@@ -1,20 +1,55 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, Alert } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import api from '../utils/api';
+import Markdown from '../components/markdown';
+import { ZuvoTheme } from '@/constants/theme';
 
 export default function ComposeScreen() {
   const router = useRouter();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
+  const [status, setStatus] = useState<'published' | 'draft'>('published');
+  const [previewMode, setPreviewMode] = useState(false);
+  const [pickedAsset, setPickedAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const handlePickMedia = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to attach media.');
+      return;
+    }
+
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images', 'videos'],
+      quality: 0.85,
+    });
+
+    if (!res.canceled && res.assets[0]) {
+      setPickedAsset(res.assets[0]);
+    }
+  };
 
   const handlePublish = async () => {
     if (!title.trim() || !content.trim()) {
-      Alert.alert('Missing details', 'A title and body are required to publish.');
+      Alert.alert('Missing details', 'A title and body are required.');
       return;
     }
     if (title.trim().length > 100) {
@@ -24,16 +59,41 @@ export default function ComposeScreen() {
 
     setLoading(true);
     try {
+      const uploadedMedia: any[] = [];
+      if (pickedAsset) {
+        const formData = new FormData();
+        const filename = pickedAsset.fileName || `upload-${Date.now()}.jpg`;
+        const mimeType = pickedAsset.mimeType || (pickedAsset.type === 'video' ? 'video/mp4' : 'image/jpeg');
+        formData.append('file', {
+          uri: pickedAsset.uri,
+          name: filename,
+          type: mimeType,
+        } as any);
+
+        const uploadRes = await api.post('/api/v1/media/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const uploaded = uploadRes.data?.data;
+        if (uploaded?.url) {
+          uploadedMedia.push({
+            url: uploaded.url,
+            publicId: uploaded.publicId,
+            type: mimeType.startsWith('video/') ? 'video' : 'image',
+          });
+        }
+      }
+
       const tagList = tags
         .split(',')
-        .map(t => t.trim().replace(/^#/, ''))
+        .map((t) => t.trim().replace(/^#/, ''))
         .filter(Boolean);
 
       const res = await api.post('/api/v1/blogs', {
         title: title.trim(),
         content: content.trim(),
         tags: tagList,
-        status: 'published',
+        media: uploadedMedia,
+        status,
       });
 
       if (res.status === 201 || res.data?.success) {
@@ -52,149 +112,209 @@ export default function ComposeScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar style="light" />
 
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} disabled={loading} style={styles.headerBtn}>
-          <Ionicons name="close" size={24} color="#F8FAFC" />
+          <Ionicons name="close" size={22} color={ZuvoTheme.primary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>New Post</Text>
         <TouchableOpacity onPress={handlePublish} disabled={loading} style={styles.publishBtn}>
           {loading ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={ZuvoTheme.primaryForeground} />
           ) : (
-            <Text style={styles.publishBtnText}>Publish</Text>
+            <Text style={styles.publishBtnText}>{status === 'draft' ? 'Save Draft' : 'Publish'}</Text>
           )}
         </TouchableOpacity>
       </View>
 
+      <View style={styles.toolbar}>
+        <View style={styles.modeSwitch}>
+          <TouchableOpacity
+            style={[styles.modeBtn, !previewMode && styles.modeBtnActive]}
+            onPress={() => setPreviewMode(false)}>
+            <Text style={[styles.modeText, !previewMode && styles.modeTextActive]}>Write</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeBtn, previewMode && styles.modeBtnActive]}
+            onPress={() => setPreviewMode(true)}>
+            <Text style={[styles.modeText, previewMode && styles.modeTextActive]}>Preview</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.toolbarRight}>
+          <TouchableOpacity style={styles.toolIconBtn} onPress={handlePickMedia} disabled={loading}>
+            <Ionicons name="image-outline" size={20} color={ZuvoTheme.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.draftPill, status === 'draft' && styles.draftPillActive]}
+            onPress={() => setStatus((s) => (s === 'published' ? 'draft' : 'published'))}>
+            <Text style={[styles.draftPillText, status === 'draft' && styles.draftPillTextActive]}>
+              {status === 'draft' ? 'Draft' : 'Public'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        <TextInput
-          style={styles.titleInput}
-          placeholder="Post title"
-          placeholderTextColor="#64748B"
-          value={title}
-          onChangeText={setTitle}
-          maxLength={100}
-          editable={!loading}
-        />
+        {pickedAsset ? (
+          <View style={styles.mediaPreviewWrap}>
+            <Image source={{ uri: pickedAsset.uri }} style={styles.mediaPreview} />
+            <TouchableOpacity style={styles.removeMediaBtn} onPress={() => setPickedAsset(null)}>
+              <Ionicons name="close" size={16} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
-        <TextInput
-          style={styles.contentInput}
-          placeholder="Write something worth reading..."
-          placeholderTextColor="#64748B"
-          value={content}
-          onChangeText={setContent}
-          multiline
-          textAlignVertical="top"
-          editable={!loading}
-        />
+        {!previewMode ? (
+          <>
+            <TextInput
+              style={styles.titleInput}
+              placeholder="Post title"
+              placeholderTextColor={ZuvoTheme.muted}
+              value={title}
+              onChangeText={setTitle}
+              maxLength={100}
+              editable={!loading}
+            />
 
-        <Text style={styles.label}>Tags</Text>
-        <TextInput
-          style={styles.tagsInput}
-          placeholder="travel, food, tech (comma separated)"
-          placeholderTextColor="#64748B"
-          value={tags}
-          onChangeText={setTags}
-          autoCapitalize="none"
-          editable={!loading}
-        />
-        <Text style={styles.hint}>Posts are published immediately and appear in your followers&apos; feeds.</Text>
+            <TextInput
+              style={styles.contentInput}
+              placeholder="Write in Markdown..."
+              placeholderTextColor={ZuvoTheme.muted}
+              value={content}
+              onChangeText={setContent}
+              multiline
+              textAlignVertical="top"
+              editable={!loading}
+            />
+
+            <TextInput
+              style={styles.tagsInput}
+              placeholder="Tags (comma-separated, e.g. tech, ai, design)"
+              placeholderTextColor={ZuvoTheme.muted}
+              value={tags}
+              onChangeText={setTags}
+              autoCapitalize="none"
+              editable={!loading}
+            />
+          </>
+        ) : (
+          <View style={styles.previewBox}>
+            <Text style={styles.previewTitle}>{title || 'Untitled Post'}</Text>
+            <Markdown content={content || '*Nothing to preview yet.*'} />
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0F172A',
-  },
+  container: { flex: 1, backgroundColor: ZuvoTheme.background },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 60,
+    paddingTop: 56,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: ZuvoTheme.border,
   },
   headerBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#1E293B',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    color: '#F8FAFC',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  publishBtn: {
-    minWidth: 84,
+    width: 40,
     height: 40,
     borderRadius: 12,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.border,
+    alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerTitle: { color: ZuvoTheme.primary, fontSize: 17, fontWeight: '700' },
+  publishBtn: {
+    backgroundColor: ZuvoTheme.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 20,
+    minWidth: 84,
+    alignItems: 'center',
+  },
+  publishBtnText: { color: ZuvoTheme.primaryForeground, fontWeight: '700', fontSize: 14 },
+  toolbar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: ZuvoTheme.border,
   },
-  publishBtnText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
-    fontSize: 14,
+  modeSwitch: { flexDirection: 'row', backgroundColor: ZuvoTheme.surfaceSubtle, borderRadius: 10, padding: 3 },
+  modeBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8 },
+  modeBtnActive: { backgroundColor: ZuvoTheme.surfaceElevated },
+  modeText: { color: ZuvoTheme.secondary, fontSize: 13, fontWeight: '600' },
+  modeTextActive: { color: ZuvoTheme.primary },
+  toolbarRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  toolIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  form: {
-    padding: 24,
-    paddingBottom: 48,
+  draftPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.borderStrong,
+  },
+  draftPillActive: { backgroundColor: 'rgba(251, 202, 4, 0.15)', borderColor: '#FBCA04' },
+  draftPillText: { color: ZuvoTheme.secondary, fontSize: 12, fontWeight: '600' },
+  draftPillTextActive: { color: '#FBCA04' },
+  form: { padding: 20, gap: 16, paddingBottom: 40 },
+  mediaPreviewWrap: { position: 'relative', borderRadius: 14, overflow: 'hidden' },
+  mediaPreview: { width: '100%', height: 200, borderRadius: 14, backgroundColor: ZuvoTheme.surfaceSubtle },
+  removeMediaBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   titleInput: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: 'bold',
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
-    paddingVertical: 12,
-    marginBottom: 16,
+    borderBottomColor: ZuvoTheme.border,
+    paddingBottom: 12,
   },
   contentInput: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontSize: 16,
     lineHeight: 24,
-    minHeight: 220,
-    backgroundColor: '#1E293B',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#334155',
-    marginBottom: 20,
-  },
-  label: {
-    color: '#E2E8F0',
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 8,
+    minHeight: 240,
   },
   tagsInput: {
-    color: '#F8FAFC',
-    fontSize: 15,
-    backgroundColor: '#1E293B',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    backgroundColor: ZuvoTheme.surface,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: ZuvoTheme.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+    color: ZuvoTheme.primary,
+    fontSize: 14,
   },
-  hint: {
-    color: '#64748B',
-    fontSize: 12,
-    marginTop: 12,
-    lineHeight: 18,
-  },
+  previewBox: { gap: 14 },
+  previewTitle: { color: ZuvoTheme.primary, fontSize: 24, fontWeight: 'bold' },
 });
