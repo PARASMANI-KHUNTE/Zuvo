@@ -81,6 +81,7 @@ const SEARCH_SERVICE_URL = process.env.SEARCH_SERVICE_URL || "http://localhost:8
 const CHAT_SERVICE_URL = process.env.CHAT_SERVICE_URL || "http://localhost:8007";
 const REALTIME_SERVICE_URL = process.env.REALTIME_SERVICE_URL || "http://localhost:8004";
 const WORKER_SERVICE_URL = process.env.WORKER_SERVICE_URL || "http://localhost:8010";
+const AI_ML_SERVICE_URL = process.env.AI_ML_SERVICE_URL || "http://localhost:8008";
 
 
 // Route grouping
@@ -137,7 +138,8 @@ const proxyConfig = (prefix, target) => ({
 const internalPrefixes = [
     "/api/v1/auth/internal",
     "/api/v1/blogs/internal",
-    "/api/v1/media/internal"
+    "/api/v1/media/internal",
+    "/api/v1/ai/internal"
 ];
 app.use((req, res, next) => {
     if (internalPrefixes.some(prefix => req.path.startsWith(prefix))) {
@@ -154,6 +156,7 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/feed", FEED_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/search", SEARCH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/chat", CHAT_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/notifications", REALTIME_SERVICE_URL)));
+app.use("/api/v1/ai", authenticate, createProxyMiddleware(proxyConfig("/api/v1/ai", AI_ML_SERVICE_URL)));
 
 // Admin-only operational endpoints (dead-letter queue inspection).
 app.use("/admin", authenticate, authorize("admin"));

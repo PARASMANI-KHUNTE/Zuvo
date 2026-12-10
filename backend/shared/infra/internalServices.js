@@ -54,6 +54,9 @@ class InternalServiceClient {
     get mediaBaseUrl() {
         return process.env.MEDIA_INTERNAL_URL || "http://127.0.0.1:8003";
     }
+    get aiMlBaseUrl() {
+        return process.env.AI_ML_INTERNAL_URL || process.env.AI_ML_SERVICE_URL || "http://127.0.0.1:8008";
+    }
 
     /**
      * Get real-time status of internal circuit breakers
@@ -255,6 +258,21 @@ class InternalServiceClient {
         } catch (err) {
             logger.error(`getUsersProfiles failed: ${err.message}`);
             return userIds.map(id => ({ id: id.toString(), name: "Unknown User", username: "unknown", avatar: null, isFallback: true }));
+        }
+    }
+
+    /**
+     * Call the Python FastAPI ai-ml microservice through the Opossum circuit breaker.
+     * Always returns `fallback` when the breaker is open or the call fails.
+     */
+    async callAiMl(path, body = {}, fallback = null, requestId = null) {
+        const reqId = requestId || asyncLocalStorage.getStore()?.get("requestId") || "system-aiml";
+        const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+        try {
+            return await this._post(`${this.aiMlBaseUrl}${normalizedPath}`, body, reqId);
+        } catch (err) {
+            logger.warn(`AI/ML call ${normalizedPath} fell back [Breaker: ${this._httpPostBreaker.opened ? "OPEN" : "CLOSED"}]: ${err.message}`);
+            return fallback;
         }
     }
 }

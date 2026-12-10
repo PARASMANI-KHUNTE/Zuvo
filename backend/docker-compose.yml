@@ -207,5 +207,30 @@ services:
       - redis
       - jaeger
 
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  ai-ml:
+    build:
+      context: .
+      dockerfile: ./services/ai-ml/Dockerfile
+    ports:
+      - "8008:8008"
+    environment:
+      - PORT=8008
+      - QDRANT_URL=http://qdrant:6333
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    depends_on:
+      - qdrant
+      - redis
+
 volumes:
   mongo-data:
+  qdrant-data:
