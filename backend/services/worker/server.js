@@ -539,6 +539,38 @@ const handleTask = async (task) => {
             logger.info(`Refreshing search index for post ${task.postId}`);
             await redisClient.incr(SEARCH_CACHE_VERSION_KEY);
             break;
+        case "AI_POST_ENRICH":
+            try {
+                const Post = models.Post();
+                const post = await Post.findById(task.postId).select("title content tags status isDeleted").lean();
+                if (!post || post.isDeleted || post.status !== "published") break;
+
+                const summaryRes = await internalServices.callAiMl(
+                    "/internal/ai/summarize",
+                    { title: post.title, content: post.content },
+                    null
+                );
+                if (summaryRes?.summary) {
+                    await Post.findByIdAndUpdate(post._id, {
+                        aiSummary: summaryRes.summary,
+                        aiTags: summaryRes.suggestedTags || []
+                    });
+                }
+                await internalServices.callAiMl(
+                    "/internal/ai/embed",
+                    {
+                        postId: post._id.toString(),
+                        title: post.title,
+                        content: post.content,
+                        tags: post.tags || [],
+                        status: post.status
+                    },
+                    null
+                );
+            } catch (aiErr) {
+                logger.warn(`AI_POST_ENRICH failed for ${task.postId}: ${aiErr.message}`);
+            }
+            break;
         case "LIKE_TOGGLE":
             logger.info(`Syncing like for post ${task.postId}`);
             try {

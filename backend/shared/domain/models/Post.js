@@ -52,7 +52,12 @@ const postSchema = new mongoose.Schema({
     commentsCount: {
         type: Number,
         default: 0
-    }
+    },
+    aiSummary: {
+        type: String,
+        default: ""
+    },
+    aiTags: [String]
 }, {
     timestamps: true
 });

@@ -6,7 +6,10 @@ const {
     getPost,
     updatePost,
     deletePost,
-    getInternalPost
+    getInternalPost,
+    aiWritingAssist,
+    aiSummarizePost,
+    aiArticleQA
 } = require("../controllers/blog");
 const { authenticate, requireInternalToken } = require("@zuvo/shared");
 
@@ -45,6 +48,10 @@ const { authenticate, requireInternalToken } = require("@zuvo/shared");
 router.route("/")
     .post(authenticate, createPost)
     .get(getPosts);
+
+router.post("/ai/assist", authenticate, aiWritingAssist);
+router.post("/:id/ai/summarize", aiSummarizePost);
+router.post("/:id/ai/qa", aiArticleQA);
 
 // Internal route (service-to-service only)
 router.use("/internal", requireInternalToken);
