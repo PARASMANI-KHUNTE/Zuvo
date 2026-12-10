@@ -571,6 +571,42 @@ const handleTask = async (task) => {
                 logger.warn(`AI_POST_ENRICH failed for ${task.postId}: ${aiErr.message}`);
             }
             break;
+        case "MODERATE_CONTENT":
+            try {
+                const textRes = await internalServices.callAiMl(
+                    "/internal/ml/moderate/text",
+                    { text: task.text || "", contentType: task.contentType || "post" },
+                    { score: 0, moderationStatus: "approved" }
+                );
+                let finalScore = textRes?.score || 0;
+                let finalStatus = textRes?.moderationStatus || "approved";
+
+                if (Array.isArray(task.media) && task.media.length > 0 && finalStatus !== "flagged_hidden") {
+                    for (const item of task.media) {
+                        if (!item?.url) continue;
+                        const mediaRes = await internalServices.callAiMl(
+                            "/internal/ml/moderate/media",
+                            { url: item.url, mediaType: item.type || "image" },
+                            { score: 0, moderationStatus: "approved" }
+                        );
+                        if ((mediaRes?.score || 0) > finalScore) {
+                            finalScore = mediaRes.score;
+                            finalStatus = mediaRes.moderationStatus || finalStatus;
+                        }
+                    }
+                }
+
+                if (task.contentType === "post" && task.targetId) {
+                    const Post = models.Post();
+                    await Post.findByIdAndUpdate(task.targetId, {
+                        moderationStatus: finalStatus,
+                        moderationScore: finalScore
+                    });
+                }
+            } catch (modErr) {
+                logger.warn(`MODERATE_CONTENT failed for ${task.targetId}: ${modErr.message}`);
+            }
+            break;
         case "LIKE_TOGGLE":
             logger.info(`Syncing like for post ${task.postId}`);
             try {
