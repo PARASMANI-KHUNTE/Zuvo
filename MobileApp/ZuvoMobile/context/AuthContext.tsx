@@ -10,6 +10,12 @@ interface User {
     email: string;
     role?: string;
     avatar?: string | null;
+    banner?: string | null;
+    bio?: string;
+    website?: string;
+    location?: string;
+    isPrivate?: boolean;
+    hasSetUsername?: boolean;
 }
 
 /**
@@ -23,6 +29,12 @@ const normalizeUser = (raw: any, fallbackId = 'user_id'): User => ({
     username: raw?.username,
     role: raw?.role,
     avatar: raw?.avatar,
+    banner: raw?.banner,
+    bio: raw?.bio,
+    website: raw?.website,
+    location: raw?.location,
+    isPrivate: raw?.isPrivate,
+    hasSetUsername: raw?.hasSetUsername,
 });
 
 interface AuthContextType {
@@ -31,6 +43,7 @@ interface AuthContextType {
     isLoading: boolean;
     login: (token: string, userData?: any, refreshToken?: string) => Promise<void>;
     logout: () => Promise<void>;
+    refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -115,6 +128,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
     };
 
+    const refreshUser = async () => {
+        try {
+            const res = await api.get('/api/v1/auth/me');
+            if (res.data?.data) {
+                setUser(prev => normalizeUser(res.data.data, prev?.id || 'user_id'));
+            }
+        } catch {
+            // Ignore transient refresh failures
+        }
+    };
+
     const logout = async () => {
         // Best effort: revoke the refresh session server-side before clearing local state.
         try {
@@ -129,7 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, accessToken, isLoading, login, logout }}>
+        <AuthContext.Provider value={{ user, accessToken, isLoading, login, logout, refreshUser }}>
             {children}
         </AuthContext.Provider>
     );

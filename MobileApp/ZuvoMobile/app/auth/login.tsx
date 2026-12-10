@@ -125,6 +125,13 @@ export default function LoginScreen() {
                 </View>
 
                 <TouchableOpacity
+                    style={{ alignSelf: 'flex-end', marginBottom: 16 }}
+                    onPress={() => router.push('/auth/forgot-password' as Href)}
+                >
+                    <Text style={{ color: '#A1A1AA', fontSize: 13, fontWeight: '600' }}>Forgot Password?</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
                     style={styles.button}
                     onPress={handleLogin}
                     disabled={loading || googleLoading}
