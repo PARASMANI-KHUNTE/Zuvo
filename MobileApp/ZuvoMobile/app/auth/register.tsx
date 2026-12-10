@@ -88,7 +88,7 @@ export default function RegisterScreen() {
         setGoogleLoading(true);
         try {
             const redirectUrl = Linking.createURL('/auth/callback');
-            const authUrl = `${GATEWAY_URL}/api/v1/auth/google?mobile=true`;
+            const authUrl = `${GATEWAY_URL}/api/v1/auth/google?mobile=true&redirect_uri=${encodeURIComponent(redirectUrl)}`;
 
             const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUrl);
 
