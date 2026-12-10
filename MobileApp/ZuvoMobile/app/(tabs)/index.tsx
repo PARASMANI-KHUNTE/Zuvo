@@ -8,6 +8,7 @@ import { BlurView } from 'expo-blur';
 import { useRouter, Href, useFocusEffect } from 'expo-router';
 import api from '../../utils/api';
 import { excerpt, timeAgo } from '../../utils/format';
+import { ZuvoTheme } from '@/constants/theme';
 
 const { width } = Dimensions.get('window');
 
@@ -261,7 +262,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A', // Slate 900
+    backgroundColor: ZuvoTheme.background,
     paddingTop: 60,
   },
   header: {
@@ -273,19 +274,21 @@ const styles = StyleSheet.create({
   },
   welcomeText: {
     fontSize: 16,
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontWeight: '500',
   },
   userNameText: {
     fontSize: 28,
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontWeight: 'bold',
   },
   notificationBtn: {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -314,25 +317,25 @@ const styles = StyleSheet.create({
     padding: 24,
     borderRadius: 24,
     overflow: 'hidden',
-    backgroundColor: '#1E293B50',
+    backgroundColor: ZuvoTheme.surface,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: ZuvoTheme.border,
     marginBottom: 32,
   },
   featuredTitle: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     marginBottom: 8,
   },
   featuredSubtitle: {
     fontSize: 14,
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     lineHeight: 20,
     marginBottom: 20,
   },
   featuredBtn: {
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -341,14 +344,14 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   featuredBtnText: {
-    color: '#FFFFFF',
+    color: ZuvoTheme.primaryForeground,
     fontWeight: 'bold',
     fontSize: 16,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     marginBottom: 16,
   },
   grid: {
@@ -360,12 +363,12 @@ const styles = StyleSheet.create({
   },
   gridItem: {
     width: (width - 64) / 2,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surface,
     padding: 16,
     borderRadius: 20,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#33415550',
+    borderColor: ZuvoTheme.border,
   },
   iconContainer: {
     width: 56,
@@ -381,12 +384,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   postCard: {
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surface,
     borderRadius: 20,
     padding: 16,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#33415550',
+    borderColor: ZuvoTheme.border,
   },
   postHeader: {
     flexDirection: 'row',
@@ -398,7 +401,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#334155',
+    backgroundColor: ZuvoTheme.surfaceElevated,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',

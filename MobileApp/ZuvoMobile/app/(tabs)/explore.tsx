@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRouter, Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import { ZuvoTheme } from '@/constants/theme';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -87,55 +88,52 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: ZuvoTheme.background,
   },
   header: {
     alignItems: 'center',
     paddingVertical: 60,
-    backgroundColor: '#1E293B50',
+    backgroundColor: ZuvoTheme.surface,
     borderBottomWidth: 1,
-    borderColor: '#334155',
+    borderColor: ZuvoTheme.border,
   },
   avatarPlaceholder: {
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.surfaceElevated,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.borderStrong,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
-    shadowColor: '#3B82F6',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 10,
   },
   avatarText: {
     fontSize: 40,
     fontWeight: 'bold',
-    color: '#FFFFFF',
+    color: ZuvoTheme.primary,
   },
   nameText: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     marginBottom: 4,
   },
   emailText: {
     fontSize: 14,
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     marginBottom: 20,
   },
   editProfileBtn: {
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 20,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: ZuvoTheme.borderStrong,
   },
   editProfileBtnText: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -146,7 +144,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     marginBottom: 16,
   },
   settingsItem: {
@@ -155,7 +153,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: ZuvoTheme.border,
   },
   settingsItemLeft: {
     flexDirection: 'row',

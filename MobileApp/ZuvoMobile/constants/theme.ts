@@ -5,24 +5,45 @@
 
 import { Platform } from 'react-native';
 
-const tintColorLight = '#0a7ea4';
-const tintColorDark = '#fff';
+const tintColorLight = '#09090B';
+const tintColorDark = '#FFFFFF';
+
+/**
+ * Shared Zuvo dark-first design tokens matching Web/tailwind.config.ts.
+ */
+export const ZuvoTheme = {
+  background: '#0A0A0B',
+  surface: '#111113',
+  surfaceSubtle: '#18181B',
+  surfaceElevated: '#1F1F23',
+  border: 'rgba(255, 255, 255, 0.08)',
+  borderStrong: 'rgba(255, 255, 255, 0.14)',
+  primary: '#FFFFFF',
+  primaryDark: '#E4E4E7',
+  primaryForeground: '#09090B',
+  secondary: '#A1A1AA',
+  muted: '#71717A',
+  accent: '#E4E4E7',
+  danger: '#EF4444',
+  success: '#22C55E',
+  info: '#3B82F6',
+} as const;
 
 export const Colors = {
   light: {
-    text: '#11181C',
-    background: '#fff',
+    text: '#09090B',
+    background: '#FFFFFF',
     tint: tintColorLight,
-    icon: '#687076',
-    tabIconDefault: '#687076',
+    icon: '#71717A',
+    tabIconDefault: '#71717A',
     tabIconSelected: tintColorLight,
   },
   dark: {
-    text: '#ECEDEE',
-    background: '#151718',
+    text: '#FFFFFF',
+    background: ZuvoTheme.background,
     tint: tintColorDark,
-    icon: '#9BA1A6',
-    tabIconDefault: '#9BA1A6',
+    icon: ZuvoTheme.secondary,
+    tabIconDefault: ZuvoTheme.muted,
     tabIconSelected: tintColorDark,
   },
 };

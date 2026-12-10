@@ -1,20 +1,25 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter, Href } from 'expo-router';
 import React from 'react';
 import { HapticTab } from '@/components/haptic-tab';
 import { Ionicons } from '@expo/vector-icons';
+import { ZuvoTheme } from '@/constants/theme';
+import { View } from 'react-native';
 
 export default function TabLayout() {
+  const router = useRouter();
+
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#3B82F6',
-        tabBarInactiveTintColor: '#94A3B8',
+        tabBarActiveTintColor: ZuvoTheme.primary,
+        tabBarInactiveTintColor: ZuvoTheme.muted,
         tabBarStyle: {
-          backgroundColor: '#0F172A',
+          backgroundColor: ZuvoTheme.surface,
           borderTopWidth: 1,
-          borderTopColor: '#1E293B',
-          height: 60,
+          borderTopColor: ZuvoTheme.border,
+          height: 62,
           paddingBottom: 8,
+          paddingTop: 6,
         },
         headerShown: false,
         tabBarButton: HapticTab,
@@ -23,14 +28,43 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => <Ionicons size={24} name="home" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons size={22} name={focused ? 'home' : 'home-outline'} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="compose-trigger"
+        options={{
+          title: 'Create',
+          tabBarIcon: () => (
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: ZuvoTheme.primary,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <Ionicons size={20} name="add" color={ZuvoTheme.primaryForeground} />
+            </View>
+          ),
+        }}
+        listeners={{
+          tabPress: (e) => {
+            e.preventDefault();
+            router.push('/compose' as Href);
+          },
         }}
       />
       <Tabs.Screen
         name="explore"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color }) => <Ionicons size={24} name="person" color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons size={22} name={focused ? 'person' : 'person-outline'} color={color} />
+          ),
         }}
       />
     </Tabs>
