@@ -4,6 +4,7 @@ const dotenv = require("dotenv");
 const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, internalServices, attachAuthorProfiles, models, HealthCheck } = require("@zuvo/shared");
 const startService = require("./src/startup");
 const { filterVisibleFeedItems } = require("./src/filterFeedItems");
+const { buildRankCandidates, applyRankedOrder } = require("./src/utils/rankFeed");
 
 dotenv.config();
 process.env.SERVICE_NAME = "feed-service";
@@ -139,6 +140,72 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
 });
 
 // Health Checks
+app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
+    try {
+        const userId = req.user._id || req.user.id;
+        const page = parseInt(req.query.page) || 1;
+        const limit = parseInt(req.query.limit) || 10;
+        const skip = (page - 1) * limit;
+
+        let followingIds = [];
+        try {
+            const followingRes = await internalServices.getFollowing(userId);
+            if (Array.isArray(followingRes)) {
+                followingIds = followingRes.map(f => (f.id || f._id).toString());
+            }
+        } catch {
+            // proceed with discovery candidates
+        }
+
+        let userInterests = [];
+        if (redisClient?.isOpen) {
+            userInterests = await redisClient.zRange(`user:interests:${userId}`, 0, 9, { REV: true }).catch(() => []);
+        }
+
+        const hiddenRecords = await HiddenPost.find({ user: userId }).select("post").lean();
+        const hiddenPostIds = hiddenRecords.map(h => h.post.toString());
+
+        const filter = {
+            status: "published",
+            isDeleted: { $ne: true },
+            moderationStatus: { $ne: "flagged_hidden" }
+        };
+        if (hiddenPostIds.length > 0) {
+            filter._id = { $nin: hiddenPostIds };
+        }
+
+        const candidatesRaw = await Post.find(filter)
+            .sort({ createdAt: -1, likesCount: -1 })
+            .limit(60)
+            .select("title slug author tags content media createdAt likesCount commentsCount status")
+            .lean();
+
+        const candidates = buildRankCandidates(candidatesRaw, followingIds);
+        const rankedScores = await internalServices.callAiMl(
+            "/internal/ml/rank",
+            { userInterests, candidates },
+            null,
+            req.requestId
+        );
+
+        const ordered = applyRankedOrder(candidatesRaw, rankedScores);
+        const paged = ordered.slice(skip, skip + limit);
+        const postsWithAuthors = await attachAuthorProfiles(paged, internalServices);
+
+        res.status(200).json({
+            success: true,
+            count: postsWithAuthors.length,
+            total: ordered.length,
+            page,
+            limit,
+            pages: Math.ceil(ordered.length / limit),
+            data: postsWithAuthors
+        });
+    } catch (err) {
+        next(err);
+    }
+});
+
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());
 });
