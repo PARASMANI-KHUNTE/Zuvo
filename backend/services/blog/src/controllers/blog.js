@@ -51,6 +51,14 @@ exports.createPost = asyncHandler(async (req, res, next) => {
         });
     }
 
+    await MessageBus.publish("zuvo_tasks", {
+        type: "MODERATE_CONTENT",
+        contentType: "post",
+        targetId: post._id,
+        text: `${post.title || ""}\n${post.content || ""}`,
+        media: post.media || []
+    });
+
     res.status(201).json({
         success: true,
         data: post
@@ -66,7 +74,7 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
     const skip = (page - 1) * limit;
 
     // Support filtering by author
-    const filter = { status: "published", isDeleted: { $ne: true } };
+    const filter = { status: "published", isDeleted: { $ne: true }, moderationStatus: { $ne: "flagged_hidden" } };
     if (req.query.author) {
         filter.author = req.query.author;
     }
@@ -282,4 +290,38 @@ exports.aiArticleQA = asyncHandler(async (req, res) => {
         req.requestId
     );
     res.status(200).json({ success: true, data: result });
+});
+
+// @route   GET /api/v1/blogs/moderation/queue
+// @access  Admin
+exports.getModerationQueue = asyncHandler(async (req, res) => {
+    const flagged = await Post.find({
+        moderationStatus: { $in: ["needs_review", "flagged_hidden"] },
+        isDeleted: { $ne: true }
+    })
+        .sort({ moderationScore: -1, createdAt: -1 })
+        .limit(50)
+        .select("title slug author moderationStatus moderationScore createdAt")
+        .lean();
+
+    res.status(200).json({ success: true, count: flagged.length, data: flagged });
+});
+
+// @route   PATCH /api/v1/blogs/moderation/:id
+// @access  Admin
+exports.reviewModeratedPost = asyncHandler(async (req, res) => {
+    const { decision } = req.body || {};
+    if (!["approved", "flagged_hidden"].includes(decision)) {
+        return res.status(400).json({ success: false, message: "Decision must be approved or flagged_hidden" });
+    }
+    const updated = await Post.findByIdAndUpdate(
+        req.params.id,
+        { moderationStatus: decision },
+        { new: true }
+    ).select("title moderationStatus moderationScore");
+
+    if (!updated) {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    res.status(200).json({ success: true, data: updated });
 });

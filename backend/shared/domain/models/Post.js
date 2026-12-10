@@ -57,7 +57,17 @@ const postSchema = new mongoose.Schema({
         type: String,
         default: ""
     },
-    aiTags: [String]
+    aiTags: [String],
+    moderationStatus: {
+        type: String,
+        enum: ["approved", "needs_review", "flagged_hidden"],
+        default: "approved",
+        index: true
+    },
+    moderationScore: {
+        type: Number,
+        default: 0
+    }
 }, {
     timestamps: true
 });

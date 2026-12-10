@@ -9,9 +9,11 @@ const {
     getInternalPost,
     aiWritingAssist,
     aiSummarizePost,
-    aiArticleQA
+    aiArticleQA,
+    getModerationQueue,
+    reviewModeratedPost
 } = require("../controllers/blog");
-const { authenticate, requireInternalToken } = require("@zuvo/shared");
+const { authenticate, authorize, requireInternalToken } = require("@zuvo/shared");
 
 
 
@@ -50,6 +52,8 @@ router.route("/")
     .get(getPosts);
 
 router.post("/ai/assist", authenticate, aiWritingAssist);
+router.get("/moderation/queue", authenticate, authorize("admin"), getModerationQueue);
+router.patch("/moderation/:id", authenticate, authorize("admin"), reviewModeratedPost);
 router.post("/:id/ai/summarize", aiSummarizePost);
 router.post("/:id/ai/qa", aiArticleQA);
 
