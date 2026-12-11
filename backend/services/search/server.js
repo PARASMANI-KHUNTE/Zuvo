@@ -3,6 +3,7 @@ const compression = require("compression");
 const dotenv = require("dotenv");
 const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, HealthCheck, rateLimiter } = require("@zuvo/shared");
 const { mergeHybridResults } = require("./src/utils/hybridSearch");
+const { escapeRegex } = require("../../shared/utils/regex");
 const Post = models.Post();
 
 dotenv.config();
@@ -79,7 +80,7 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
         }
 
         const skip = (parseInt(page) - 1) * parseInt(limit);
-        const searchRegex = new RegExp(q.trim(), "i");
+        const searchRegex = new RegExp(escapeRegex(q.trim()), "i");
 
         logger.info(`Search query: "${q}" | type: ${type}`);
 
@@ -107,6 +108,7 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
                 Post.find({
                     isDeleted: { $ne: true },
                     status: "published",
+                    moderationStatus: { $ne: "flagged_hidden" },
                     $or: [
                         { title: searchRegex },
                         { content: searchRegex },
@@ -136,7 +138,8 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
                 extraPosts = await Post.find({
                     _id: { $in: extraIds },
                     isDeleted: { $ne: true },
-                    status: "published"
+                    status: "published",
+                    moderationStatus: { $ne: "flagged_hidden" }
                 })
                     .select("title content slug tags author media image likesCount commentsCount createdAt")
                     .lean()
@@ -232,7 +235,8 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
             related = await Post.find({
                 _id: { $in: hitIds },
                 isDeleted: { $ne: true },
-                status: "published"
+                status: "published",
+                moderationStatus: { $ne: "flagged_hidden" }
             })
                 .select("title slug tags author media likesCount commentsCount createdAt")
                 .limit(limit)
@@ -242,7 +246,8 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
                 _id: { $ne: postId },
                 tags: { $in: target.tags },
                 isDeleted: { $ne: true },
-                status: "published"
+                status: "published",
+                moderationStatus: { $ne: "flagged_hidden" }
             })
                 .select("title slug tags author media likesCount commentsCount createdAt")
                 .sort({ createdAt: -1 })
@@ -277,6 +282,7 @@ app.get("/api/v1/search/trending", async (req, res, next) => {
         const trendingPosts = await Post.find({
             status: "published",
             isDeleted: { $ne: true },
+            moderationStatus: { $ne: "flagged_hidden" },
             createdAt: { $gte: sevenDaysAgo }
         })
             .sort({ likesCount: -1, createdAt: -1 })

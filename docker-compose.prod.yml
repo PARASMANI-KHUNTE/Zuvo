@@ -284,9 +284,9 @@ services:
       - SEARCH_SERVICE_URL=http://search:8006
       - CHAT_SERVICE_URL=http://chat:8007
       - WORKER_SERVICE_URL=http://worker:8010
+      - AI_ML_SERVICE_URL=http://ai-ml:8008
       - REDIS_URL=redis://redis:6379
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
-      - METRICS_SECRET=${METRICS_SECRET}
     depends_on:
       - auth
       - blog
@@ -299,6 +299,38 @@ services:
       - redis
     ports:
       - "5000:5000"
+    networks:
+      - zuvo-network
+
+  # -------------------------------------------------------------
+  # Vector Store (Qdrant) & AI/ML Service
+  # -------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: zuvo-qdrant
+    restart: always
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - zuvo-network
+
+  ai-ml:
+    build:
+      context: ./backend
+      dockerfile: ./services/ai-ml/Dockerfile
+    container_name: zuvo-ai-ml
+    restart: always
+    environment:
+      - PORT=8008
+      - QDRANT_URL=http://qdrant:6333
+      - REDIS_URL=redis://redis:6379
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    depends_on:
+      - qdrant
+      - redis
     networks:
       - zuvo-network
 
@@ -339,6 +371,7 @@ services:
 volumes:
   mongo-data:
   redis-data:
+  qdrant-data:
 
 networks:
   zuvo-network:
