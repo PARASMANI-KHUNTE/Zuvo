@@ -49,6 +49,7 @@ connectRedis();
 // Routes
 app.use("/api/v1/blogs", blogRoutes);
 
+metrics.mountMetrics(app);
 // Health Checks
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());

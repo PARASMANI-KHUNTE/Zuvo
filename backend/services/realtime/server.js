@@ -18,6 +18,7 @@ const app = express();
 const httpServer = http.createServer(app);
 
 // Standard health endpoints
+metrics.mountMetrics(app);
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());
 });

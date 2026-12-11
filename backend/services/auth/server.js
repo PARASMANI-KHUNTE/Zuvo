@@ -50,6 +50,7 @@ connectRedis().catch(err => logger.error("Redis connection failed:", err.message
 // Routes
 app.use("/api/v1/auth", authRoutes);
 
+metrics.mountMetrics(app);
 // Health Checks
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());

@@ -1,4 +1,6 @@
+import hmac
 import math
+import os
 import re
 import time
 import uuid
@@ -59,7 +61,13 @@ async def ready():
 
 
 @app.get("/metrics")
-async def metrics():
+async def metrics(request: Request):
+    secret = os.getenv("METRICS_SECRET", "")
+    if secret:
+        auth = request.headers.get("authorization", "")
+        token = auth[7:].strip() if auth.startswith("Bearer ") else ""
+        if not token or not hmac.compare_digest(token, secret):
+            return Response(status_code=401, content="Unauthorized")
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

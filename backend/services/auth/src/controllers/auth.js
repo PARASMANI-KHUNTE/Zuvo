@@ -1,6 +1,6 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { asyncHandler, MessageBus, logger, models } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, logger, models, audit } = require("@zuvo/shared");
 const { escapeRegex } = require("../../../shared/utils/regex");
 const { evaluateAuthRisk } = require("../utils/fraudRisk");
 const User = models.User();
@@ -481,6 +481,15 @@ exports.changePassword = asyncHandler(async (req, res, next) => {
         user.refreshTokens.forEach(t => { t.revoked = true; });
     }
     await user.save();
+    await audit.logAudit({
+        userId: user._id,
+        action: "PASSWORD_CHANGE",
+        resource: "User",
+        resourceId: user._id,
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
     res.status(200).json({ success: true, message: 'Password changed' });
 });
 
@@ -510,6 +519,15 @@ exports.deleteAccount = asyncHandler(async (req, res, next) => {
 
     // 2. Soft delete the user
     await user.softDelete();
+    await audit.logAudit({
+        userId: user._id,
+        action: "ACCOUNT_DELETE",
+        resource: "User",
+        resourceId: user._id,
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
 
     // 3. Clear tokens
     res.cookie("refreshToken", "none", {
