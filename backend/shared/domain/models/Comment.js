@@ -29,6 +29,16 @@ const commentSchema = new mongoose.Schema({
     likesCount: {
         type: Number,
         default: 0
+    },
+    moderationStatus: {
+        type: String,
+        enum: ["approved", "needs_review", "flagged_hidden"],
+        default: "approved",
+        index: true
+    },
+    isDeleted: {
+        type: Boolean,
+        default: false
     }
 }, { timestamps: true });
 

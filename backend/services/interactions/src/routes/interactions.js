@@ -1,6 +1,6 @@
 const express = require("express");
 const router = express.Router();
-const { addComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost } = require("../controllers/interactions");
+const { addComment, editComment, deleteComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost, toggleBlockUser, toggleMuteUser, getBlockedUsers, reportContent } = require("../controllers/interactions");
 const { authenticate } = require("@zuvo/shared");
 
 // Helper for optional auth
@@ -10,6 +10,8 @@ const optionalAuth = (req, res, next) => {
 };
 
 router.post("/comments", authenticate, addComment);
+router.put("/comments/:commentId", authenticate, editComment);
+router.delete("/comments/:commentId", authenticate, deleteComment);
 router.post("/comments/like", authenticate, toggleCommentLike);
 router.get("/comments/:postId", getComments);
 router.get("/comments/replies/:commentId", getReplies);
@@ -26,5 +28,9 @@ router.post("/save", authenticate, savePost);
 router.get("/saved", authenticate, getSavedPosts);
 router.get("/liked-posts/:userId", getLikedPosts);
 router.post("/hide", authenticate, hidePost);
+router.post("/block", authenticate, toggleBlockUser);
+router.post("/mute", authenticate, toggleMuteUser);
+router.get("/blocked", authenticate, getBlockedUsers);
+router.post("/report", authenticate, reportContent);
 
 module.exports = router;

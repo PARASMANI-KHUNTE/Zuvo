@@ -602,6 +602,12 @@ const handleTask = async (task) => {
                         moderationStatus: finalStatus,
                         moderationScore: finalScore
                     });
+                } else if (task.contentType === "comment" && task.targetId) {
+                    const Comment = models.Comment();
+                    await Comment.findByIdAndUpdate(task.targetId, {
+                        moderationStatus: finalStatus,
+                        ...(finalStatus === "flagged_hidden" ? { isDeleted: true } : {})
+                    });
                 }
             } catch (modErr) {
                 logger.warn(`MODERATE_CONTENT failed for ${task.targetId}: ${modErr.message}`);
