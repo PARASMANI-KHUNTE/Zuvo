@@ -114,7 +114,7 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
 exports.getPost = asyncHandler(async (req, res, next) => {
     const post = await findPostByIdOrSlug(Post, req.params.id);
 
-    if (!post) {
+    if (!post || post.moderationStatus === "flagged_hidden" || post.status !== "published") {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
 

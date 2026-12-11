@@ -59,7 +59,9 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
         const skip = (page - 1) * limit;
 
         // Try pre-computed Redis feed first
-        const cachedFeed = await redisClient.lRange(`user:${userId}:feed`, 0, 50);
+        const feedKey = `user:${userId}:feed`;
+        const fetchEnd = Math.max(50, skip + limit - 1);
+        const cachedFeed = await redisClient.lRange(feedKey, 0, fetchEnd);
 
         if (cachedFeed && cachedFeed.length > 0) {
             const rawItems = cachedFeed
@@ -108,7 +110,8 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
         const filter = {
             author: { $in: followingIds },
             status: "published",
-            isDeleted: { $ne: true }
+            isDeleted: { $ne: true },
+            moderationStatus: { $ne: "flagged_hidden" }
         };
         if (hiddenPostIds.length > 0) {
             filter._id = { $nin: hiddenPostIds };

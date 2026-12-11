@@ -1,7 +1,7 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const { asyncHandler, MessageBus, logger, models } = require("@zuvo/shared");
-const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
+const { escapeRegex } = require("../../../shared/utils/regex");
 const { evaluateAuthRisk } = require("../utils/fraudRisk");
 const User = models.User();
 
@@ -72,11 +72,12 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
 exports.searchInternalUsers = asyncHandler(async (req, res, next) => {
     const { q, limit = 10, skip = 0 } = req.query;
 
-    const query = q
+    const safeQ = q ? escapeRegex(q) : "";
+    const query = safeQ
         ? {
             $or: [
-                { name: { $regex: q, $options: "i" } },
-                { username: { $regex: q, $options: "i" } }
+                { name: { $regex: safeQ, $options: "i" } },
+                { username: { $regex: safeQ, $options: "i" } }
             ]
         }
         : {};

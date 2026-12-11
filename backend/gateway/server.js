@@ -128,7 +128,7 @@ const proxyConfig = (prefix, target) => ({
                 res.status(502).json({
                     success: false,
                     message: "Gateway Timeout or Service Error",
-                    error: err.message
+                    ...(process.env.NODE_ENV === "production" ? {} : { error: err.message })
                 });
             }
         }
