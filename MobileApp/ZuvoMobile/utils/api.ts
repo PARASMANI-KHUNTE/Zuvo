@@ -52,7 +52,7 @@ api.interceptors.request.use(
 let refreshPromise: Promise<string | null> | null = null;
 
 /** Single-flight token refresh: concurrent 401s share one refresh request. */
-const refreshAccessToken = async (): Promise<string | null> => {
+export const refreshAccessToken = async (): Promise<string | null> => {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {

@@ -78,8 +78,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setUser(decodedUser);
                 } catch (e) {
                     console.error("[AuthContext] Failed to decode token", e);
-                    // Keep the placeholder user so the app stays in a logged-in state.
-                    setUser(decodedUser);
+                    await clearTokens();
+                    setAccessToken(null);
+                    setUser(null);
+                    return;
                 }
 
                 try {

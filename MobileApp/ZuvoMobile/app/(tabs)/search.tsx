@@ -16,7 +16,7 @@ import api from '../../utils/api';
 import { ZuvoTheme } from '@/constants/theme';
 import { excerpt, timeAgo } from '../../utils/format';
 
-type SearchTab = 'posts' | 'users' | 'tags';
+type SearchTab = 'posts' | 'users';
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -24,6 +24,7 @@ export default function SearchScreen() {
   const [searchType, setSearchType] = useState<SearchTab>('posts');
   const [results, setResults] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const [trending, setTrending] = useState<any[]>([]);
   const [suggestedUsers, setSuggestedUsers] = useState<any[]>([]);
@@ -54,21 +55,31 @@ export default function SearchScreen() {
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) {
+    if (trimmed.length < 2) {
       setResults([]);
+      setSearchError(null);
       setLoading(false);
       return;
     }
 
     const timer = setTimeout(async () => {
       setLoading(true);
+      setSearchError(null);
       try {
         const res = await api.get(
           `/api/v1/search?q=${encodeURIComponent(trimmed)}&type=${searchType}`
         );
-        setResults(res.data?.data || []);
+        const payload = res.data?.data;
+        if (Array.isArray(payload)) {
+          setResults(payload);
+        } else if (payload && typeof payload === 'object') {
+          setResults(searchType === 'users' ? payload.users || [] : payload.posts || []);
+        } else {
+          setResults([]);
+        }
       } catch {
         setResults([]);
+        setSearchError('Search failed. Pull to refresh or try again.');
       } finally {
         setLoading(false);
       }
@@ -117,7 +128,7 @@ export default function SearchScreen() {
 
         {query.trim().length > 0 && (
           <View style={styles.tabRow}>
-            {(['posts', 'users', 'tags'] as SearchTab[]).map((tab) => (
+            {(['posts', 'users'] as SearchTab[]).map((tab) => (
               <TouchableOpacity
                 key={tab}
                 style={[styles.tabPill, searchType === tab && styles.tabPillActive]}
@@ -136,9 +147,13 @@ export default function SearchScreen() {
         refreshControl={
           <RefreshControl refreshing={discoveryLoading && !query} onRefresh={loadDiscovery} tintColor={ZuvoTheme.primary} />
         }>
-        {query.trim().length > 0 ? (
+        {query.trim().length >= 2 ? (
           loading ? (
             <ActivityIndicator style={{ marginTop: 40 }} color={ZuvoTheme.primary} />
+          ) : searchError ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyText}>{searchError}</Text>
+            </View>
           ) : results.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>No {searchType} found for &ldquo;{query.trim()}&rdquo;.</Text>
@@ -169,24 +184,6 @@ export default function SearchScreen() {
                         {isFollowing ? 'Following' : 'Follow'}
                       </Text>
                     </TouchableOpacity>
-                  </TouchableOpacity>
-                );
-              }
-
-              if (searchType === 'tags') {
-                const tagName = typeof item === 'string' ? item : item.tag || item.name || item._id;
-                return (
-                  <TouchableOpacity
-                    key={tagName || idx}
-                    style={styles.tagCard}
-                    onPress={() => {
-                      setSearchType('posts');
-                      setQuery(String(tagName));
-                    }}>
-                    <Text style={styles.tagTitle}>#{tagName}</Text>
-                    {item.count !== undefined && (
-                      <Text style={styles.tagCount}>{item.count} posts</Text>
-                    )}
                   </TouchableOpacity>
                 );
               }

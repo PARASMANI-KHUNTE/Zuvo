@@ -27,20 +27,20 @@ export default function Navbar() {
     };
 
     React.useEffect(() => {
-        if (socket) {
-            socket.on("notification", (data) => {
-                toast(data.content || "Interaction received!", "notification");
-                setUnread(prev => prev + 1);
-                shake();
-            });
-            socket.on("notification_count", (data) => {
-                setUnread(Number(data?.count ?? data?.unreadCount ?? 0));
-            });
-            return () => {
-                socket.off("notification");
-                socket.off("notification_count");
-            };
-        }
+        if (!socket) return;
+        const onNotification = () => {
+            setUnread(prev => prev + 1);
+            shake();
+        };
+        const onNotificationCount = (data: any) => {
+            setUnread(Number(data?.count ?? data?.unreadCount ?? 0));
+        };
+        socket.on("notification", onNotification);
+        socket.on("notification_count", onNotificationCount);
+        return () => {
+            socket.off("notification", onNotification);
+            socket.off("notification_count", onNotificationCount);
+        };
     }, [socket]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {

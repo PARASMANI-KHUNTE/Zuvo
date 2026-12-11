@@ -104,7 +104,7 @@ export default function ComposeModal() {
             });
 
             handleClose();
-            window.location.reload();
+            window.dispatchEvent(new CustomEvent("zuvo:post-created"));
         } catch (err: any) {
             setError(err.response?.data?.message || "Failed to create post.");
         } finally {
