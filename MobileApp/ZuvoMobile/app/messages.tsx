@@ -9,9 +9,12 @@ import {
   TextInput,
   RefreshControl,
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -66,6 +69,10 @@ export default function MessagesScreen() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [typingUser, setTypingUser] = useState<string | null>(null);
+  const [smartReplies, setSmartReplies] = useState<string[]>([]);
+  const [groupModal, setGroupModal] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [groupMembers, setGroupMembers] = useState('');
 
   const activeRef = useRef<Conversation | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -372,7 +379,65 @@ export default function MessagesScreen() {
 
         {error ? <Text style={styles.chatError}>{error}</Text> : null}
 
+        {smartReplies.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 14, paddingBottom: 6 }}>
+            {smartReplies.map((r, i) => (
+              <TouchableOpacity
+                key={i}
+                onPress={() => {
+                  setDraft(r);
+                  setSmartReplies([]);
+                }}
+                style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: '#064e3b' }}
+              >
+                <Text style={{ color: '#6ee7b7', fontSize: 12 }}>{r}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.composer}>
+          <TouchableOpacity
+            onPress={async () => {
+              if (!active) return;
+              const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+              if (!perm.granted) return;
+              const pick = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+              if (pick.canceled || !pick.assets[0]) return;
+              try {
+                const asset = pick.assets[0];
+                const formData = new FormData();
+                formData.append('file', { uri: asset.uri, name: 'chat.jpg', type: 'image/jpeg' } as any);
+                const up = await api.post('/api/v1/media/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+                const uploaded = up.data?.data;
+                if (uploaded?.url) {
+                  await api.post('/api/v1/chat/messages', {
+                    conversationId: active._id,
+                    content: 'Sent an image',
+                    attachments: [{ url: uploaded.url, publicId: uploaded.publicId, fileType: uploaded.resourceType || 'image' }],
+                  });
+                }
+              } catch {
+                Alert.alert('Upload Failed', 'Could not send image.');
+              }
+            }}
+            style={{ padding: 6 }}
+          >
+            <Ionicons name="image-outline" size={20} color="#94A3B8" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={async () => {
+              const recent = messages.slice(-5).map(m => m.content).filter(Boolean);
+              if (recent.length === 0) return;
+              try {
+                const res = await api.post('/api/v1/chat/ai/replies', { messages: recent });
+                setSmartReplies(res.data?.data?.replies || []);
+              } catch {}
+            }}
+            style={{ padding: 6 }}
+          >
+            <Ionicons name="sparkles" size={18} color="#10B981" />
+          </TouchableOpacity>
           <TextInput
             style={styles.composerInput}
             placeholder="Message..."
@@ -406,8 +471,60 @@ export default function MessagesScreen() {
           <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Messages</Text>
-        <View style={styles.headerBtn} />
+        <TouchableOpacity style={styles.headerBtn} onPress={() => setGroupModal(true)}>
+          <Ionicons name="people-outline" size={20} color="#F8FAFC" />
+        </TouchableOpacity>
       </View>
+
+      <Modal visible={groupModal} transparent animationType="fade" onRequestClose={() => setGroupModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 16, gap: 10 }}>
+            <Text style={{ color: '#F8FAFC', fontSize: 16, fontWeight: '700' }}>New Group Chat</Text>
+            <TextInput
+              style={styles.composerInput}
+              placeholder="Group name"
+              placeholderTextColor="#64748B"
+              value={groupName}
+              onChangeText={setGroupName}
+            />
+            <TextInput
+              style={styles.composerInput}
+              placeholder="Participant IDs (comma-separated)"
+              placeholderTextColor="#64748B"
+              value={groupMembers}
+              onChangeText={setGroupMembers}
+            />
+            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+              <TouchableOpacity onPress={() => setGroupModal(false)} style={{ padding: 10 }}>
+                <Text style={{ color: '#94A3B8' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  const ids = groupMembers.split(',').map(s => s.trim()).filter(Boolean);
+                  if (!groupName.trim() || ids.length < 2) {
+                    Alert.alert('Invalid Group', 'Enter a group name and at least 2 user IDs.');
+                    return;
+                  }
+                  try {
+                    const res = await api.post('/api/v1/chat/groups', { name: groupName.trim(), participants: ids });
+                    if (res.data?.data) {
+                      setConversations(prev => [res.data.data, ...prev]);
+                    }
+                    setGroupModal(false);
+                    setGroupName('');
+                    setGroupMembers('');
+                  } catch {
+                    Alert.alert('Error', 'Could not create group.');
+                  }
+                }}
+                style={{ backgroundColor: '#3B82F6', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '600' }}>Create</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {loading ? (
         <View style={styles.center}>
