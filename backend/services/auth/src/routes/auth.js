@@ -41,7 +41,7 @@ const { authenticate, validator, rateLimiter, logger, requireInternalToken } = r
  *       201:
  *         description: Registration successful, verification email sent
  */
-router.post("/register", validator(registerSchema), register);
+router.post("/register", rateLimiter(900, 10), validator(registerSchema), register);
 
 /**
  * @openapi
@@ -59,7 +59,7 @@ router.post("/register", validator(registerSchema), register);
  *       200:
  *         description: Login successful
  */
-router.post("/login", validator(loginSchema), login);
+router.post("/login", rateLimiter(900, 20), validator(loginSchema), login);
 
 /**
  * @openapi
@@ -132,7 +132,7 @@ router.get("/verify-email", verifyEmail);
  *     tags: [Auth]
  *     summary: Send password reset OTP
  */
-router.post("/forgot-password", forgotPassword);
+router.post("/forgot-password", rateLimiter(900, 5), forgotPassword);
 
 /**
  * @openapi
@@ -141,7 +141,7 @@ router.post("/forgot-password", forgotPassword);
  *     tags: [Auth]
  *     summary: Reset password with OTP
  */
-router.post("/reset-password", resetPassword);
+router.post("/reset-password", rateLimiter(900, 10), resetPassword);
 
 /**
  * @openapi
@@ -159,7 +159,7 @@ router.post("/logout", authenticate, logout);
  *     tags: [Auth]
  *     summary: Refresh access token
  */
-router.post("/refresh-token", refreshToken);
+router.post("/refresh-token", rateLimiter(900, 60), refreshToken);
 
 /**
  * @openapi
@@ -179,8 +179,8 @@ router.delete("/profile", authenticate, rateLimiter(3600, 500), deleteAccount);
 router.put("/change-password", authenticate, rateLimiter(3600, 500), changePassword);
 router.get("/profile/:username", rateLimiter(3600, 500), getPublicProfile);
 
-router.get("/check-username/:username", checkUsername);
-router.get("/check-email/:email", checkEmail);
+router.get("/check-username/:username", rateLimiter(60, 60), checkUsername);
+router.get("/check-email/:email", rateLimiter(60, 30), checkEmail);
 
 // Internal routes for service-to-service communication (shared secret required)
 router.use("/internal", requireInternalToken);

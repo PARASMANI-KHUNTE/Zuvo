@@ -20,9 +20,19 @@ end
 return current
 `;
 
+const buildRateLimitKey = (req) => {
+    const actor = req.user?.id || req.user?._id || req.ip || "unknown";
+    const combined = `${req.baseUrl || ""}${req.path || ""}`;
+    const cleanPath = (combined || (req.originalUrl || "").split("?")[0] || "/").replace(/\/+$/, "") || "/";
+    return `ratelimit:${actor}:${cleanPath}`;
+};
+
 const rateLimiter = (windowInSeconds, maxRequests) => {
     return async (req, res, next) => {
-        const key = `ratelimit:${req.user?.id || req.ip}:${req.originalUrl}`;
+        if (!redisClient?.isOpen) {
+            return next();
+        }
+        const key = buildRateLimitKey(req);
 
         try {
             // Atomic INCR + conditional EXPIRE via Lua script
@@ -48,3 +58,4 @@ const rateLimiter = (windowInSeconds, maxRequests) => {
 };
 
 module.exports = rateLimiter;
+module.exports.buildRateLimitKey = buildRateLimitKey;
