@@ -1,6 +1,7 @@
 const { asyncHandler, models, internalServices } = require("@zuvo/shared");
 const Conversation = models.Conversation();
 const Message = models.Message();
+const Relationship = models.Relationship();
 
 /**
  * @desc    Get user's conversations
@@ -192,6 +193,20 @@ exports.sendMessage = asyncHandler(async (req, res) => {
     );
     if (!isParticipant) {
         return res.status(403).json({ success: false, message: "Not authorized to send messages in this conversation" });
+    }
+
+    const otherParticipants = conversation.participants.filter(p => p.toString() !== currentUserId.toString());
+    if (otherParticipants.length > 0) {
+        const blockExists = await Relationship.exists({
+            status: "blocked",
+            $or: [
+                { follower: currentUserId, following: { $in: otherParticipants } },
+                { follower: { $in: otherParticipants }, following: currentUserId }
+            ]
+        });
+        if (blockExists) {
+            return res.status(403).json({ success: false, message: "Messaging is blocked between these users" });
+        }
     }
 
     const message = await Message.create({

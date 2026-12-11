@@ -3,6 +3,8 @@ const { acceptedRelationshipFilter } = require("../utils/followQueries");
 const Comment = models.Comment();
 const Relationship = models.Relationship();
 const Like = models.Like();
+const Report = models.Report();
+const Post = models.Post();
 
 /**
  * @desc    Add comment to a post
@@ -52,6 +54,13 @@ exports.addComment = asyncHandler(async (req, res, next) => {
         type: "COMMENT_CREATED",
         postId,
         commentId: comment._id
+    });
+
+    await MessageBus.publish("zuvo_tasks", {
+        type: "MODERATE_CONTENT",
+        contentType: "comment",
+        targetId: comment._id,
+        text: content
     });
 
     res.status(201).json({ success: true, data: comment });
@@ -654,6 +663,119 @@ exports.getFollowers = asyncHandler(async (req, res, next) => {
     });
 });
 
+// @route   PUT /api/v1/interactions/comments/:commentId
+exports.editComment = asyncHandler(async (req, res) => {
+    const userId = (req.user.id || req.user._id).toString();
+    const { content } = req.body || {};
+    if (!content || !String(content).trim()) {
+        return res.status(400).json({ success: false, message: "content is required" });
+    }
+    const comment = await Comment.findById(req.params.commentId);
+    if (!comment || comment.isDeleted) {
+        return res.status(404).json({ success: false, message: "Comment not found" });
+    }
+    if (comment.user.toString() !== userId) {
+        return res.status(403).json({ success: false, message: "Not authorized to edit this comment" });
+    }
+    comment.content = String(content).trim();
+    comment.isEdited = true;
+    await comment.save();
+    res.status(200).json({ success: true, data: comment });
+});
+
+// @route   DELETE /api/v1/interactions/comments/:commentId
+exports.deleteComment = asyncHandler(async (req, res) => {
+    const userId = (req.user.id || req.user._id).toString();
+    const comment = await Comment.findById(req.params.commentId);
+    if (!comment || comment.isDeleted) {
+        return res.status(404).json({ success: false, message: "Comment not found" });
+    }
+    if (comment.user.toString() !== userId && req.user.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Not authorized to delete this comment" });
+    }
+    comment.isDeleted = true;
+    await comment.save();
+    await Post.findByIdAndUpdate(comment.post, { $inc: { commentsCount: -1 } }).catch(() => null);
+    res.status(200).json({ success: true, message: "Comment deleted" });
+});
+
+// @route   POST /api/v1/interactions/block
+exports.toggleBlockUser = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const { userId: targetId } = req.body || {};
+    if (!targetId || targetId.toString() === currentUserId) {
+        return res.status(400).json({ success: false, message: "Valid target userId is required" });
+    }
+    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "blocked" });
+    if (existing) {
+        await Relationship.deleteOne({ _id: existing._id });
+        return res.status(200).json({ success: true, blocked: false, message: "User unblocked" });
+    }
+    await Relationship.deleteMany({
+        $or: [
+            { follower: currentUserId, following: targetId },
+            { follower: targetId, following: currentUserId, status: { $in: ["following", "requested"] } }
+        ]
+    });
+    await Relationship.create({ follower: currentUserId, following: targetId, status: "blocked" });
+    res.status(200).json({ success: true, blocked: true, message: "User blocked" });
+});
+
+// @route   POST /api/v1/interactions/mute
+exports.toggleMuteUser = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const { userId: targetId } = req.body || {};
+    if (!targetId || targetId.toString() === currentUserId) {
+        return res.status(400).json({ success: false, message: "Valid target userId is required" });
+    }
+    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "muted" });
+    if (existing) {
+        await Relationship.deleteOne({ _id: existing._id });
+        return res.status(200).json({ success: true, muted: false, message: "User unmuted" });
+    }
+    await Relationship.findOneAndUpdate(
+        { follower: currentUserId, following: targetId },
+        { status: "muted" },
+        { upsert: true, new: true }
+    );
+    res.status(200).json({ success: true, muted: true, message: "User muted" });
+});
+
+// @route   GET /api/v1/interactions/blocked
+exports.getBlockedUsers = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const rows = await Relationship.find({
+        follower: currentUserId,
+        status: { $in: ["blocked", "muted"] }
+    }).select("following status createdAt").lean();
+    res.status(200).json({ success: true, count: rows.length, data: rows });
+});
+
+// @route   POST /api/v1/interactions/report
+exports.reportContent = asyncHandler(async (req, res) => {
+    const reporter = (req.user.id || req.user._id).toString();
+    const { targetType, targetId, reason, details = "" } = req.body || {};
+    if (!["post", "comment", "user"].includes(targetType) || !targetId || !reason) {
+        return res.status(400).json({ success: false, message: "targetType, targetId, and reason are required" });
+    }
+    const report = await Report.findOneAndUpdate(
+        { reporter, targetType, targetId },
+        { reason, details: String(details).slice(0, 500), status: "pending" },
+        { upsert: true, new: true, runValidators: true }
+    );
+    await audit.logAudit({
+        userId: reporter,
+        action: "CONTENT_REPORTED",
+        resource: targetType,
+        resourceId: targetId,
+        newData: { reason },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
+    res.status(201).json({ success: true, data: report });
+});
+
 /**
  * @desc    Get users followed by a user
  * @route   GET /api/v1/interactions/relationships/:userId/following
@@ -695,4 +817,117 @@ exports.getFollowing = asyncHandler(async (req, res, next) => {
         count: enrichedProfiles.length,
         data: enrichedProfiles
     });
+});
+
+// @route   PUT /api/v1/interactions/comments/:commentId
+exports.editComment = asyncHandler(async (req, res) => {
+    const userId = (req.user.id || req.user._id).toString();
+    const { content } = req.body || {};
+    if (!content || !String(content).trim()) {
+        return res.status(400).json({ success: false, message: "content is required" });
+    }
+    const comment = await Comment.findById(req.params.commentId);
+    if (!comment || comment.isDeleted) {
+        return res.status(404).json({ success: false, message: "Comment not found" });
+    }
+    if (comment.user.toString() !== userId) {
+        return res.status(403).json({ success: false, message: "Not authorized to edit this comment" });
+    }
+    comment.content = String(content).trim();
+    comment.isEdited = true;
+    await comment.save();
+    res.status(200).json({ success: true, data: comment });
+});
+
+// @route   DELETE /api/v1/interactions/comments/:commentId
+exports.deleteComment = asyncHandler(async (req, res) => {
+    const userId = (req.user.id || req.user._id).toString();
+    const comment = await Comment.findById(req.params.commentId);
+    if (!comment || comment.isDeleted) {
+        return res.status(404).json({ success: false, message: "Comment not found" });
+    }
+    if (comment.user.toString() !== userId && req.user.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Not authorized to delete this comment" });
+    }
+    comment.isDeleted = true;
+    await comment.save();
+    await Post.findByIdAndUpdate(comment.post, { $inc: { commentsCount: -1 } }).catch(() => null);
+    res.status(200).json({ success: true, message: "Comment deleted" });
+});
+
+// @route   POST /api/v1/interactions/block
+exports.toggleBlockUser = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const { userId: targetId } = req.body || {};
+    if (!targetId || targetId.toString() === currentUserId) {
+        return res.status(400).json({ success: false, message: "Valid target userId is required" });
+    }
+    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "blocked" });
+    if (existing) {
+        await Relationship.deleteOne({ _id: existing._id });
+        return res.status(200).json({ success: true, blocked: false, message: "User unblocked" });
+    }
+    await Relationship.deleteMany({
+        $or: [
+            { follower: currentUserId, following: targetId },
+            { follower: targetId, following: currentUserId, status: { $in: ["following", "requested"] } }
+        ]
+    });
+    await Relationship.create({ follower: currentUserId, following: targetId, status: "blocked" });
+    res.status(200).json({ success: true, blocked: true, message: "User blocked" });
+});
+
+// @route   POST /api/v1/interactions/mute
+exports.toggleMuteUser = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const { userId: targetId } = req.body || {};
+    if (!targetId || targetId.toString() === currentUserId) {
+        return res.status(400).json({ success: false, message: "Valid target userId is required" });
+    }
+    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "muted" });
+    if (existing) {
+        await Relationship.deleteOne({ _id: existing._id });
+        return res.status(200).json({ success: true, muted: false, message: "User unmuted" });
+    }
+    await Relationship.findOneAndUpdate(
+        { follower: currentUserId, following: targetId },
+        { status: "muted" },
+        { upsert: true, new: true }
+    );
+    res.status(200).json({ success: true, muted: true, message: "User muted" });
+});
+
+// @route   GET /api/v1/interactions/blocked
+exports.getBlockedUsers = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const rows = await Relationship.find({
+        follower: currentUserId,
+        status: { $in: ["blocked", "muted"] }
+    }).select("following status createdAt").lean();
+    res.status(200).json({ success: true, count: rows.length, data: rows });
+});
+
+// @route   POST /api/v1/interactions/report
+exports.reportContent = asyncHandler(async (req, res) => {
+    const reporter = (req.user.id || req.user._id).toString();
+    const { targetType, targetId, reason, details = "" } = req.body || {};
+    if (!["post", "comment", "user"].includes(targetType) || !targetId || !reason) {
+        return res.status(400).json({ success: false, message: "targetType, targetId, and reason are required" });
+    }
+    const report = await Report.findOneAndUpdate(
+        { reporter, targetType, targetId },
+        { reason, details: String(details).slice(0, 500), status: "pending" },
+        { upsert: true, new: true, runValidators: true }
+    );
+    await audit.logAudit({
+        userId: reporter,
+        action: "CONTENT_REPORTED",
+        resource: targetType,
+        resourceId: targetId,
+        newData: { reason },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
+    res.status(201).json({ success: true, data: report });
 });

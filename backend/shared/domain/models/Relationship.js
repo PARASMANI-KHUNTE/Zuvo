@@ -13,7 +13,7 @@ const relationshipSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ["following", "requested", "blocked"],
+        enum: ["following", "requested", "blocked", "muted"],
         default: "following",
         index: true
     }

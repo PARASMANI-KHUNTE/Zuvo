@@ -9,6 +9,7 @@ const Relationship = require("./Relationship");
 const SavedPost = require("./SavedPost");
 const HiddenPost = require("./HiddenPost");
 const Like = require("./Like");
+const Report = require("./Report");
 
 module.exports = {
     User: () => User,
@@ -20,5 +21,6 @@ module.exports = {
     Relationship: () => Relationship,
     SavedPost: () => SavedPost,
     HiddenPost: () => HiddenPost,
-    Like: () => Like
+    Like: () => Like,
+    Report: () => Report
 };

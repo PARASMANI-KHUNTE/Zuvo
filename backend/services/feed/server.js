@@ -13,6 +13,7 @@ initTracing(process.env.SERVICE_NAME);
 
 const Post = models.Post();
 const HiddenPost = models.HiddenPost();
+const Relationship = models.Relationship();
 
 const app = express();
 
@@ -106,9 +107,20 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
         const hiddenRecords = await HiddenPost.find({ user: userId }).select("post").lean();
         const hiddenPostIds = hiddenRecords.map(h => h.post.toString());
 
+        const blockedRows = await Relationship.find({
+            $or: [
+                { follower: userId, status: { $in: ["blocked", "muted"] } },
+                { following: userId, status: "blocked" }
+            ]
+        }).select("follower following").lean();
+        const blockedUserIds = new Set(
+            blockedRows.map(r => (r.follower.toString() === userId.toString() ? r.following : r.follower).toString())
+        );
+        const filteredFollowing = followingIds.filter(id => !blockedUserIds.has(id.toString()));
+
         // Fetch posts with filtering
         const filter = {
-            author: { $in: followingIds },
+            author: { $in: filteredFollowing },
             status: "published",
             isDeleted: { $ne: true },
             moderationStatus: { $ne: "flagged_hidden" }
