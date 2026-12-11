@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import Image from "next/image";
-import { Search, Bell, MessageSquare, Loader2 } from "lucide-react";
+import { Search, Bell, MessageSquare, Loader2, Shield } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -108,6 +108,13 @@ export default function Navbar() {
                                 icon={<MessageSquare className="w-4 h-4" />}
                                 title="Messages"
                             />
+                            {user?.role === "admin" && (
+                                <NavIconLink
+                                    href="/admin"
+                                    icon={<Shield className="w-4 h-4 text-emerald-400" />}
+                                    title="Admin Console"
+                                />
+                            )}
 
                             <div className="h-4 w-[1px] bg-white/[0.1] mx-1" />
 
