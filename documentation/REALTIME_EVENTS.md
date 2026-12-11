@@ -23,8 +23,10 @@ Zuvo uses Socket.io for real-time communication, handled by the `Real-time Servi
 | Event | Payload | Description |
 | :--- | :--- | :--- |
 | `notification` | `{ userId, type, content }` | Real-time push notification (like, follow, etc.) |
+| `notification_count` | `{ count }` | Updated unread notification counter |
 | `chat:message` | `{ sender, content, timestamp, ... }` | New message received in a joined room |
 | `chat:typing` | `{ userId, isTyping }` | A user in the room started/stopped typing |
+| `user:online` / `user:offline` | `{ userId }` | Presence updates via Redis adapter |
 | `error` | `{ message: string }` | Generalized error message |
 
 ---
