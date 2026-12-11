@@ -13,7 +13,7 @@ Most endpoints return a standard JSON response:
   "success": true,
   "data": { ... }, // Optional
   "message": "Success message" // Optional
-}https://youtu.be/gwl6JaZnDZo
+}
 ```
 ---
 
@@ -201,3 +201,35 @@ File uploads.
     }
   }
   ```
+
+---
+
+## 🧠 Personalized Feed, AI/ML & Telemetry
+- `GET /feed/for-you?page=1&limit=10` (Auth Required): Personalized feed ranked by `ai-ml` using user interest tags, author affinity, dwell time, and admin feed weights.
+- `POST /events/batch` (Auth Required): Batched behaviour telemetry (`view`, `dwell`, `like`, `save`, `share`, `comment`, `hide`).
+- `POST /blogs/ai/assist` (Auth Required): Writing assistant (`rewrite`, `titles`, `tags`).
+- `POST /blogs/:id/ai/summarize` (Public): Generates or returns cached TL;DR summary.
+- `POST /blogs/:id/ai/qa` (Public): Question answering over article content.
+- `GET /blogs/:id/related` (Public): Semantic related posts via Qdrant.
+- `POST /chat/ai/replies` (Auth Required): Smart reply chips for recent chat messages.
+
+---
+
+## 🛡️ User Safety & Moderation
+- `POST /interactions/block` (Auth Required): Toggle block on `targetUserId`.
+- `POST /interactions/mute` (Auth Required): Toggle mute on `targetUserId`.
+- `GET /interactions/blocked` (Auth Required): List blocked and muted accounts.
+- `POST /interactions/report` (Auth Required): Submit safety report (`post`, `comment`, `user`).
+- `PUT /interactions/comments/:commentId` & `DELETE /interactions/comments/:commentId` (Auth Required): Edit or soft-delete own comment.
+
+---
+
+## 🛠️ Admin Control Center (`role: admin`)
+- `GET /auth/admin/users`, `PATCH /auth/admin/users/:id/status`, `PATCH /auth/admin/users/:id/role`
+- `GET /blogs/moderation/queue`, `PATCH /blogs/moderation/:id`
+- `GET /interactions/admin/reports`, `PATCH /interactions/admin/reports/:id`
+- `GET /feed/admin/config`, `PUT /feed/admin/config`
+- Gateway root `/admin/*` (proxied to worker):
+  - `GET /admin/analytics`
+  - `GET /admin/audit-logs`
+  - `GET /admin/dlq`, `POST /admin/dlq/replay`, `DELETE /admin/dlq/purge`

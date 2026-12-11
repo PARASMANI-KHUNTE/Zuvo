@@ -47,6 +47,10 @@ When a user likes a post or follows someone:
 - **Statelessness**: All services are stateless (sessions in Redis/JWT), allowing easy horizontal scaling.
 
 ## 🔭 Observability
-- **Distributed Tracing**: Every request is tagged with a `traceId` visible in Jaeger.
-- **Centralized Logging**: Structured Winston logs show service-specific context.
-- **Metrics**: Prometheus metrics available for tracking latency and success rates.
+- **Distributed Tracing**: Every request is tagged with a `traceId` visible in Jaeger (`http://localhost:16686`).
+- **Centralized Logging**: Structured Winston JSON logs with `x-logging` log rotation in `docker-compose.prod.yml`.
+- **Metrics & Alerts**: Every service exposes `/metrics` (authenticated via `METRICS_SECRET` in production) scraped by Prometheus with alert rules in `backend/prometheus-alerts.yml`.
+
+## 🤖 AI/ML & Moderation Pipeline
+- **AI/ML Service (`:8009`)**: FastAPI service backed by Qdrant (`:6333`) for semantic search, related posts, writing assist, TL;DR summaries, Q&A, smart chat replies, feed ranking (`/internal/ml/rank`), auth fraud scoring, and text/media moderation.
+- **Worker Streams (`zuvo_tasks`)**: Processes `FEED_FANOUT`, `NOTIFICATION`, `SEARCH_INDEX`, `AI_POST_ENRICH`, `MODERATE_CONTENT`, `BEHAVIOUR_BATCH`, `EMAIL_SEND`, and `GDPR_USER_DELETE` with DLQ fallback (`zuvo_dlq`).

@@ -504,3 +504,8 @@ sudo crontab -e
 ### 5. Google OAuth `redirect_uri_mismatch`
 - **Cause**: The authorized redirect URI registered in Google Console does not match `GOOGLE_CALLBACK_URL`.
 - **Fix**: Add `https://yourdomain.com/api/v1/auth/google/callback` to the Authorized Redirect URIs in Google Cloud Console.
+
+### 6. AI/ML & Observability Stack (`ai-ml`, `qdrant`, `jaeger`, `prometheus`)
+- `docker-compose.prod.yml` includes `ai-ml` (`:8009`), `qdrant` (`:6333`), `jaeger` (`:16686`), and `prometheus` (`:9090`) along with `x-logging` JSON log rotation (`max-size: 10m`, `max-file: 5`).
+- Set `INTERNAL_SERVICE_TOKEN` and `METRICS_SECRET` in your `.env` before deploying to production.
+- See [RUNBOOKS.md](./RUNBOOKS.md) for incident response procedures.
