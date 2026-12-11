@@ -58,6 +58,7 @@ function RootLayoutNav() {
         <Stack.Screen name="post/edit/[id]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="profile/[username]" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen name="saved" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="admin" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal', headerShown: true }} />
       </Stack>

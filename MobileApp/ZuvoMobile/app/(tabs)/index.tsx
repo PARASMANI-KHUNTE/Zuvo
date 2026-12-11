@@ -42,6 +42,7 @@ export default function HomeScreen() {
   const router = useRouter();
 
   const [feed, setFeed] = useState<FeedPostItem[]>([]);
+  const [feedMode, setFeedMode] = useState<'latest' | 'for-you'>('latest');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -59,7 +60,10 @@ export default function HomeScreen() {
     else setLoadingMore(true);
 
     try {
-      const res = await api.get(`/api/v1/feed?page=${pageNum}&limit=${PAGE_SIZE}`);
+      const endpoint = feedMode === 'for-you'
+        ? `/api/v1/feed/for-you?page=${pageNum}&limit=${PAGE_SIZE}`
+        : `/api/v1/feed?page=${pageNum}&limit=${PAGE_SIZE}`;
+      const res = await api.get(endpoint);
       const payload = res.data || {};
       const items: FeedPostItem[] = Array.isArray(payload.data) ? payload.data : [];
       setFeed(prev => (pageNum === 1 ? items : [...prev, ...items]));
@@ -77,7 +81,7 @@ export default function HomeScreen() {
       setRefreshing(false);
       setLoadingMore(false);
     }
-  }, []);
+  }, [feedMode]);
 
   // Refresh whenever the screen regains focus (e.g. returning from compose).
   useFocusEffect(
@@ -93,9 +97,9 @@ export default function HomeScreen() {
 
   const features = [
     { id: '1', title: 'Start a Blog', icon: 'create-outline', color: '#3B82F6', onPress: () => router.push('/compose' as Href) },
-    { id: '2', title: 'Your Feed', icon: 'newspaper-outline', color: '#10B981', onPress: () => fetchFeed(1, true) },
+    { id: '2', title: 'Saved', icon: 'bookmark-outline', color: '#10B981', onPress: () => router.push('/saved' as Href) },
     { id: '3', title: 'Direct Messages', icon: 'chatbubbles-outline', color: '#6366F1', onPress: () => router.push('/messages' as Href) },
-    { id: '4', title: 'Settings', icon: 'settings-outline', color: '#64748B', onPress: () => router.push('/(tabs)/explore' as Href) },
+    { id: '4', title: 'Settings', icon: 'settings-outline', color: '#64748B', onPress: () => router.push('/settings' as Href) },
   ];
 
   const renderHeader = () => (
@@ -121,7 +125,23 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      <Text style={styles.sectionTitle}>Your Feed</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Your Feed</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity
+            onPress={() => setFeedMode('latest')}
+            style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === 'latest' ? '#FFFFFF' : '#1E293B' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === 'latest' ? '#09090B' : '#94A3B8' }}>Latest</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setFeedMode('for-you')}
+            style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === 'for-you' ? '#FFFFFF' : '#1E293B' }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === 'for-you' ? '#09090B' : '#94A3B8' }}>For You</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
     </View>
   );
 

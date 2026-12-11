@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { timeAgo } from '../../utils/format';
+import { trackBehaviourEvent } from '../../utils/behaviour';
 import Markdown from '../../components/markdown';
 
 interface PostAuthor {
@@ -57,6 +60,12 @@ export default function PostDetailScreen() {
   const [qaQuestion, setQaQuestion] = useState('');
   const [qaAnswer, setQaAnswer] = useState<string | null>(null);
   const [qaLoading, setQaLoading] = useState(false);
+  const [liked, setLiked] = useState(false);
+  const [likesCount, setLikesCount] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const [comments, setComments] = useState<any[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
 
   const handleSummarize = async () => {
     if (!post?._id || aiLoading) return;
@@ -99,7 +108,14 @@ export default function PostDetailScreen() {
         throw new Error('Post not found');
       }
       setPost(data);
+      setLikesCount(data.likesCount || 0);
+      setLiked(Boolean(data.isLiked));
       setError(null);
+      trackBehaviourEvent('view', data._id, data.tags || []);
+      Promise.allSettled([
+        api.get(`/api/v1/interactions/comments/${data._id}`).then(r => setComments(r.data?.data || [])),
+        api.get(`/api/v1/blogs/${data._id}/related?limit=4`).then(r => setRelatedPosts(r.data?.data || [])),
+      ]);
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load this post.');
     } finally {
@@ -110,6 +126,17 @@ export default function PostDetailScreen() {
   useEffect(() => {
     fetchPost();
   }, [fetchPost]);
+
+  useEffect(() => {
+    if (!post?._id) return;
+    const started = Date.now();
+    return () => {
+      const dwellMs = Date.now() - started;
+      if (dwellMs >= 2000) {
+        trackBehaviourEvent('dwell', post._id, post.tags || [], dwellMs);
+      }
+    };
+  }, [post?._id]);
 
   const authorName = post?.author?.name || post?.author?.username || 'Zuvo user';
   const images = (post?.media || []).filter((item) => item?.type === 'image' && item?.url);
@@ -217,15 +244,152 @@ export default function PostDetailScreen() {
           </View>
 
           <View style={styles.stats}>
-            <View style={styles.stat}>
-              <Ionicons name="heart-outline" size={18} color="#94A3B8" />
-              <Text style={styles.statText}>{post.likesCount || 0} likes</Text>
-            </View>
+            <TouchableOpacity
+              style={styles.stat}
+              onPress={async () => {
+                if (!post?._id) return;
+                const next = !liked;
+                setLiked(next);
+                setLikesCount(c => (next ? c + 1 : Math.max(0, c - 1)));
+                try {
+                  await api.post('/api/v1/interactions/like', { postId: post._id, action: next ? 'like' : 'unlike' });
+                  if (next) trackBehaviourEvent('like', post._id, post.tags || []);
+                } catch {
+                  setLiked(!next);
+                }
+              }}
+            >
+              <Ionicons name={liked ? 'heart' : 'heart-outline'} size={18} color={liked ? '#F43F5E' : '#94A3B8'} />
+              <Text style={styles.statText}>{likesCount || post.likesCount || 0} likes</Text>
+            </TouchableOpacity>
+
             <View style={styles.stat}>
               <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
-              <Text style={styles.statText}>{post.commentsCount || 0} comments</Text>
+              <Text style={styles.statText}>{comments.length || post.commentsCount || 0} comments</Text>
             </View>
+
+            <TouchableOpacity
+              style={styles.stat}
+              onPress={async () => {
+                if (!post?._id) return;
+                try {
+                  const res = await api.post('/api/v1/interactions/save', { postId: post._id });
+                  const isSaved = Boolean(res.data?.isSaved ?? !saved);
+                  setSaved(isSaved);
+                  if (isSaved) trackBehaviourEvent('save', post._id, post.tags || []);
+                } catch {
+                  Alert.alert('Error', 'Could not bookmark post.');
+                }
+              }}
+            >
+              <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={saved ? '#10B981' : '#94A3B8'} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.stat}
+              onPress={async () => {
+                if (!post?._id) return;
+                await Share.share({ message: `${post.title || 'Check out this post on Zuvo'}` });
+                trackBehaviourEvent('share', post._id, post.tags || []);
+              }}
+            >
+              <Ionicons name="share-outline" size={17} color="#94A3B8" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.stat}
+              onPress={() => {
+                if (!post?._id) return;
+                Alert.alert('Post Options', 'Choose an action', [
+                  { text: 'Cancel', style: 'cancel' },
+                  {
+                    text: 'Hide Post',
+                    onPress: async () => {
+                      await api.post('/api/v1/interactions/hide', { postId: post._id }).catch(() => {});
+                      router.back();
+                    },
+                  },
+                  {
+                    text: 'Report Post',
+                    style: 'destructive',
+                    onPress: async () => {
+                      await api.post('/api/v1/interactions/report', {
+                        targetType: 'post',
+                        targetId: post._id,
+                        reason: 'inappropriate',
+                      }).catch(() => {});
+                      Alert.alert('Reported', 'Thank you. Moderators will review this post.');
+                    },
+                  },
+                ]);
+              }}
+            >
+              <Ionicons name="flag-outline" size={17} color="#94A3B8" />
+            </TouchableOpacity>
           </View>
+
+          <View style={[styles.aiBox, { marginTop: 18 }]}>
+            <Text style={styles.aiTitle}>Comments ({comments.length})</Text>
+            <View style={styles.qaRow}>
+              <TextInput
+                style={styles.qaInput}
+                placeholder="Write a comment..."
+                placeholderTextColor="#64748B"
+                value={commentText}
+                onChangeText={setCommentText}
+              />
+              <TouchableOpacity
+                style={styles.aiBtn}
+                onPress={async () => {
+                  if (!post?._id || !commentText.trim()) return;
+                  try {
+                    const res = await api.post('/api/v1/interactions/comments', {
+                      postId: post._id,
+                      content: commentText.trim(),
+                    });
+                    if (res.data?.data) {
+                      setComments(prev => [res.data.data, ...prev]);
+                    }
+                    setCommentText('');
+                    trackBehaviourEvent('comment', post._id, post.tags || []);
+                  } catch {
+                    Alert.alert('Error', 'Could not post comment.');
+                  }
+                }}
+              >
+                <Text style={styles.aiBtnText}>Post</Text>
+              </TouchableOpacity>
+            </View>
+            {comments.map((c: any) => (
+              <View key={c._id} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#1E293B', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '600' }}>{c.user?.name || c.user?.username || 'User'}</Text>
+                  <Text style={{ color: '#CBD5E1', fontSize: 13 }}>{c.content}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={async () => {
+                    try {
+                      await api.post('/api/v1/interactions/comments/like', { commentId: c._id });
+                      setComments(prev => prev.map(item => item._id === c._id ? { ...item, likesCount: (item.likesCount || 0) + 1 } : item));
+                    } catch {}
+                  }}
+                >
+                  <Text style={{ color: '#94A3B8', fontSize: 12 }}>♥ {c.likesCount || 0}</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+
+          {relatedPosts.length > 0 ? (
+            <View style={[styles.aiBox, { marginTop: 14 }]}>
+              <Text style={styles.aiTitle}>Related Posts</Text>
+              {relatedPosts.map((rp: any) => (
+                <TouchableOpacity key={rp._id} onPress={() => router.push(`/post/${rp.slug || rp._id}` as Href)} style={{ paddingVertical: 6 }}>
+                  <Text style={{ color: '#60A5FA', fontSize: 13, fontWeight: '600' }}>{rp.title}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ) : null}
         </ScrollView>
       ) : null}
     </View>

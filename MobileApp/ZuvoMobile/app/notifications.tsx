@@ -49,6 +49,8 @@ const buildMessage = (notif: NotificationItem) => {
 export default function NotificationsScreen() {
   const router = useRouter();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [filterType, setFilterType] = useState<'ALL' | 'LIKE' | 'FOLLOW' | 'COMMENT'>('ALL');
+  const [followRequests, setFollowRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +59,17 @@ export default function NotificationsScreen() {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const res = await api.get('/api/v1/notifications');
-      const data = res.data?.data;
-      setNotifications(Array.isArray(data) ? data : []);
+      const [res, reqRes] = await Promise.allSettled([
+        api.get('/api/v1/notifications'),
+        api.get('/api/v1/interactions/relationships/requests'),
+      ]);
+      if (res.status === 'fulfilled') {
+        const data = res.value.data?.data;
+        setNotifications(Array.isArray(data) ? data : []);
+      }
+      if (reqRes.status === 'fulfilled') {
+        setFollowRequests(reqRes.value.data?.data || []);
+      }
       setError(null);
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load notifications.');
@@ -130,6 +140,54 @@ export default function NotificationsScreen() {
         </TouchableOpacity>
       </View>
 
+      <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 10 }}>
+        {(['ALL', 'LIKE', 'FOLLOW', 'COMMENT'] as const).map(t => (
+          <TouchableOpacity
+            key={t}
+            onPress={() => setFilterType(t)}
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 14,
+              backgroundColor: filterType === t ? '#3B82F6' : '#1E293B',
+            }}
+          >
+            <Text style={{ color: '#F8FAFC', fontSize: 11, fontWeight: '700' }}>{t}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {followRequests.length > 0 ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}>
+          <Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '600' }}>Follow Requests ({followRequests.length})</Text>
+          {followRequests.map((reqItem: any) => (
+            <View key={reqItem._id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E293B', padding: 10, borderRadius: 10 }}>
+              <Text style={{ color: '#F8FAFC', fontSize: 13 }}>{reqItem.follower?.name || reqItem.follower?.username || 'User'}</Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  onPress={async () => {
+                    await api.put(`/api/v1/interactions/relationships/requests/${reqItem._id}/accept`).catch(() => {});
+                    setFollowRequests(prev => prev.filter(r => r._id !== reqItem._id));
+                  }}
+                  style={{ backgroundColor: '#065f46', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 11 }}>Accept</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={async () => {
+                    await api.put(`/api/v1/interactions/relationships/requests/${reqItem._id}/reject`).catch(() => {});
+                    setFollowRequests(prev => prev.filter(r => r._id !== reqItem._id));
+                  }}
+                  style={{ backgroundColor: '#7f1d1d', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                >
+                  <Text style={{ color: '#fff', fontSize: 11 }}>Decline</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#3B82F6" />
@@ -144,7 +202,7 @@ export default function NotificationsScreen() {
         </View>
       ) : (
         <FlatList
-          data={notifications}
+          data={filterType === 'ALL' ? notifications : notifications.filter(n => n.type === filterType)}
           keyExtractor={item => item._id}
           renderItem={renderItem}
           contentContainerStyle={styles.list}

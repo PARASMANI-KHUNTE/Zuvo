@@ -191,14 +191,22 @@ export default function UserProfileScreen() {
                 <Text style={styles.outlineBtnText}>Edit Profile</Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity
-                style={[styles.primaryBtn, stats.isFollowing && styles.outlineBtn]}
-                onPress={handleFollow}
-                disabled={followLoading}>
-                <Text style={[styles.primaryBtnText, stats.isFollowing && styles.outlineBtnText]}>
-                  {stats.isFollowing ? 'Following' : 'Follow'}
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity
+                  style={styles.outlineBtn}
+                  onPress={() => router.push(`/messages?user=${profile._id || profile.id}` as Href)}
+                >
+                  <Text style={styles.outlineBtnText}>Message</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, stats.isFollowing && styles.outlineBtn]}
+                  onPress={handleFollow}
+                  disabled={followLoading}>
+                  <Text style={[styles.primaryBtnText, stats.isFollowing && styles.outlineBtnText]}>
+                    {stats.isFollowing ? 'Following' : 'Follow'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             )}
           </View>
 
