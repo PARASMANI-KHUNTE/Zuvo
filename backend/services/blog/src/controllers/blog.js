@@ -295,16 +295,31 @@ exports.aiArticleQA = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/blogs/moderation/queue
 // @access  Admin
 exports.getModerationQueue = asyncHandler(async (req, res) => {
-    const flagged = await Post.find({
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+    const skip = (page - 1) * limit;
+    const filter = {
         moderationStatus: { $in: ["needs_review", "flagged_hidden"] },
         isDeleted: { $ne: true }
-    })
-        .sort({ moderationScore: -1, createdAt: -1 })
-        .limit(50)
-        .select("title slug author moderationStatus moderationScore createdAt")
-        .lean();
+    };
+    const [flagged, total] = await Promise.all([
+        Post.find(filter)
+            .sort({ moderationScore: -1, createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .select("title slug author moderationStatus moderationScore createdAt")
+            .lean(),
+        Post.countDocuments(filter)
+    ]);
 
-    res.status(200).json({ success: true, count: flagged.length, data: flagged });
+    res.status(200).json({
+        success: true,
+        count: flagged.length,
+        total,
+        page,
+        pages: Math.ceil(total / limit),
+        data: flagged
+    });
 });
 
 // @route   PATCH /api/v1/blogs/moderation/:id

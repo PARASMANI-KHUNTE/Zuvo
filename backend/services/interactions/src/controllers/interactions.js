@@ -776,6 +776,60 @@ exports.reportContent = asyncHandler(async (req, res) => {
     res.status(201).json({ success: true, data: report });
 });
 
+// @route   GET /api/v1/interactions/admin/reports
+// @access  Admin
+exports.getAdminReports = asyncHandler(async (req, res) => {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+    const skip = (page - 1) * limit;
+    const filter = {};
+    if (req.query.status) filter.status = String(req.query.status);
+    if (req.query.targetType) filter.targetType = String(req.query.targetType);
+
+    const [reports, total] = await Promise.all([
+        Report.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+        Report.countDocuments(filter)
+    ]);
+
+    res.status(200).json({
+        success: true,
+        count: reports.length,
+        total,
+        page,
+        pages: Math.ceil(total / limit),
+        data: reports
+    });
+});
+
+// @route   PATCH /api/v1/interactions/admin/reports/:id
+// @access  Admin
+exports.reviewAdminReport = asyncHandler(async (req, res) => {
+    const { status } = req.body || {};
+    if (!["reviewed", "dismissed", "action_taken"].includes(status)) {
+        return res.status(400).json({ success: false, message: "status must be reviewed, dismissed, or action_taken" });
+    }
+    const actorId = req.user._id || req.user.id;
+    const report = await Report.findByIdAndUpdate(
+        req.params.id,
+        { status, reviewedBy: actorId, reviewedAt: new Date() },
+        { new: true }
+    );
+    if (!report) {
+        return res.status(404).json({ success: false, message: "Report not found" });
+    }
+    await audit.logAudit({
+        userId: actorId,
+        action: "ADMIN_REPORT_REVIEW",
+        resource: "Report",
+        resourceId: report._id,
+        newData: { status, targetType: report.targetType, targetId: report.targetId },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
+    res.status(200).json({ success: true, data: report });
+});
+
 /**
  * @desc    Get users followed by a user
  * @route   GET /api/v1/interactions/relationships/:userId/following
@@ -930,4 +984,58 @@ exports.reportContent = asyncHandler(async (req, res) => {
         requestId: req.requestId
     });
     res.status(201).json({ success: true, data: report });
+});
+
+// @route   GET /api/v1/interactions/admin/reports
+// @access  Admin
+exports.getAdminReports = asyncHandler(async (req, res) => {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+    const skip = (page - 1) * limit;
+    const filter = {};
+    if (req.query.status) filter.status = String(req.query.status);
+    if (req.query.targetType) filter.targetType = String(req.query.targetType);
+
+    const [reports, total] = await Promise.all([
+        Report.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+        Report.countDocuments(filter)
+    ]);
+
+    res.status(200).json({
+        success: true,
+        count: reports.length,
+        total,
+        page,
+        pages: Math.ceil(total / limit),
+        data: reports
+    });
+});
+
+// @route   PATCH /api/v1/interactions/admin/reports/:id
+// @access  Admin
+exports.reviewAdminReport = asyncHandler(async (req, res) => {
+    const { status } = req.body || {};
+    if (!["reviewed", "dismissed", "action_taken"].includes(status)) {
+        return res.status(400).json({ success: false, message: "status must be reviewed, dismissed, or action_taken" });
+    }
+    const actorId = req.user._id || req.user.id;
+    const report = await Report.findByIdAndUpdate(
+        req.params.id,
+        { status, reviewedBy: actorId, reviewedAt: new Date() },
+        { new: true }
+    );
+    if (!report) {
+        return res.status(404).json({ success: false, message: "Report not found" });
+    }
+    await audit.logAudit({
+        userId: actorId,
+        action: "ADMIN_REPORT_REVIEW",
+        resource: "Report",
+        resourceId: report._id,
+        newData: { status, targetType: report.targetType, targetId: report.targetId },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
+    res.status(200).json({ success: true, data: report });
 });

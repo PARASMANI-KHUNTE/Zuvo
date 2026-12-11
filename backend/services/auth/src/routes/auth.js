@@ -18,12 +18,15 @@ const {
     updateProfile,
     changePassword,
     deleteAccount,
-    getPublicProfile
+    getPublicProfile,
+    getAdminUsers,
+    updateAdminUserStatus,
+    updateAdminUserRole
 } = require("../controllers/auth");
 const passport = require("passport");
 const { createState, isAllowedMobileRedirectUri } = require("../utils/oauthState");
 const { registerSchema, loginSchema } = require("../validations/auth");
-const { authenticate, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
+const { authenticate, authorize, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
 
 /**
  * @openapi
@@ -181,6 +184,11 @@ router.get("/profile/:username", rateLimiter(3600, 500), getPublicProfile);
 
 router.get("/check-username/:username", rateLimiter(60, 60), checkUsername);
 router.get("/check-email/:email", rateLimiter(60, 30), checkEmail);
+
+// Admin routes
+router.get("/admin/users", authenticate, authorize("admin"), getAdminUsers);
+router.patch("/admin/users/:id/status", authenticate, authorize("admin"), updateAdminUserStatus);
+router.patch("/admin/users/:id/role", authenticate, authorize("admin"), updateAdminUserRole);
 
 // Internal routes for service-to-service communication (shared secret required)
 router.use("/internal", requireInternalToken);

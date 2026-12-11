@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, internalServices, attachAuthorProfiles, models, HealthCheck } = require("@zuvo/shared");
+const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, models, HealthCheck, audit } = require("@zuvo/shared");
 const startService = require("./src/startup");
 const { filterVisibleFeedItems } = require("./src/filterFeedItems");
 const { buildRankCandidates, applyRankedOrder } = require("./src/utils/rankFeed");
@@ -154,7 +154,67 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
     }
 });
 
-// Health Checks
+const DEFAULT_FEED_CONFIG = {
+    weights: { interest: 2.5, affinity: 2.0, dwell: 1.5, engagement: 1.2, freshness: 3.0 },
+    pinnedPostIds: [],
+    suppressedTags: []
+};
+
+app.get("/api/v1/feed/admin/config", authenticate, authorize("admin"), async (req, res, next) => {
+    try {
+        let config = DEFAULT_FEED_CONFIG;
+        if (redisClient?.isOpen) {
+            const raw = await redisClient.get("feed:admin:config");
+            if (raw) {
+                try {
+                    const parsed = JSON.parse(raw);
+                    config = {
+                        weights: { ...DEFAULT_FEED_CONFIG.weights, ...(parsed.weights || {}) },
+                        pinnedPostIds: Array.isArray(parsed.pinnedPostIds) ? parsed.pinnedPostIds : [],
+                        suppressedTags: Array.isArray(parsed.suppressedTags) ? parsed.suppressedTags : []
+                    };
+                } catch {
+                    config = DEFAULT_FEED_CONFIG;
+                }
+            }
+        }
+        res.status(200).json({ success: true, data: config });
+    } catch (err) {
+        next(err);
+    }
+});
+
+app.put("/api/v1/feed/admin/config", authenticate, authorize("admin"), async (req, res, next) => {
+    try {
+        const { weights = {}, pinnedPostIds = [], suppressedTags = [] } = req.body || {};
+        const nextConfig = {
+            weights: {
+                interest: Number(weights.interest ?? DEFAULT_FEED_CONFIG.weights.interest),
+                affinity: Number(weights.affinity ?? DEFAULT_FEED_CONFIG.weights.affinity),
+                dwell: Number(weights.dwell ?? DEFAULT_FEED_CONFIG.weights.dwell),
+                engagement: Number(weights.engagement ?? DEFAULT_FEED_CONFIG.weights.engagement),
+                freshness: Number(weights.freshness ?? DEFAULT_FEED_CONFIG.weights.freshness)
+            },
+            pinnedPostIds: Array.isArray(pinnedPostIds) ? pinnedPostIds.map(String).slice(0, 20) : [],
+            suppressedTags: Array.isArray(suppressedTags) ? suppressedTags.map(t => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 50) : []
+        };
+        if (redisClient?.isOpen) {
+            await redisClient.set("feed:admin:config", JSON.stringify(nextConfig));
+        }
+        await audit.logAudit({
+            userId: req.user._id || req.user.id,
+            action: "ADMIN_FEED_CONFIG_UPDATE",
+            resource: "FeedConfig",
+            newData: nextConfig,
+            ip: req.ip,
+            userAgent: req.get("user-agent"),
+            requestId: req.requestId
+        });
+        res.status(200).json({ success: true, data: nextConfig });
+    } catch (err) {
+        next(err);
+    }
+});
 app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
     try {
         const userId = req.user._id || req.user.id;
@@ -173,8 +233,26 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
         }
 
         let userInterests = [];
+        let feedConfig = {
+            weights: { interest: 2.5, affinity: 2.0, dwell: 1.5, engagement: 1.2, freshness: 3.0 },
+            pinnedPostIds: [],
+            suppressedTags: []
+        };
         if (redisClient?.isOpen) {
             userInterests = await redisClient.zRange(`user:interests:${userId}`, 0, 9, { REV: true }).catch(() => []);
+            const rawCfg = await redisClient.get("feed:admin:config").catch(() => null);
+            if (rawCfg) {
+                try {
+                    const parsed = JSON.parse(rawCfg);
+                    feedConfig = {
+                        weights: { ...feedConfig.weights, ...(parsed.weights || {}) },
+                        pinnedPostIds: Array.isArray(parsed.pinnedPostIds) ? parsed.pinnedPostIds.map(String) : [],
+                        suppressedTags: Array.isArray(parsed.suppressedTags) ? parsed.suppressedTags.map(t => String(t).toLowerCase()) : []
+                    };
+                } catch {
+                    // use defaults
+                }
+            }
         }
 
         const hiddenRecords = await HiddenPost.find({ user: userId }).select("post").lean();
@@ -188,6 +266,9 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
         if (hiddenPostIds.length > 0) {
             filter._id = { $nin: hiddenPostIds };
         }
+        if (feedConfig.suppressedTags.length > 0) {
+            filter.tags = { $nin: feedConfig.suppressedTags };
+        }
 
         const candidatesRaw = await Post.find(filter)
             .sort({ createdAt: -1, likesCount: -1 })
@@ -198,12 +279,18 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
         const candidates = buildRankCandidates(candidatesRaw, followingIds);
         const rankedScores = await internalServices.callAiMl(
             "/internal/ml/rank",
-            { userInterests, candidates },
+            { userInterests, candidates, weights: feedConfig.weights },
             null,
             req.requestId
         );
 
-        const ordered = applyRankedOrder(candidatesRaw, rankedScores);
+        let ordered = applyRankedOrder(candidatesRaw, rankedScores);
+        if (feedConfig.pinnedPostIds.length > 0) {
+            const pinnedSet = new Set(feedConfig.pinnedPostIds);
+            const pinned = ordered.filter(p => pinnedSet.has((p._id || p.id).toString()));
+            const rest = ordered.filter(p => !pinnedSet.has((p._id || p.id).toString()));
+            ordered = [...pinned, ...rest];
+        }
         const paged = ordered.slice(skip, skip + limit);
         const postsWithAuthors = await attachAuthorProfiles(paged, internalServices);
 

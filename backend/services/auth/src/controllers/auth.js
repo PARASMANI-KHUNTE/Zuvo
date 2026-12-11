@@ -540,3 +540,121 @@ exports.deleteAccount = asyncHandler(async (req, res, next) => {
         message: "Account marked for deletion. Data will be scrubbed within 30 days."
     });
 });
+
+// @route   GET /api/v1/auth/admin/users
+// @access  Admin
+exports.getAdminUsers = asyncHandler(async (req, res) => {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
+    const skip = (page - 1) * limit;
+    const q = (req.query.q || "").trim();
+    const filter = {};
+    if (q) {
+        const safeQ = escapeRegex(q);
+        filter.$or = [
+            { name: { $regex: safeQ, $options: "i" } },
+            { username: { $regex: safeQ, $options: "i" } },
+            { email: { $regex: safeQ, $options: "i" } }
+        ];
+    }
+    if (req.query.role) filter.role = String(req.query.role);
+    if (req.query.accountStatus) filter.accountStatus = String(req.query.accountStatus);
+
+    const [users, total] = await Promise.all([
+        User.find(filter)
+            .setOptions({ includeAllStates: true })
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .select("name username email role accountStatus isVerified createdAt avatar")
+            .lean(),
+        User.countDocuments(filter)
+    ]);
+
+    res.status(200).json({
+        success: true,
+        count: users.length,
+        total,
+        page,
+        pages: Math.ceil(total / limit),
+        data: users
+    });
+});
+
+// @route   PATCH /api/v1/auth/admin/users/:id/status
+// @access  Admin
+exports.updateAdminUserStatus = asyncHandler(async (req, res) => {
+    const { accountStatus } = req.body || {};
+    if (!["active", "deactivated"].includes(accountStatus)) {
+        return res.status(400).json({ success: false, message: "accountStatus must be active or deactivated" });
+    }
+    const targetId = req.params.id;
+    const actorId = (req.user._id || req.user.id).toString();
+    if (targetId === actorId && accountStatus !== "active") {
+        return res.status(400).json({ success: false, message: "Cannot suspend your own admin account" });
+    }
+
+    const user = await User.findById(targetId).select("+refreshTokens").setOptions({ includeAllStates: true });
+    if (!user) {
+        return res.status(404).json({ success: false, message: "User not found" });
+    }
+    const oldStatus = user.accountStatus;
+    user.accountStatus = accountStatus;
+    if (accountStatus === "deactivated" && Array.isArray(user.refreshTokens)) {
+        user.refreshTokens.forEach(t => { t.revoked = true; });
+    }
+    await user.save({ validateBeforeSave: false });
+
+    await audit.logAudit({
+        userId: actorId,
+        action: accountStatus === "deactivated" ? "ADMIN_USER_SUSPEND" : "ADMIN_USER_REACTIVATE",
+        resource: "User",
+        resourceId: user._id,
+        oldData: { accountStatus: oldStatus },
+        newData: { accountStatus },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
+
+    res.status(200).json({
+        success: true,
+        data: { id: user._id, username: user.username, accountStatus: user.accountStatus }
+    });
+});
+
+// @route   PATCH /api/v1/auth/admin/users/:id/role
+// @access  Admin
+exports.updateAdminUserRole = asyncHandler(async (req, res) => {
+    const { role } = req.body || {};
+    if (!["user", "admin"].includes(role)) {
+        return res.status(400).json({ success: false, message: "role must be user or admin" });
+    }
+    const targetId = req.params.id;
+    const actorId = (req.user._id || req.user.id).toString();
+    if (targetId === actorId && role !== "admin") {
+        return res.status(400).json({ success: false, message: "Cannot demote your own admin account" });
+    }
+
+    const user = await User.findByIdAndUpdate(
+        targetId,
+        { role },
+        { new: true, runValidators: true }
+    ).select("name username email role accountStatus");
+    if (!user) {
+        return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    await audit.logAudit({
+        userId: actorId,
+        action: "ADMIN_USER_ROLE_CHANGE",
+        resource: "User",
+        resourceId: user._id,
+        newData: { role },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
+
+    res.status(200).json({ success: true, data: user });
+});

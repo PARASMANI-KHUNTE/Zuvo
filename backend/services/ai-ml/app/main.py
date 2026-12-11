@@ -143,6 +143,7 @@ class RankCandidate(BaseModel):
 class RankRequest(BaseModel):
     userInterests: List[str] = Field(default_factory=list)
     candidates: List[RankCandidate] = Field(default_factory=list)
+    weights: Optional[dict[str, float]] = None
 
 
 class AuthRiskRequest(BaseModel):
@@ -299,17 +300,23 @@ async def moderate_media(body: ModerateMediaRequest):
 @app.post("/internal/ml/rank", dependencies=[Depends(verify_internal_token)])
 async def rank_feed(body: RankRequest):
     interests = {t.lower() for t in body.userInterests}
+    w = body.weights or {}
+    w_interest = float(w.get("interest", 2.5))
+    w_affinity = float(w.get("affinity", 2.0))
+    w_dwell = float(w.get("dwell", 1.5))
+    w_engagement = float(w.get("engagement", 1.2))
+    w_freshness = float(w.get("freshness", 3.0))
     ranked = []
     for c in body.candidates:
         overlap = len(interests.intersection({t.lower() for t in c.tags}))
         engagement = (c.likesCount * 1.0 + c.commentsCount * 2.0)
         freshness = 1.0 / (1.0 + max(0.0, c.ageHours) / 12.0)
         score = (
-            overlap * 2.5
-            + c.authorAffinity * 2.0
-            + c.dwellScore * 1.5
-            + math.log1p(max(0, engagement)) * 1.2
-            + freshness * 3.0
+            overlap * w_interest
+            + c.authorAffinity * w_affinity
+            + c.dwellScore * w_dwell
+            + math.log1p(max(0, engagement)) * w_engagement
+            + freshness * w_freshness
         )
         ranked.append({"id": c.id, "score": round(score, 4)})
 
