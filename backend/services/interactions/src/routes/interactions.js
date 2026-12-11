@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
-const { addComment, editComment, deleteComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost, toggleBlockUser, toggleMuteUser, getBlockedUsers, reportContent } = require("../controllers/interactions");
-const { authenticate } = require("@zuvo/shared");
+const { addComment, editComment, deleteComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost, toggleBlockUser, toggleMuteUser, getBlockedUsers, reportContent, getAdminReports, reviewAdminReport } = require("../controllers/interactions");
+const { authenticate, authorize } = require("@zuvo/shared");
 
 // Helper for optional auth
 const optionalAuth = (req, res, next) => {
@@ -32,5 +32,7 @@ router.post("/block", authenticate, toggleBlockUser);
 router.post("/mute", authenticate, toggleMuteUser);
 router.get("/blocked", authenticate, getBlockedUsers);
 router.post("/report", authenticate, reportContent);
+router.get("/admin/reports", authenticate, authorize("admin"), getAdminReports);
+router.patch("/admin/reports/:id", authenticate, authorize("admin"), reviewAdminReport);
 
 module.exports = router;
