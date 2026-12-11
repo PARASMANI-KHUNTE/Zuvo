@@ -64,9 +64,19 @@ const metricsMiddleware = (serviceName) => (req, res, next) => {
 };
 
 
+const { requireMetricsAuth } = require("./metricsAuth");
+
+const mountMetrics = (app) => {
+    app.get("/metrics", requireMetricsAuth, async (_req, res) => {
+        res.set("Content-Type", register.contentType);
+        res.end(await register.metrics());
+    });
+};
+
 module.exports = {
     register,
     metricsMiddleware,
+    mountMetrics,
     messageBusEventsTotal,
     streamDlqTotal,
     redisOperationDurationMicroseconds

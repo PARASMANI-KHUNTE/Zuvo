@@ -323,5 +323,15 @@ exports.reviewModeratedPost = asyncHandler(async (req, res) => {
     if (!updated) {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
+    await audit.logAudit({
+        userId: req.user._id || req.user.id,
+        action: "POST_MODERATE",
+        resource: "Post",
+        resourceId: updated._id,
+        newData: { moderationStatus: decision },
+        ip: req.ip,
+        userAgent: req.get("user-agent"),
+        requestId: req.requestId
+    });
     res.status(200).json({ success: true, data: updated });
 });

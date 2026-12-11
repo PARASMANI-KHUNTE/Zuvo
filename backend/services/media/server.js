@@ -34,6 +34,7 @@ app.use(express.json());
 app.use("/api/v1/media", mediaRoutes);
 
 // Health Checks
+metrics.mountMetrics(app);
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());
 });

@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+
+rule_files:
+  - /etc/prometheus/prometheus-alerts.yml
+
+scrape_configs:
+  - job_name: "zuvo-services"
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - gateway:5000
+          - auth:8000
+          - blog:8001
+          - interactions:8002
+          - media:8003
+          - realtime:8004
+          - feed:8005
+          - search:8006
+          - chat:8007
+          - worker:8010
+          - ai-ml:8008

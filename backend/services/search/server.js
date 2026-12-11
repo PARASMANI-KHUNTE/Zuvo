@@ -346,6 +346,7 @@ app.get("/api/v1/search/suggested-users", optionalAuth, async (req, res, next) =
 });
 
 // Health Checks
+metrics.mountMetrics(app);
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());
 });

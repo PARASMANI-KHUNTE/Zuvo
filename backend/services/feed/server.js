@@ -209,6 +209,7 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
     }
 });
 
+metrics.mountMetrics(app);
 app.get("/health", async (req, res) => {
     res.status(200).json(await HealthCheck.getHealth());
 });

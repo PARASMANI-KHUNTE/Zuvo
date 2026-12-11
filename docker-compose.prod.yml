@@ -1,5 +1,11 @@
 version: '3.8'
 
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # -------------------------------------------------------------
   # Infrastructure: MongoDB
@@ -356,6 +362,33 @@ services:
       - zuvo-network
 
   # -------------------------------------------------------------
+  # Observability: Jaeger & Prometheus
+  # -------------------------------------------------------------
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: zuvo-jaeger
+    restart: always
+    logging: *default-logging
+    ports:
+      - "16686:16686"
+    networks:
+      - zuvo-network
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: zuvo-prometheus
+    restart: always
+    logging: *default-logging
+    volumes:
+      - ./backend/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./backend/observability/prometheus-alerts.yml:/etc/prometheus/prometheus-alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - zuvo-network
+
+  # -------------------------------------------------------------
   # Optional: Nginx Reverse Proxy (Routes port 80/443 to frontend & gateway)
   # -------------------------------------------------------------
   nginx:
@@ -376,6 +409,7 @@ volumes:
   mongo-data:
   redis-data:
   qdrant-data:
+  prometheus-data:
 
 networks:
   zuvo-network:

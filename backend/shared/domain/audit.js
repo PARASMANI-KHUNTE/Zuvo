@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const logger = require("../infra/logger");
 
 const auditLogSchema = new mongoose.Schema({
     userId: {
@@ -33,7 +34,7 @@ const logAudit = async (data) => {
         await AuditLog.create(data);
     } catch (err) {
         // We log the error but don't break the main flow
-        console.error("Audit Log Failure:", err.message);
+        logger.error("Audit Log Failure:", { message: err.message });
     }
 };
 

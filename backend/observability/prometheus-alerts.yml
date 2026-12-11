@@ -1,7 +1,4 @@
-# Prometheus alert rules for Zuvo's Redis Streams pipeline.
-#
-# Load this file into a Prometheus instance that scrapes the gateway
-# (gateway:5000/metrics) and worker (worker:8010/metrics).
+# Prometheus alert rules for Zuvo microservices & Redis Streams pipeline.
 groups:
   - name: zuvo-streams
     rules:
@@ -16,3 +13,32 @@ groups:
             {{ $value }} message(s) from stream {{ $labels.stream }} were moved to a
             dead-letter stream in the last 5 minutes. Inspect it with
             GET /admin/dlq (admin JWT required) and fix the failing task type.
+
+  - name: zuvo-services
+    rules:
+      - alert: ZuvoServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Zuvo service {{ $labels.job }} is down"
+          description: "Prometheus target {{ $labels.instance }} ({{ $labels.job }}) has been unreachable for 1 minute."
+
+      - alert: ZuvoHighHttp5xxRate
+        expr: sum by (service) (rate(http_requests_total{code=~"5.."}[5m])) / clamp_min(sum by (service) (rate(http_requests_total[5m])), 0.001) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High HTTP 5xx error rate on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} has >5% 5xx responses over the last 5 minutes."
+
+      - alert: ZuvoHighHttpLatencyP95
+        expr: histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket[5m]))) > 2
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High p95 HTTP latency on {{ $labels.service }}"
+          description: "Service {{ $labels.service }} p95 latency exceeded 2s for 3 minutes."
