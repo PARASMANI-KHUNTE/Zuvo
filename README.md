@@ -36,21 +36,20 @@ Verify circuit breakers, authentication, and service isolation contracts:
 cd backend
 npm test
 ```
-*Result: 9 automated unit & resilience tests pass in <1 second.*
+*Result: 87 automated unit, security, and resilience tests across 17 suites.*
 
 ### 4. Interactive Endpoints
 - **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs)
 - **Jaeger Distributed Tracing UI**: [http://localhost:16686](http://localhost:16686)
-- **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics) (requires `Authorization: Bearer $METRICS_SECRET`; the endpoint returns 503 when no secret is configured)
-- **Worker Metrics**: `http://localhost:8010/metrics` (same bearer-token protection; includes `stream_dlq_total`)
-- **Dead-Letter Queue**: `GET http://localhost:5000/admin/dlq?limit=50` (admin JWT required) lists entries moved to `zuvo_tasks:dlq` with their error reasons
+- **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics) (and `:8000`–`:8010/metrics`; requires `Authorization: Bearer $METRICS_SECRET` when configured; alerts in `backend/prometheus-alerts.yml`)
+- **Admin Control Center**: Web `/admin` (or `GET http://localhost:5000/admin/dlq`, `/admin/analytics`, `/admin/audit-logs` with admin JWT) & Mobile `Settings -> Admin Console`
 - **Gateway Health Check**: [http://localhost:5000/health](http://localhost:5000/health)
 
 ---
 
 ## 🏗️ System Architecture
 
-Zuvo is partitioned into **9 specialized microservices** coordinated through an **API Gateway** and a shared infrastructure kernel (`@zuvo/shared`).
+Zuvo is partitioned into **10 specialized microservices** (9 Node.js + 1 Python FastAPI AI/ML service) coordinated through an **API Gateway** and a shared infrastructure kernel (`@zuvo/shared`).
 
 ```mermaid
 graph TD
@@ -65,26 +64,31 @@ graph TD
         Gateway -->|Proxy| InteractionsSvc[Interactions Service :8002]
         Gateway -->|Proxy| SearchSvc[Search Service :8006]
         Gateway -->|WebSocket Upgrade| RealtimeSvc[Realtime Service :8004]
+        Gateway -->|Admin / Telemetry| WorkerSvc[Worker Service :8010]
     end
 
+    BlogSvc & FeedSvc & SearchSvc & ChatSvc & WorkerSvc -->|Internal HTTP| AiMlSvc[AI/ML Service :8009]
+    AiMlSvc --> Qdrant[(Qdrant Vector DB :6333)]
     AuthSvc & BlogSvc & ChatSvc & MediaSvc --> Mongo[(MongoDB Cluster)]
     FeedSvc & ChatSvc & RealtimeSvc & WorkerSvc --> Redis[(Redis Cache & Streams)]
-    WorkerSvc[Worker Service :8010] -->|Async Job Processing| Redis
+    WorkerSvc -->|Async Job Processing| Redis
     
     Gateway & AuthSvc & BlogSvc & FeedSvc -.->|OTLP gRPC| Jaeger[Jaeger Distributed Tracing]
+    Gateway & AuthSvc & BlogSvc & FeedSvc & WorkerSvc -.->|Scrape /metrics| Prometheus[Prometheus :9090]
 ```
 
 ### Microservices Directory:
-1. **API Gateway (`gateway`)**: Single public ingress, SSL/TLS termination, rate limiting, Helmet security headers, Swagger documentation, and WebSocket connection upgrade routing.
-2. **Auth Service (`services/auth`)**: JWT rotation, password hashing with bcrypt, role-based access control (Admin, Author, User), and internal profile resolver.
-3. **Blog Service (`services/blog`)**: Post authoring, draft management, markdown rendering, taxonomy tags, soft deletion, and audit logging.
-4. **Chat Service (`services/chat`)**: 1-on-1 and group conversation persistence with Redis unread counters.
-5. **Feed Service (`services/feed`)**: Chronological and algorithmic timeline generation with read-through Redis caching.
-6. **Interactions Service (`services/interactions`)**: Atomic counters for likes, bookmarks, comments, and relationship following graphs.
-7. **Media Service (`services/media`)**: Streaming file uploads via Multer, Cloudinary storage, and FFmpeg video transcoding pipelines.
-8. **Realtime Service (`services/realtime`)**: Socket.io cluster using `@socket.io/redis-adapter` for multi-node event broadcasts and push updates.
-9. **Search Service (`services/search`)**: Full-text and regex indexing across post titles, bodies, and tags.
-10. **Worker Service (`services/worker`)**: BullMQ background task processor for async email notifications, cache warming, and thumbnail generation.
+1. **API Gateway (`gateway`)**: Single public ingress, rate limiting, Helmet security headers, Swagger documentation, WebSocket upgrade routing, and `/api/v1/events/batch` telemetry ingestion.
+2. **Auth Service (`services/auth`)**: JWT rotation, password hashing with bcrypt, Google OAuth, role-based access control (`user`, `admin`), and admin user management (`/admin/users`).
+3. **Blog Service (`services/blog`)**: Post authoring, drafts, markdown rendering, taxonomy tags, AI writing assist/TL;DR/Q&A integration, moderation queue, and audit logging.
+4. **Chat Service (`services/chat`)**: 1-on-1 and group conversations, block enforcement, Redis unread counters, and smart reply suggestions.
+5. **Feed Service (`services/feed`)**: Chronological (`/feed`) and personalized AI-ranked (`/feed/for-you`) timelines with Redis caching and admin ranking overrides (`/feed/admin/config`).
+6. **Interactions Service (`services/interactions`)**: Atomic counters for likes, bookmarks, comments/replies, follow requests, user safety (`block`, `mute`, `report`), and admin report moderation.
+7. **Media Service (`services/media`)**: Streaming file uploads via Multer, Cloudinary storage, AI alt-text generation, and FFmpeg video transcoding pipelines.
+8. **Realtime Service (`services/realtime`)**: Socket.io cluster using `@socket.io/redis-adapter` for multi-node event broadcasts, typing indicators, and push updates.
+9. **Search Service (`services/search`)**: Hybrid full-text/regex + Qdrant semantic search with versioned Redis caching.
+10. **Worker Service (`services/worker`)**: Redis Streams consumer (`zuvo_tasks` / `zuvo_tasks:dlq`) for feed fan-out, notifications, search cache invalidation, AI enrichment, moderation, behaviour aggregation, GDPR scrubbing, and `/admin/*` ops APIs.
+11. **AI/ML Service (`services/ai-ml`)**: Python FastAPI service backed by Qdrant for embeddings, semantic search, related posts, writing assist, TL;DR/Q&A, smart chat replies, feed ranking, auth fraud scoring, and text/media moderation.
 
 ---
 
@@ -153,14 +157,17 @@ Zuvo/
 │   │   ├── media/               # File Uploads & FFmpeg Processing
 │   │   ├── realtime/            # Socket.io Cluster Backbone
 │   │   ├── search/              # Query & Filter Service
-│   │   └── worker/              # Asynchronous Background Worker
+│   │   ├── worker/              # Redis Streams Background Worker & Admin Ops
+│   │   └── ai-ml/               # FastAPI AI/ML & Qdrant Vector Service
 │   ├── shared/                  # Reusable Infrastructure Kernel
-│   │   ├── domain/              # Auth, RBAC, Data Validation
+│   │   ├── domain/              # Auth, RBAC, Data Validation, Audit, Models
 │   │   └── infra/               # Circuit Breakers, OTel, Redis, Logger
-│   ├── tests/                   # Automated Resilience & Unit Test Suite
-│   └── docker-compose.yml       # Local Microservices Infrastructure
-├── Web/                         # Next.js 14 Web Application
-├── MobileApp/ZuvoMobile/        # React Native (Expo) Mobile Client
+│   ├── tests/                   # Automated Resilience, Safety & Unit Test Suite
+│   ├── docker-compose.yml       # Local Microservices Infrastructure
+│   └── docker-compose.prod.yml  # Full Production Stack (incl. AI/ML, Qdrant, Prometheus, Jaeger)
+├── Web/                         # Next.js 14 Web Application (incl. /admin, /saved, For You)
+├── MobileApp/ZuvoMobile/        # React Native (Expo) Mobile Client (feature parity + Admin Console)
+├── documentation/               # API Reference, Deployment Guide, Architecture & Runbooks
 └── .github/workflows/ci.yml     # Multi-Stage Automated CI Pipeline
 ```
 
