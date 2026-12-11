@@ -198,6 +198,15 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
+        {user?.role === 'admin' && (
+          <>
+            <Text style={styles.sectionTitle}>Administration</Text>
+            <TouchableOpacity style={styles.outlineBtn} onPress={() => router.push('/admin' as Href)}>
+              <Text style={styles.outlineBtnText}>Open Admin Console</Text>
+            </TouchableOpacity>
+          </>
+        )}
+
         <Text style={styles.sectionTitle}>Danger Zone</Text>
         <TouchableOpacity style={styles.dangerBtn} onPress={handleDeleteAccount}>
           <Ionicons name="trash-outline" size={18} color={ZuvoTheme.danger} />
