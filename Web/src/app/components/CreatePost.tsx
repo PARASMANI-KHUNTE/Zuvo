@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useRef } from "react";
-import { Image as ImageIcon, Loader2, X, Plus } from "lucide-react";
+import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -22,6 +22,8 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
     const [image, setImage] = useState<File | null>(null);
     const [imagePreview, setImagePreview] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
+    const [aiBusy, setAiBusy] = useState(false);
+    const [previewMode, setPreviewMode] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -60,8 +62,32 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
         }
     };
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleAiAssist = async (mode: "rewrite" | "titles" | "tags") => {
+        if (!content.trim() && !title.trim()) return;
+        setAiBusy(true);
+        try {
+            const res = await apiClient.post("/blogs/ai/assist", {
+                mode,
+                prompt: title,
+                content: content || title
+            });
+            const data = res.data?.data;
+            if (mode === "rewrite" && data?.text) {
+                setContent(data.text);
+            } else if (mode === "titles" && data?.text) {
+                const firstLine = String(data.text).split("\n").map((s: string) => s.replace(/^[-*\d.\s]+/, "").trim()).find(Boolean);
+                if (firstLine) setTitle(firstLine);
+            } else if (mode === "tags" && Array.isArray(data?.tags) && data.tags.length > 0) {
+                setTags(prev => Array.from(new Set([...prev, ...data.tags.map((t: string) => t.toLowerCase())])));
+            }
+        } catch {
+            setError("AI assist unavailable right now.");
+        } finally {
+            setAiBusy(false);
+        }
+    };
+
+    const submitWithStatus = async (status: "published" | "draft") => {
         if (!content.trim() || !title.trim()) return;
 
         setLoading(true);
@@ -93,7 +119,7 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
                 tags,
                 media: mediaArray,
                 image: mediaArray[0]?.url || "no-photo.jpg",
-                status: "published"
+                status
             });
 
             setTitle("");
@@ -101,6 +127,7 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
             setTags([]);
             setImage(null);
             setImagePreview(null);
+            setPreviewMode(false);
             setIsExpanded(false);
             if (onSuccess) onSuccess();
         } catch (err: any) {
@@ -108,6 +135,11 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
         } finally {
             setLoading(false);
         }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        await submitWithStatus("published");
     };
 
     const userAvatar = user?.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=me";
@@ -141,14 +173,20 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
                         className="w-full bg-transparent border-none outline-none text-base font-semibold placeholder:text-zinc-600 text-white"
                     />
 
-                    <textarea
-                        value={content}
-                        onChange={(e) => setContent(e.target.value)}
-                        placeholder="What's happening?"
-                        required
-                        rows={3}
-                        className="w-full bg-transparent border-none outline-none text-zinc-300 placeholder:text-zinc-600 resize-none text-xs leading-relaxed"
-                    />
+                    {previewMode ? (
+                        <div className="p-3 rounded-lg bg-zinc-950/60 border border-white/[0.06] text-xs text-zinc-200 whitespace-pre-wrap min-h-[72px]">
+                            {content || "Nothing to preview yet."}
+                        </div>
+                    ) : (
+                        <textarea
+                            value={content}
+                            onChange={(e) => setContent(e.target.value)}
+                            placeholder="What's happening?"
+                            required
+                            rows={3}
+                            className="w-full bg-transparent border-none outline-none text-zinc-300 placeholder:text-zinc-600 resize-none text-xs leading-relaxed"
+                        />
+                    )}
 
                     {imagePreview && (
                         <div className="relative rounded-lg overflow-hidden border border-white/[0.08] aspect-video group bg-zinc-950 flex items-center justify-center max-h-[300px]">
@@ -221,16 +259,39 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
 
                     {error && <p className="text-rose-400 text-xs">{error}</p>}
 
-                    <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between">
-                        <div>
+                    <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
                             <input type="file" hidden ref={fileInputRef} onChange={handleImageSelect} accept="image/*,video/*,audio/*,.pdf,.doc,.docx" />
                             <button
                                 type="button"
                                 onClick={() => fileInputRef.current?.click()}
-                                className="p-1.5 rounded-md hover:bg-white/[0.06] text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1.5 text-xs"
+                                className="p-1.5 rounded-md hover:bg-white/[0.06] text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1 text-xs"
                             >
                                 <ImageIcon className="w-4 h-4" />
                                 <span className="text-[11px]">Media</span>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={aiBusy}
+                                onClick={() => handleAiAssist("rewrite")}
+                                className="p-1.5 rounded-md hover:bg-white/[0.06] text-emerald-400 transition-colors flex items-center gap-1 text-[11px]"
+                            >
+                                <Sparkles className="w-3.5 h-3.5" /> AI Rewrite
+                            </button>
+                            <button
+                                type="button"
+                                disabled={aiBusy}
+                                onClick={() => handleAiAssist("tags")}
+                                className="p-1.5 rounded-md hover:bg-white/[0.06] text-zinc-400 hover:text-zinc-200 transition-colors text-[11px]"
+                            >
+                                AI Tags
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setPreviewMode(p => !p)}
+                                className="p-1.5 rounded-md hover:bg-white/[0.06] text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1 text-[11px]"
+                            >
+                                <Eye className="w-3.5 h-3.5" /> {previewMode ? "Edit" : "Preview"}
                             </button>
                         </div>
 
@@ -241,6 +302,14 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
                                 className="text-zinc-400 hover:text-zinc-200 text-xs px-2.5 py-1 rounded transition-colors"
                             >
                                 Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={loading || !content.trim() || !title.trim()}
+                                onClick={() => submitWithStatus("draft")}
+                                className="btn-secondary !text-xs !py-1.5 !px-3"
+                            >
+                                Save Draft
                             </button>
                             <button
                                 type="submit"

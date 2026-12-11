@@ -1,7 +1,8 @@
 "use client";
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Heart, MessageCircle, Share2, MoreHorizontal, ArrowLeft, Send, Image as ImageIcon, Smile, Loader2, ThumbsDown } from "lucide-react";
+import { Heart, MessageCircle, Share2, MoreHorizontal, ArrowLeft, Send, Image as ImageIcon, Smile, Loader2, ThumbsDown, Sparkles, Flag, Ban } from "lucide-react";
+import { trackBehaviourEvent } from "@/lib/behaviour";
 import { useRouter, useParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { usePosts } from "@/hooks/usePosts";
@@ -26,6 +27,12 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     const [likeCount, setLikeCount] = useState(0);
     const [isLiked, setIsLiked] = useState(false);
     const [liking, setLiking] = useState(false);
+    const [summary, setSummary] = useState<string | null>(null);
+    const [summarizing, setSummarizing] = useState(false);
+    const [qaQuestion, setQaQuestion] = useState("");
+    const [qaAnswer, setQaAnswer] = useState<string | null>(null);
+    const [askingQa, setAskingQa] = useState(false);
+    const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
 
     React.useEffect(() => {
         const abortController = new AbortController();
@@ -42,14 +49,86 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 setIsLiked(!!postData?.isLiked); // Initialize from server
                 setComments(commentData);
                 setLoading(false);
+                if (postData?._id) {
+                    trackBehaviourEvent("view", postData._id, postData.tags || []);
+                    apiClient.get(`/blogs/${postData._id}/related?limit=4`)
+                        .then(r => setRelatedPosts(r.data?.data || []))
+                        .catch(() => {});
+                }
             } catch (err: any) {
                 if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
             }
         };
         loadData();
 
-        return () => abortController.abort();
+        return () => {
+            abortController.abort();
+        };
     }, [params.id, fetchPostById, fetchComments]);
+
+    React.useEffect(() => {
+        if (!post?._id) return;
+        const started = Date.now();
+        return () => {
+            const dwellMs = Date.now() - started;
+            if (dwellMs >= 2000) {
+                trackBehaviourEvent("dwell", post._id, post.tags || [], dwellMs);
+            }
+        };
+    }, [post?._id]);
+
+    const handleSummarize = async () => {
+        if (!post?._id || summarizing) return;
+        setSummarizing(true);
+        try {
+            const res = await apiClient.post(`/blogs/${post._id}/ai/summarize`);
+            setSummary(res.data?.data?.summary || "No summary available.");
+        } catch {
+            toast("Could not generate summary", "error");
+        } finally {
+            setSummarizing(false);
+        }
+    };
+
+    const handleAskQa = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!post?._id || !qaQuestion.trim() || askingQa) return;
+        setAskingQa(true);
+        try {
+            const res = await apiClient.post(`/blogs/${post._id}/ai/qa`, { question: qaQuestion.trim() });
+            setQaAnswer(res.data?.data?.answer || "No answer returned.");
+        } catch {
+            toast("Q&A unavailable right now", "error");
+        } finally {
+            setAskingQa(false);
+        }
+    };
+
+    const handleReportPost = async () => {
+        if (!post?._id) return;
+        try {
+            await apiClient.post("/interactions/report", {
+                targetType: "post",
+                targetId: post._id,
+                reason: "inappropriate",
+            });
+            toast("Post reported to moderators", "success");
+        } catch {
+            toast("Could not submit report", "error");
+        }
+    };
+
+    const handleBlockAuthor = async () => {
+        const authorId = post?.author?._id || post?.author?.id;
+        if (!authorId) return;
+        try {
+            await apiClient.post("/interactions/block", { targetUserId: authorId });
+            toast("Author blocked", "success");
+            router.push("/");
+        } catch {
+            toast("Could not block author", "error");
+        }
+    };
 
     const handleLike = async (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -169,17 +248,44 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                                 <p className="text-xs text-zinc-500">@{post.author?.username} · {formatDistanceToNow(new Date(post.createdAt))} ago</p>
                             </div>
                         </Link>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                navigator.clipboard.writeText(params.id);
-                                toast("Post ID copied to clipboard!", "success");
-                            }}
-                            title="Copy Post ID"
-                            className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-zinc-300"
-                        >
-                            <MoreHorizontal className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={handleSummarize}
+                                disabled={summarizing}
+                                title="AI TL;DR"
+                                className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 text-[11px] flex items-center gap-1"
+                            >
+                                <Sparkles className="w-3 h-3" /> {summarizing ? "..." : "TL;DR"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleReportPost}
+                                title="Report Post"
+                                className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-amber-400"
+                            >
+                                <Flag className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleBlockAuthor}
+                                title="Block Author"
+                                className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-rose-400"
+                            >
+                                <Ban className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    navigator.clipboard.writeText(params.id);
+                                    toast("Post ID copied to clipboard!", "success");
+                                }}
+                                title="Copy Post ID"
+                                className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-zinc-300"
+                            >
+                                <MoreHorizontal className="w-4 h-4" />
+                            </button>
+                        </div>
                     </div>
 
                     {/* Body & Unified Media */}
@@ -235,6 +341,51 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                                         #{tag}
                                     </span>
                                 ))}
+                            </div>
+                        )}
+
+                        {summary && (
+                            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-100 space-y-1">
+                                <div className="font-semibold text-emerald-300 flex items-center gap-1">
+                                    <Sparkles className="w-3.5 h-3.5" /> AI Summary
+                                </div>
+                                <p className="leading-relaxed">{summary}</p>
+                            </div>
+                        )}
+
+                        <form onSubmit={handleAskQa} className="pt-2 flex gap-2">
+                            <input
+                                type="text"
+                                value={qaQuestion}
+                                onChange={(e) => setQaQuestion(e.target.value)}
+                                placeholder="Ask AI about this article..."
+                                className="flex-1 bg-zinc-950/70 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white placeholder-zinc-500 outline-none"
+                            />
+                            <button type="submit" disabled={askingQa || !qaQuestion.trim()} className="btn-secondary text-xs px-3 py-1.5">
+                                {askingQa ? "Asking..." : "Ask AI"}
+                            </button>
+                        </form>
+                        {qaAnswer && (
+                            <div className="p-3 rounded-xl bg-zinc-900/80 border border-white/[0.08] text-xs text-zinc-200">
+                                {qaAnswer}
+                            </div>
+                        )}
+
+                        {relatedPosts.length > 0 && (
+                            <div className="pt-3 border-t border-white/[0.06] space-y-2">
+                                <h3 className="text-xs font-semibold text-zinc-400">Related Posts</h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {relatedPosts.map((rp: any) => (
+                                        <Link
+                                            key={rp._id}
+                                            href={`/post/${rp.slug || rp._id}`}
+                                            className="p-2.5 rounded-lg bg-zinc-950/60 border border-white/[0.06] hover:border-white/20 transition-colors"
+                                        >
+                                            <div className="text-xs font-medium text-white truncate">{rp.title}</div>
+                                            <div className="text-[11px] text-zinc-500 truncate">by {rp.author?.name || rp.author?.username || "Creator"}</div>
+                                        </Link>
+                                    ))}
+                                </div>
                             </div>
                         )}
                     </div>
