@@ -22,13 +22,24 @@ exports.getConversations = asyncHandler(async (req, res) => {
         .select('participants lastMessage isGroup groupName groupAdmin updatedAt createdAt')
         .lean();
 
-    // DECOUPLING FIX: Manually fetch participant profiles
-    const conversationsWithParticipants = await Promise.all(conversations.map(async (conv) => {
-        const convObj = { ...conv };
-        convObj.participants = await Promise.all(
-            conv.participants.map(pId => internalServices.getUserProfile(pId))
-        );
-        return convObj;
+    // Batched participant profile lookup
+    const allParticipantIds = [...new Set(
+        conversations.flatMap(c => (c.participants || []).map(p => p.toString()))
+    )];
+    const profileMap = new Map();
+    if (allParticipantIds.length > 0) {
+        const fetched = await internalServices.getUsersProfiles(allParticipantIds).catch(() => []);
+        const list = Array.isArray(fetched) ? fetched : Object.values(fetched || {});
+        for (const u of list) {
+            const uid = (u?._id || u?.id || "").toString();
+            if (uid) profileMap.set(uid, u);
+        }
+    }
+    const conversationsWithParticipants = conversations.map(conv => ({
+        ...conv,
+        participants: (conv.participants || []).map(pId =>
+            profileMap.get(pId.toString()) || { _id: pId, name: "Unknown User", username: "unknown" }
+        )
     }));
 
     res.status(200).json({ success: true, page: page, data: conversationsWithParticipants });
@@ -69,11 +80,20 @@ exports.getMessages = asyncHandler(async (req, res) => {
         .select('sender content attachments createdAt conversationId')
         .lean();
 
-    // DECOUPLING FIX: Manually fetch sender profiles
-    const messagesWithSenders = await Promise.all(messages.map(async (msg) => {
-        const msgObj = { ...msg };
-        msgObj.sender = await internalServices.getUserProfile(msg.sender);
-        return msgObj;
+    // Batched sender profile lookup
+    const senderIds = [...new Set(messages.map(m => m.sender?.toString()).filter(Boolean))];
+    const senderMap = new Map();
+    if (senderIds.length > 0) {
+        const fetched = await internalServices.getUsersProfiles(senderIds).catch(() => []);
+        const list = Array.isArray(fetched) ? fetched : Object.values(fetched || {});
+        for (const u of list) {
+            const uid = (u?._id || u?.id || "").toString();
+            if (uid) senderMap.set(uid, u);
+        }
+    }
+    const messagesWithSenders = messages.map(msg => ({
+        ...msg,
+        sender: senderMap.get(msg.sender?.toString()) || { _id: msg.sender, name: "Unknown User", username: "unknown" }
     }));
 
     res.status(200).json({

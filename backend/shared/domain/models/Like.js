@@ -19,5 +19,6 @@ const likeSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 likeSchema.index({ user: 1, post: 1 }, { unique: true });
+likeSchema.index({ post: 1, action: 1 });
 
 module.exports = mongoose.models.Like || mongoose.model("Like", likeSchema);
