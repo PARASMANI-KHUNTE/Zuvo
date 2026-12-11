@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Image, RefreshControl, ActivityIndicator, NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Dimensions, RefreshControl, ActivityIndicator } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { StatusBar } from 'expo-status-bar';
@@ -7,8 +7,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useRouter, Href, useFocusEffect } from 'expo-router';
 import api from '../../utils/api';
-import { excerpt, timeAgo } from '../../utils/format';
 import { ZuvoTheme } from '@/constants/theme';
+import { FeedPostCard, FeedPostItem } from '../../components/FeedPostCard';
+import { SkeletonLoader } from '../../components/SkeletonLoader';
 
 const { width } = Dimensions.get('window');
 
@@ -40,7 +41,7 @@ export default function HomeScreen() {
   const { unreadCount } = useSocket();
   const router = useRouter();
 
-  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [feed, setFeed] = useState<FeedPostItem[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -60,7 +61,7 @@ export default function HomeScreen() {
     try {
       const res = await api.get(`/api/v1/feed?page=${pageNum}&limit=${PAGE_SIZE}`);
       const payload = res.data || {};
-      const items: FeedItem[] = Array.isArray(payload.data) ? payload.data : [];
+      const items: FeedPostItem[] = Array.isArray(payload.data) ? payload.data : [];
       setFeed(prev => (pageNum === 1 ? items : [...prev, ...items]));
       setHasMore(
         typeof payload.pages === 'number' ? pageNum < payload.pages : items.length === PAGE_SIZE
@@ -90,15 +91,6 @@ export default function HomeScreen() {
     fetchFeed(page + 1);
   };
 
-  // Load the next page before the user reaches the bottom of the list.
-  const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-    const distanceFromBottom = contentSize.height - (layoutMeasurement.height + contentOffset.y);
-    if (distanceFromBottom < 240) {
-      handleLoadMore();
-    }
-  };
-
   const features = [
     { id: '1', title: 'Start a Blog', icon: 'create-outline', color: '#3B82F6', onPress: () => router.push('/compose' as Href) },
     { id: '2', title: 'Your Feed', icon: 'newspaper-outline', color: '#10B981', onPress: () => fetchFeed(1, true) },
@@ -106,65 +98,37 @@ export default function HomeScreen() {
     { id: '4', title: 'Settings', icon: 'settings-outline', color: '#64748B', onPress: () => router.push('/(tabs)/explore' as Href) },
   ];
 
-  const renderFeedItem = (item: FeedItem) => {
-    const image = item.media?.find(m => m?.type === 'image' && m?.url) as { url?: string } | undefined;
-    const authorName = item.author?.name || item.author?.username || 'Zuvo user';
+  const renderHeader = () => (
+    <View>
+      <BlurView intensity={20} style={styles.featuredCard}>
+        <Text style={styles.featuredTitle}>Ready to connect?</Text>
+        <Text style={styles.featuredSubtitle}>Share your thoughts with the Zuvo community today.</Text>
+        <TouchableOpacity style={styles.featuredBtn} onPress={() => router.push('/compose' as Href)}>
+          <Text style={styles.featuredBtnText}>Create Post</Text>
+          <Ionicons name="add-circle" size={20} color="#FFFFFF" />
+        </TouchableOpacity>
+      </BlurView>
 
-    return (
-      <TouchableOpacity
-        key={item._id}
-        activeOpacity={0.85}
-        style={styles.postCard}
-        onPress={() => router.push(`/post/${item.slug || item._id}` as Href)}
-      >
-        <View style={styles.postHeader}>
-          <View style={styles.postAvatar}>
-            {item.author?.avatar ? (
-              <Image source={{ uri: item.author.avatar }} style={styles.postAvatarImage} />
-            ) : (
-              <Text style={styles.postAvatarText}>{authorName.charAt(0).toUpperCase()}</Text>
-            )}
-          </View>
-          <View style={styles.postHeaderMeta}>
-            <Text style={styles.postAuthor}>{authorName}</Text>
-            <Text style={styles.postTime}>{timeAgo(item.createdAt)}</Text>
-          </View>
-        </View>
+      <Text style={styles.sectionTitle}>Explore Features</Text>
+      <View style={styles.grid}>
+        {features.map((item) => (
+          <TouchableOpacity key={item.id} style={styles.gridItem} onPress={item.onPress}>
+            <View style={[styles.iconContainer, { backgroundColor: `${item.color}20` }]}>
+              <Ionicons name={item.icon as any} size={28} color={item.color} />
+            </View>
+            <Text style={styles.gridText}>{item.title}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
 
-        {item.title ? <Text style={styles.postTitle}>{item.title}</Text> : null}
-        {item.content ? <Text style={styles.postContent}>{excerpt(item.content)}</Text> : null}
-
-        {image?.url ? (
-          <Image source={{ uri: image.url }} style={styles.postImage} resizeMode="cover" />
-        ) : null}
-
-        {item.tags && item.tags.length > 0 ? (
-          <View style={styles.tagRow}>
-            {item.tags.slice(0, 3).map((tag, i) => (
-              <Text key={`${tag}-${i}`} style={styles.tagText}>#{tag}</Text>
-            ))}
-          </View>
-        ) : null}
-
-        <View style={styles.postStats}>
-          <View style={styles.postStat}>
-            <Ionicons name="heart-outline" size={15} color="#94A3B8" />
-            <Text style={styles.postStatText}>{item.likesCount || 0}</Text>
-          </View>
-          <View style={styles.postStat}>
-            <Ionicons name="chatbubble-outline" size={14} color="#94A3B8" />
-            <Text style={styles.postStatText}>{item.commentsCount || 0}</Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-    );
-  };
+      <Text style={styles.sectionTitle}>Your Feed</Text>
+    </View>
+  );
 
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      {/* Header Section */}
       <View style={styles.header}>
         <View>
           <Text style={styles.welcomeText}>Hello,</Text>
@@ -180,81 +144,56 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
+      <FlatList
+        data={loading || error ? [] : feed}
+        keyExtractor={(item) => item._id}
+        renderItem={({ item }) => <FeedPostCard item={item} />}
+        ListHeaderComponent={renderHeader}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        onScroll={handleScroll}
-        scrollEventThrottle={16}
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.4}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => fetchFeed(1, true)} tintColor="#3B82F6" colors={['#3B82F6']} />
         }
-      >
-        {/* Quick Actions / Featured */}
-        <BlurView intensity={20} style={styles.featuredCard}>
-          <Text style={styles.featuredTitle}>Ready to connect?</Text>
-          <Text style={styles.featuredSubtitle}>Share your thoughts with the Zuvo community today.</Text>
-          <TouchableOpacity style={styles.featuredBtn} onPress={() => router.push('/compose' as Href)}>
-            <Text style={styles.featuredBtnText}>Create Post</Text>
-            <Ionicons name="add-circle" size={20} color="#FFFFFF" />
-          </TouchableOpacity>
-        </BlurView>
-
-        {/* Grid of Features */}
-        <Text style={styles.sectionTitle}>Explore Features</Text>
-        <View style={styles.grid}>
-          {features.map((item) => (
-            <TouchableOpacity key={item.id} style={styles.gridItem} onPress={item.onPress}>
-              <View style={[styles.iconContainer, { backgroundColor: `${item.color}20` }]}>
-                <Ionicons name={item.icon as any} size={28} color={item.color} />
-              </View>
-              <Text style={styles.gridText}>{item.title}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* Personalized Feed */}
-        <Text style={styles.sectionTitle}>Your Feed</Text>
-
-        {loading ? (
-          <View style={styles.emptyStateContainer}>
-            <ActivityIndicator size="large" color="#3B82F6" />
-            <Text style={styles.emptyStateSubtext}>Loading your feed...</Text>
-          </View>
-        ) : error ? (
-          <View style={styles.emptyStateContainer}>
-            <Ionicons name="cloud-offline-outline" size={48} color="#334155" />
-            <Text style={styles.emptyStateText}>Something went wrong</Text>
-            <Text style={styles.emptyStateSubtext}>{error}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={() => fetchFeed(1)}>
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : feed.length === 0 ? (
-          <View style={styles.emptyStateContainer}>
-            <Ionicons name="planet-outline" size={64} color="#334155" />
-            <Text style={styles.emptyStateText}>Your feed is quiet</Text>
-            <Text style={styles.emptyStateSubtext}>Follow creators or publish a post and it will show up here.</Text>
-          </View>
-        ) : (
-          <>
-            {feed.map(renderFeedItem)}
-
+        ListEmptyComponent={
+          loading ? (
+            <SkeletonLoader count={3} />
+          ) : error ? (
+            <View style={styles.emptyStateContainer}>
+              <Ionicons name="cloud-offline-outline" size={48} color="#334155" />
+              <Text style={styles.emptyStateText}>Something went wrong</Text>
+              <Text style={styles.emptyStateSubtext}>{error}</Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={() => fetchFeed(1)}>
+                <Text style={styles.retryBtnText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.emptyStateContainer}>
+              <Ionicons name="planet-outline" size={64} color="#334155" />
+              <Text style={styles.emptyStateText}>Your feed is quiet</Text>
+              <Text style={styles.emptyStateSubtext}>Follow creators or publish a post and it will show up here.</Text>
+            </View>
+          )
+        }
+        ListFooterComponent={
+          !loading && !error && feed.length > 0 ? (
             <View style={styles.loadMoreWrap}>
               {hasMore ? (
-                <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore} disabled={loadingMore}>
-                  {loadingMore ? (
-                    <ActivityIndicator size="small" color="#3B82F6" />
-                  ) : (
+                loadingMore ? (
+                  <ActivityIndicator size="small" color="#3B82F6" />
+                ) : (
+                  <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
                     <Text style={styles.loadMoreText}>Load More</Text>
-                  )}
-                </TouchableOpacity>
+                  </TouchableOpacity>
+                )
               ) : (
                 <Text style={styles.loadMoreDone}>You&apos;re all caught up.</Text>
               )}
             </View>
-          </>
-        )}
-      </ScrollView>
+          ) : null
+        }
+      />
     </View>
   );
 }
