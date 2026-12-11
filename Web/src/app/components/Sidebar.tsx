@@ -1,7 +1,7 @@
 "use client";
 import React from "react";
 import Image from "next/image";
-import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus } from "lucide-react";
+import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -39,6 +39,12 @@ export default function Sidebar() {
                     label="Explore"
                     active={pathname === "/explore"}
                     onClick={() => router.push("/explore")}
+                />
+                <SidebarItem
+                    icon={<Bookmark className="w-4 h-4" />}
+                    label="Saved"
+                    active={pathname === "/saved"}
+                    onClick={() => router.push("/saved")}
                 />
                 <SidebarItem
                     icon={

@@ -22,7 +22,9 @@ export interface Post {
 
 const PAGE_SIZE = 10;
 
-export function usePosts() {
+export type FeedMode = "latest" | "for-you";
+
+export function usePosts(mode: FeedMode = "latest") {
     const [posts, setPosts] = useState<Post[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
@@ -38,7 +40,10 @@ export function usePosts() {
                 setLoadingMore(true);
             }
 
-            const response = await apiClient.get(`/blogs?page=${pageNum}&limit=${PAGE_SIZE}`);
+            const endpoint = mode === "for-you"
+                ? `/feed/for-you?page=${pageNum}&limit=${PAGE_SIZE}`
+                : `/blogs?page=${pageNum}&limit=${PAGE_SIZE}`;
+            const response = await apiClient.get(endpoint);
             if (response.data.success) {
                 const incoming: Post[] = response.data.data || [];
                 setPosts(prev => (pageNum === 1 ? incoming : [...prev, ...incoming]));
@@ -61,7 +66,7 @@ export function usePosts() {
                 setLoadingMore(false);
             }
         }
-    }, []);
+    }, [mode]);
 
     const loadMore = useCallback(() => {
         if (loading || loadingMore || !hasMore) return;

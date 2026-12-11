@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
-import { Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck, Loader2, Clock } from "lucide-react";
+import { Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck, Loader2, Clock, Users, Sparkles, X } from "lucide-react";
 import { format, isValid } from "date-fns";
 import { useChat } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
@@ -19,6 +19,10 @@ function MessagesContent() {
     const [messageInput, setMessageInput] = useState("");
     const [chatQuery, setChatQuery] = useState("");
     const [uploadingImage, setUploadingImage] = useState(false);
+    const [smartReplies, setSmartReplies] = useState<string[]>([]);
+    const [showGroupModal, setShowGroupModal] = useState(false);
+    const [groupName, setGroupName] = useState("");
+    const [groupParticipants, setGroupParticipants] = useState("");
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const { toast } = useToast();
@@ -43,6 +47,38 @@ function MessagesContent() {
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }, [messages, isTyping]);
+
+    const handleFetchSmartReplies = async () => {
+        const recent = messages.slice(-5).map((m: any) => m.content).filter(Boolean);
+        if (recent.length === 0) return;
+        try {
+            const res = await apiClient.post("/chat/ai/replies", { messages: recent });
+            setSmartReplies(res.data?.data?.replies || []);
+        } catch {
+            // silent fallback
+        }
+    };
+
+    const handleCreateGroup = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const ids = groupParticipants.split(",").map(s => s.trim()).filter(Boolean);
+        if (!groupName.trim() || ids.length < 2) {
+            toast("Enter a group name and at least 2 user IDs", "error");
+            return;
+        }
+        try {
+            const res = await apiClient.post("/chat/groups", { name: groupName.trim(), participants: ids });
+            if (res.data?.data?._id) {
+                setSelectedId(res.data.data._id);
+            }
+            setShowGroupModal(false);
+            setGroupName("");
+            setGroupParticipants("");
+            toast("Group chat created", "success");
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to create group", "error");
+        }
+    };
 
     // Handle initial user from query params
     useEffect(() => {
@@ -132,7 +168,17 @@ function MessagesContent() {
             <div className={`w-full md:w-80 border-r border-white/[0.08] flex flex-col bg-[#111113]/50 ${selectedId ? "hidden md:flex" : "flex"}`}>
                 {/* Header */}
                 <div className="p-3.5 border-b border-white/[0.08] space-y-3">
-                    <h2 className="text-base font-bold text-white tracking-tight">Messages</h2>
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-base font-bold text-white tracking-tight">Messages</h2>
+                        <button
+                            type="button"
+                            onClick={() => setShowGroupModal(true)}
+                            title="New Group Chat"
+                            className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 text-xs flex items-center gap-1"
+                        >
+                            <Users className="w-3.5 h-3.5" /> Group
+                        </button>
+                    </div>
                     <div className="relative">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500" />
                         <input
@@ -291,8 +337,33 @@ function MessagesContent() {
                         </div>
 
                         {/* Input Area */}
-                        <div className="p-3 bg-[#111113]/80 border-t border-white/[0.08] backdrop-blur-md">
+                        <div className="p-3 bg-[#111113]/80 border-t border-white/[0.08] backdrop-blur-md space-y-2">
+                            {smartReplies.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {smartReplies.map((reply, idx) => (
+                                        <button
+                                            key={idx}
+                                            type="button"
+                                            onClick={() => {
+                                                setMessageInput(reply);
+                                                setSmartReplies([]);
+                                            }}
+                                            className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[11px] hover:bg-emerald-500/20"
+                                        >
+                                            {reply}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                             <div className="flex items-center gap-2 relative">
+                                <button
+                                    type="button"
+                                    onClick={handleFetchSmartReplies}
+                                    title="Suggest Smart Replies"
+                                    className="p-2 text-emerald-400 hover:bg-white/[0.06] rounded-lg transition-colors"
+                                >
+                                    <Sparkles className="w-4 h-4" />
+                                </button>
                                 <button
                                     type="button"
                                     onClick={() => imageInputRef.current?.click()}
@@ -339,6 +410,31 @@ function MessagesContent() {
                     </div>
                 )}
             </div>
+            {showGroupModal && (
+                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+                    <form onSubmit={handleCreateGroup} className="w-full max-w-sm bg-zinc-900 border border-white/10 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-semibold text-white">New Group Chat</h3>
+                            <button type="button" onClick={() => setShowGroupModal(false)} className="text-zinc-400 hover:text-white">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <input
+                            value={groupName}
+                            onChange={(e) => setGroupName(e.target.value)}
+                            placeholder="Group name"
+                            className="w-full bg-zinc-950 border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+                        />
+                        <input
+                            value={groupParticipants}
+                            onChange={(e) => setGroupParticipants(e.target.value)}
+                            placeholder="Participant user IDs (comma-separated)"
+                            className="w-full bg-zinc-950 border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+                        />
+                        <button type="submit" className="btn-primary w-full text-xs py-2">Create Group</button>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }

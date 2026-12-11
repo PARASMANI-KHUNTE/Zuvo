@@ -1,7 +1,7 @@
 "use client";
-import React from "react";
+import React, { useState } from "react";
 import { ArrowRight, Zap, Shield, Globe, Loader2 } from "lucide-react";
-import { usePosts } from "@/hooks/usePosts";
+import { usePosts, FeedMode } from "@/hooks/usePosts";
 import PostCard from "./components/PostCard";
 import CreatePost from "./components/CreatePost";
 import TrendingSidebar from "./components/TrendingSidebar";
@@ -10,7 +10,8 @@ import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 
 export default function Home() {
-  const { posts, loading: postsLoading, loadingMore, error, hasMore, refresh, loadMore } = usePosts();
+  const [feedMode, setFeedMode] = useState<FeedMode>("latest");
+  const { posts, loading: postsLoading, loadingMore, error, hasMore, refresh, loadMore } = usePosts(feedMode);
   const { isAuthenticated, user, loading: authLoading } = useAuth();
 
   if (authLoading) {
@@ -86,6 +87,28 @@ export default function Home() {
       <div className="w-full xl:max-w-[620px] 2xl:max-w-[660px] flex-1 min-w-0 space-y-4">
         {/* Composer */}
         <CreatePost onSuccess={refresh} />
+
+        {/* Feed Mode Tabs */}
+        <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2">
+          <button
+            type="button"
+            onClick={() => setFeedMode("latest")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              feedMode === "latest" ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            Latest
+          </button>
+          <button
+            type="button"
+            onClick={() => setFeedMode("for-you")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              feedMode === "for-you" ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-white"
+            }`}
+          >
+            For You
+          </button>
+        </div>
 
         {/* Timeline Feed */}
         {postsLoading && posts.length === 0 ? (
