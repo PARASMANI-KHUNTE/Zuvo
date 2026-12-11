@@ -43,7 +43,7 @@ class InternalServiceClient {
     }
 
     get authBaseUrl() {
-        return process.env.AUTH_INTERNAL_URL || process.env.AUTH_SERVICE_URL || "http://127.0.0.1:8010";
+        return process.env.AUTH_INTERNAL_URL || process.env.AUTH_SERVICE_URL || "http://127.0.0.1:8000";
     }
     get blogBaseUrl() {
         return process.env.BLOG_INTERNAL_URL || "http://127.0.0.1:8001";
@@ -266,7 +266,7 @@ class InternalServiceClient {
      * Always returns `fallback` when the breaker is open or the call fails.
      */
     async callAiMl(path, body = {}, fallback = null, requestId = null) {
-        const reqId = requestId || asyncLocalStorage.getStore()?.get("requestId") || "system-aiml";
+        const reqId = requestId || asyncLocalStorage.getStore()?.requestId || "system-aiml";
         const normalizedPath = path.startsWith("/") ? path : `/${path}`;
         try {
             return await this._post(`${this.aiMlBaseUrl}${normalizedPath}`, body, reqId);

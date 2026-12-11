@@ -316,7 +316,7 @@ exports.handleFollowRequest = asyncHandler(async (req, res, next) => {
             followingId: req.user._id
         });
 
-        res.status(200).json({ success: true, message: `Follow request ${action}ed` });
+        return res.status(200).json({ success: true, message: `Follow request ${action}ed` });
     } else if (action === "reject") {
         await Relationship.deleteOne({ _id: request._id });
         return res.status(200).json({ success: true, message: "Follow request rejected" });
@@ -583,7 +583,10 @@ exports.toggleCommentLike = asyncHandler(async (req, res, next) => {
         // Toggle off
         if (action === "like") await redisClient.decr(likeKey);
         await redisClient.del(userVotedKey);
-        return res.status(200).json({ success: true, message: `${action} removed` });
+        const likes = await redisClient.get(likeKey);
+        comment.likesCount = Math.max(0, parseInt(likes) || 0);
+        await comment.save();
+        return res.status(200).json({ success: true, message: `${action} removed`, data: { likes: comment.likesCount } });
     }
 
     if (existingVote) {

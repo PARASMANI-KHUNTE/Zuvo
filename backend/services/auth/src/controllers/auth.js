@@ -198,7 +198,8 @@ exports.login = asyncHandler(async (req, res, next) => {
 exports.logout = asyncHandler(async (req, res, next) => {
     const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
     if (refreshToken) {
-        const user = await User.findById(req.user.id).select("+refreshTokens");
+        const userId = req.user?._id || req.user?.id;
+        const user = userId ? await User.findById(userId).select("+refreshTokens") : null;
         if (user) {
             const tokenHash = user.hashToken(refreshToken);
             const tokenRecord = user.refreshTokens.find(t => t.tokenHash === tokenHash);
@@ -433,7 +434,7 @@ exports.updateProfile = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/auth/profile/:username
 exports.getPublicProfile = asyncHandler(async (req, res, next) => {
     const user = await User.findOne({ username: req.params.username.toLowerCase() })
-        .select('-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -accountStatus -resetPasswordExpires -googleId -password')
+        .select('-email -refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -accountStatus -resetPasswordExpires -googleId -password')
         .lean();
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
     res.status(200).json({ success: true, data: user });
@@ -472,9 +473,12 @@ exports.checkEmail = asyncHandler(async (req, res, next) => {
 // @route   PUT /api/v1/auth/change-password
 exports.changePassword = asyncHandler(async (req, res, next) => {
     const { currentPassword, newPassword } = req.body;
-    const user = await User.findById(req.user.id || req.user._id).select('+password');
+    const user = await User.findById(req.user.id || req.user._id).select('+password +refreshTokens');
     if (!user || !(await user.comparePassword(currentPassword))) return res.status(401).json({ success: false, message: 'Invalid current password' });
     user.password = newPassword;
+    if (Array.isArray(user.refreshTokens)) {
+        user.refreshTokens.forEach(t => { t.revoked = true; });
+    }
     await user.save();
     res.status(200).json({ success: true, message: 'Password changed' });
 });
