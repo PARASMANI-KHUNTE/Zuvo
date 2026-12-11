@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, HealthCheck, rateLimiter } = require("@zuvo/shared");
+const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, HealthCheck, rateLimiter } = require("@zuvo/shared");
 const { mergeHybridResults } = require("./src/utils/hybridSearch");
 const { escapeRegex } = require("../../shared/utils/regex");
 const Post = models.Post();
@@ -147,14 +147,13 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
             }
 
             const allPosts = [...posts, ...extraPosts];
-            const hydratedPosts = await Promise.all(allPosts.map(async (post) => {
-                const postObj = { ...post };
-                postObj.author = await internalServices.getUserProfile(post.author);
-                if (postObj.author && postObj.author._id) {
-                    postAuthorIds.add(postObj.author._id.toString());
+            const hydratedPosts = await attachAuthorProfiles(allPosts, internalServices);
+            for (const postObj of hydratedPosts) {
+                const authorId = postObj.author?._id || postObj.author?.id;
+                if (authorId) {
+                    postAuthorIds.add(authorId.toString());
                 }
-                return postObj;
-            }));
+            }
 
             const extraMap = {};
             hydratedPosts.slice(posts.length).forEach(p => {
@@ -176,15 +175,14 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
             const userIds = new Set(users.map(u => (u.id || u._id).toString()));
 
             // Add authors of matched posts to the people list if not already there
-            const additionalAuthors = [];
-            for (const authorId of postAuthorIds) {
-                if (!userIds.has(authorId)) {
-                    try {
-                        const authorProfile = await internalServices.getUserProfile(authorId);
-                        if (authorProfile) additionalAuthors.push(authorProfile);
-                    } catch (err) {
-                        logger.error(`Failed to fetch author profile for search injection: ${err.message}`);
-                    }
+            const missingAuthorIds = [...postAuthorIds].filter(authorId => !userIds.has(authorId));
+            let additionalAuthors = [];
+            if (missingAuthorIds.length > 0) {
+                try {
+                    const fetched = await internalServices.getUsersProfiles(missingAuthorIds);
+                    additionalAuthors = Array.isArray(fetched) ? fetched : Object.values(fetched || {});
+                } catch (err) {
+                    logger.error(`Failed to fetch author profiles for search injection: ${err.message}`);
                 }
             }
 

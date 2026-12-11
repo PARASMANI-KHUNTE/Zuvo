@@ -1,13 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const { addComment, editComment, deleteComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost, toggleBlockUser, toggleMuteUser, getBlockedUsers, reportContent, getAdminReports, reviewAdminReport } = require("../controllers/interactions");
-const { authenticate, authorize } = require("@zuvo/shared");
-
-// Helper for optional auth
-const optionalAuth = (req, res, next) => {
-    if (req.headers.authorization) return authenticate(req, res, next);
-    next();
-};
+const { authenticate, authorize, optionalAuth } = require("@zuvo/shared");
 
 router.post("/comments", authenticate, addComment);
 router.put("/comments/:commentId", authenticate, editComment);

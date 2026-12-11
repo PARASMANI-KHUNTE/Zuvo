@@ -72,6 +72,10 @@ const postSchema = new mongoose.Schema({
     timestamps: true
 });
 
+postSchema.index({ status: 1, isDeleted: 1, moderationStatus: 1, createdAt: -1 });
+postSchema.index({ author: 1, status: 1, createdAt: -1 });
+postSchema.index({ title: "text", content: "text", tags: "text" });
+
 // Create post slug from the title before saving
 postSchema.pre("validate", async function () {
     if (this.isModified("title")) {

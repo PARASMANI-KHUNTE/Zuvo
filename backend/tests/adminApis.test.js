@@ -19,14 +19,14 @@ test("Issue #82: admin routes are wired with authenticate + authorize('admin')",
     assert.match(interactionsRoutes, /router\.get\("\/admin\/reports",\s*authenticate,\s*authorize\("admin"\)/);
     assert.match(interactionsRoutes, /router\.patch\("\/admin\/reports\/:id",\s*authenticate,\s*authorize\("admin"\)/);
 
-    const workerServer = fs.readFileSync(
-        path.join(__dirname, "../services/worker/server.js"),
+    const workerAdminRoutes = fs.readFileSync(
+        path.join(__dirname, "../services/worker/src/adminRoutes.js"),
         "utf8"
     );
-    assert.match(workerServer, /app\.post\("\/admin\/dlq\/replay",\s*authenticate,\s*authorize\("admin"\)/);
-    assert.match(workerServer, /app\.delete\("\/admin\/dlq\/purge",\s*authenticate,\s*authorize\("admin"\)/);
-    assert.match(workerServer, /app\.get\("\/admin\/analytics",\s*authenticate,\s*authorize\("admin"\)/);
-    assert.match(workerServer, /app\.get\("\/admin\/audit-logs",\s*authenticate,\s*authorize\("admin"\)/);
+    assert.match(workerAdminRoutes, /app\.post\("\/admin\/dlq\/replay",\s*authenticate,\s*authorize\("admin"\)/);
+    assert.match(workerAdminRoutes, /app\.delete\("\/admin\/dlq\/purge",\s*authenticate,\s*authorize\("admin"\)/);
+    assert.match(workerAdminRoutes, /app\.get\("\/admin\/analytics",\s*authenticate,\s*authorize\("admin"\)/);
+    assert.match(workerAdminRoutes, /app\.get\("\/admin\/audit-logs",\s*authenticate,\s*authorize\("admin"\)/);
 
     const feedServer = fs.readFileSync(
         path.join(__dirname, "../services/feed/server.js"),

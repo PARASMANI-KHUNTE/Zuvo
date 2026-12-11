@@ -24,6 +24,8 @@ const auditLogSchema = new mongoose.Schema({
     requestId: String
 }, { timestamps: true });
 
+auditLogSchema.index({ resource: 1, action: 1, createdAt: -1 });
+
 const AuditLog = mongoose.model("AuditLog", auditLogSchema);
 
 /**

@@ -1,6 +1,6 @@
 const { describe, it, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert");
-const requireMetricsAuth = require("../gateway/src/middleware/metricsAuth");
+const requireMetricsAuth = require("../shared/infra/metricsAuth");
 
 describe("Gateway Metrics Authentication", () => {
     const originalSecret = process.env.METRICS_SECRET;
