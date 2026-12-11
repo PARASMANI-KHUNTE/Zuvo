@@ -28,7 +28,7 @@ function RootLayoutNav() {
     const inAuthGroup = segments[0] === 'auth';
     const inOnboarding = inAuthGroup && (segments[1] as string) === 'onboarding';
 
-    if (!user && !inAuthGroup && segments[0] !== undefined && segments[0] !== '(tabs)') {
+    if (!user && !inAuthGroup && segments[0] !== undefined) {
       router.replace('/auth/login');
     } else if (user && user.hasSetUsername === false && !inOnboarding) {
       router.replace('/auth/onboarding' as Href);

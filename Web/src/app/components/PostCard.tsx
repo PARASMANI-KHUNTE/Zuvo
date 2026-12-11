@@ -76,7 +76,7 @@ const PostCard = React.memo(function PostCard({
         setIsLiked(!isLiked);
 
         try {
-            const res = await apiClient.post("/interactions/like", { postId: id, action: "like" });
+            const res = await apiClient.post("/interactions/like", { postId: id, action: prevIsLiked ? "unlike" : "like" });
             if (res.data.success) {
                 setLikes(res.data.data.likes);
             }

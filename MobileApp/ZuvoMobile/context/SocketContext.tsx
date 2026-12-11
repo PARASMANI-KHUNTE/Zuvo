@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
 import { Platform } from 'react-native';
+import { refreshAccessToken } from '../utils/api';
 
 const getRealtimeUrl = () => {
     const envUrl = process.env.EXPO_PUBLIC_REALTIME_URL;
@@ -27,6 +28,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     const [isConnected, setIsConnected] = useState(false);
     const [unreadCount, setUnreadCount] = useState(0);
     const connectionVersion = useRef(0);
+    const lastAuthRefresh = useRef(0);
 
     const connectSocket = useCallback((token: string) => {
         const version = ++connectionVersion.current;
@@ -58,6 +60,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
         newSocket.on('connect_error', (err) => {
             console.error('[Socket] Connection error:', err.message);
+            if (err.message === 'Authentication required' || err.message === 'Invalid or expired token') {
+                newSocket.disconnect();
+                const now = Date.now();
+                if (now - lastAuthRefresh.current > 10000) {
+                    lastAuthRefresh.current = now;
+                    refreshAccessToken().catch(() => {});
+                }
+            }
         });
 
         newSocket.on('notification', (data: any) => {

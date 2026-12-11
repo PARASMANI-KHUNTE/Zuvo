@@ -15,19 +15,13 @@ export default function ZuvoSplashScreen() {
     }, []);
 
     useEffect(() => {
-        let timer: ReturnType<typeof setTimeout>;
         if (!isLoading) {
-            timer = setTimeout(() => {
-                if (user) {
-                    router.replace('/(tabs)' as Href);
-                } else {
-                    router.replace('/auth/login' as Href);
-                }
-            }, 2000);
+            if (user) {
+                router.replace('/(tabs)' as Href);
+            } else {
+                router.replace('/auth/login' as Href);
+            }
         }
-        return () => {
-            if (timer) clearTimeout(timer);
-        };
     }, [isLoading, user, router]);
 
     return (

@@ -119,22 +119,30 @@ export default function ShortsScreen() {
   const router = useRouter();
   const [shorts, setShorts] = useState<ShortPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const loadShorts = useCallback(async () => {
-    setLoading(true);
+  const loadShorts = useCallback(async (pageNum = 1) => {
+    if (pageNum === 1) setLoading(true);
+    else setLoadingMore(true);
     try {
-      const res = await api.get('/api/v1/blogs?page=1&limit=10&type=video');
-      setShorts(res.data?.data || []);
+      const res = await api.get(`/api/v1/blogs?page=${pageNum}&limit=5&type=video`);
+      const items: ShortPost[] = res.data?.data || [];
+      setShorts((prev) => (pageNum === 1 ? items : [...prev, ...items]));
+      setPage(pageNum);
+      setHasMore(items.length === 5);
     } catch {
-      setShorts([]);
+      if (pageNum === 1) setShorts([]);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, []);
 
   useEffect(() => {
-    loadShorts();
+    loadShorts(1);
   }, [loadShorts]);
 
   const onViewableItemsChanged = useRef(
@@ -146,21 +154,33 @@ export default function ShortsScreen() {
   ).current;
 
   const handleLike = async (id: string) => {
+    const target = shorts.find((s) => s._id === id);
+    const wasLiked = Boolean(target?.isLiked);
     setShorts((prev) =>
       prev.map((s) =>
         s._id === id
           ? {
               ...s,
-              isLiked: !s.isLiked,
-              likesCount: (s.likesCount || 0) + (s.isLiked ? -1 : 1),
+              isLiked: !wasLiked,
+              likesCount: Math.max(0, (s.likesCount || 0) + (wasLiked ? -1 : 1)),
             }
           : s
       )
     );
     try {
-      await api.post('/api/v1/interactions/like', { targetId: id, targetType: 'Post' });
+      await api.post('/api/v1/interactions/like', { postId: id, action: wasLiked ? 'unlike' : 'like' });
     } catch {
-      // revert could be added if needed
+      setShorts((prev) =>
+        prev.map((s) =>
+          s._id === id
+            ? {
+                ...s,
+                isLiked: wasLiked,
+                likesCount: Math.max(0, (s.likesCount || 0) + (wasLiked ? 1 : -1)),
+              }
+            : s
+        )
+      );
     }
   };
 
@@ -195,12 +215,16 @@ export default function ShortsScreen() {
         decelerationRate="fast"
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
+        onEndReached={() => {
+          if (hasMore && !loadingMore) loadShorts(page + 1);
+        }}
+        onEndReachedThreshold={0.5}
         ListEmptyComponent={
           <View style={[styles.center, { height: ITEM_HEIGHT }]}>
             <Ionicons name="play-circle-outline" size={48} color={ZuvoTheme.muted} />
             <Text style={styles.emptyTitle}>No Shorts Yet</Text>
             <Text style={styles.emptySub}>Upload a video post from Create to see Shorts here.</Text>
-            <TouchableOpacity style={styles.refreshBtn} onPress={loadShorts}>
+            <TouchableOpacity style={styles.refreshBtn} onPress={() => loadShorts(1)}>
               <Text style={styles.refreshText}>Refresh</Text>
             </TouchableOpacity>
           </View>

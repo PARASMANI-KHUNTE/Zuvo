@@ -19,6 +19,7 @@ export const useSocket = () => useContext(SocketContext);
 export function SocketProvider({ children }: { children: React.ReactNode }) {
     const { accessToken, user } = useAuth();
     const { toast } = useToast();
+    const [socket, setSocket] = useState<Socket | null>(null);
     const [isConnected, setIsConnected] = useState(false);
     const socketRef = useRef<Socket | null>(null);
     const connectionVersion = useRef(0);
@@ -68,6 +69,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         });
 
         socketRef.current = newSocket;
+        setSocket(newSocket);
         return newSocket;
     }, [toast]);
 
@@ -77,6 +79,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
                 socketRef.current.removeAllListeners();
                 socketRef.current.disconnect();
                 socketRef.current = null;
+                setSocket(null);
                 setIsConnected(false);
             }
             return;
@@ -89,12 +92,13 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
             s.disconnect();
             if (socketRef.current === s) {
                 socketRef.current = null;
+                setSocket(null);
             }
         };
     }, [accessToken, user, connectSocket]);
 
     return (
-        <SocketContext.Provider value={{ socket: socketRef.current, isConnected }}>
+        <SocketContext.Provider value={{ socket, isConnected }}>
             {children}
         </SocketContext.Provider>
     );
