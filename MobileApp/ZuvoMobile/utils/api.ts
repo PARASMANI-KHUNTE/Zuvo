@@ -25,6 +25,8 @@ const api = axios.create({
 
 type SessionListener = () => void;
 const sessionListeners = new Set<SessionListener>();
+type TokenRefreshListener = (token: string) => void;
+const tokenRefreshListeners = new Set<TokenRefreshListener>();
 
 /** Notified when the session could not be restored (user must sign in again). */
 export const onSessionExpired = (listener: SessionListener) => {
@@ -34,8 +36,20 @@ export const onSessionExpired = (listener: SessionListener) => {
   };
 };
 
+/** Notified whenever the access token is refreshed so realtime sockets can reconnect. */
+export const onTokenRefreshed = (listener: TokenRefreshListener) => {
+  tokenRefreshListeners.add(listener);
+  return () => {
+    tokenRefreshListeners.delete(listener);
+  };
+};
+
 const emitSessionExpired = () => {
   sessionListeners.forEach((listener) => listener());
+};
+
+const emitTokenRefreshed = (token: string) => {
+  tokenRefreshListeners.forEach((listener) => listener(token));
 };
 
 api.interceptors.request.use(
@@ -70,6 +84,7 @@ export const refreshAccessToken = async (): Promise<string | null> => {
           if (data.refreshToken) {
             await setToken(REFRESH_TOKEN_KEY, data.refreshToken);
           }
+          emitTokenRefreshed(data.accessToken);
           return data.accessToken;
         }
         return null;

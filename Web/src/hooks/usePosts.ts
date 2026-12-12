@@ -7,7 +7,9 @@ export interface Post {
     title: string;
     content: string;
     author: {
-        _id: string;
+        id?: string;
+        _id?: string;
+        name?: string;
         username: string;
         avatar?: string;
     };
@@ -18,6 +20,7 @@ export interface Post {
     commentsCount: number;
     createdAt: string;
     isLiked?: boolean;
+    isSaved?: boolean;
 }
 
 const PAGE_SIZE = 10;

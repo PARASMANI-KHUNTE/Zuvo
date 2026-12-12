@@ -18,6 +18,7 @@ import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { timeAgo } from '../../utils/format';
 import { trackBehaviourEvent } from '../../utils/behaviour';
+import { safeImageUri } from '../../utils/media';
 import Markdown from '../../components/markdown';
 
 interface PostAuthor {
@@ -110,11 +111,12 @@ export default function PostDetailScreen() {
       setPost(data);
       setLikesCount(data.likesCount || 0);
       setLiked(Boolean(data.isLiked));
+      setSaved(Boolean(data.isSaved));
       setError(null);
-      trackBehaviourEvent('view', data._id, data.tags || []);
+      trackBehaviourEvent('post_impression', data._id, data.tags || []);
       Promise.allSettled([
         api.get(`/api/v1/interactions/comments/${data._id}`).then(r => setComments(r.data?.data || [])),
-        api.get(`/api/v1/blogs/${data._id}/related?limit=4`).then(r => setRelatedPosts(r.data?.data || [])),
+        api.get(`/api/v1/search/related/${data._id}?limit=4`).then(r => setRelatedPosts(Array.isArray(r.data?.data) ? r.data.data : [])),
       ]);
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load this post.');
@@ -133,7 +135,7 @@ export default function PostDetailScreen() {
     return () => {
       const dwellMs = Date.now() - started;
       if (dwellMs >= 2000) {
-        trackBehaviourEvent('dwell', post._id, post.tags || [], dwellMs);
+        trackBehaviourEvent('post_read_heartbeat', post._id, post.tags || [], dwellMs);
       }
     };
   }, [post?._id]);
@@ -184,8 +186,8 @@ export default function PostDetailScreen() {
         >
           <View style={styles.authorRow}>
             <View style={styles.avatar}>
-              {post.author?.avatar ? (
-                <Image source={{ uri: post.author.avatar }} style={styles.avatarImage} />
+              {safeImageUri(post.author?.avatar) ? (
+                <Image source={{ uri: safeImageUri(post.author?.avatar)! }} style={styles.avatarImage} />
               ) : (
                 <Text style={styles.avatarText}>{authorName.charAt(0).toUpperCase()}</Text>
               )}
@@ -248,19 +250,25 @@ export default function PostDetailScreen() {
               style={styles.stat}
               onPress={async () => {
                 if (!post?._id) return;
-                const next = !liked;
+                const prevLiked = liked;
+                const prevCount = likesCount;
+                const next = !prevLiked;
                 setLiked(next);
-                setLikesCount(c => (next ? c + 1 : Math.max(0, c - 1)));
+                setLikesCount(next ? prevCount + 1 : Math.max(0, prevCount - 1));
                 try {
-                  await api.post('/api/v1/interactions/like', { postId: post._id, action: next ? 'like' : 'unlike' });
-                  if (next) trackBehaviourEvent('like', post._id, post.tags || []);
+                  const res = await api.post('/api/v1/interactions/like', { postId: post._id, action: next ? 'like' : 'unlike' });
+                  if (typeof res.data?.data?.likes === 'number') {
+                    setLikesCount(res.data.data.likes);
+                  }
                 } catch {
-                  setLiked(!next);
+                  setLiked(prevLiked);
+                  setLikesCount(prevCount);
+                  Alert.alert('Error', 'Could not update like.');
                 }
               }}
             >
               <Ionicons name={liked ? 'heart' : 'heart-outline'} size={18} color={liked ? '#F43F5E' : '#94A3B8'} />
-              <Text style={styles.statText}>{likesCount || post.likesCount || 0} likes</Text>
+              <Text style={styles.statText}>{likesCount} likes</Text>
             </TouchableOpacity>
 
             <View style={styles.stat}>
@@ -276,7 +284,6 @@ export default function PostDetailScreen() {
                   const res = await api.post('/api/v1/interactions/save', { postId: post._id });
                   const isSaved = Boolean(res.data?.isSaved ?? !saved);
                   setSaved(isSaved);
-                  if (isSaved) trackBehaviourEvent('save', post._id, post.tags || []);
                 } catch {
                   Alert.alert('Error', 'Could not bookmark post.');
                 }
@@ -290,7 +297,6 @@ export default function PostDetailScreen() {
               onPress={async () => {
                 if (!post?._id) return;
                 await Share.share({ message: `${post.title || 'Check out this post on Zuvo'}` });
-                trackBehaviourEvent('share', post._id, post.tags || []);
               }}
             >
               <Ionicons name="share-outline" size={17} color="#94A3B8" />
@@ -313,12 +319,16 @@ export default function PostDetailScreen() {
                     text: 'Report Post',
                     style: 'destructive',
                     onPress: async () => {
-                      await api.post('/api/v1/interactions/report', {
-                        targetType: 'post',
-                        targetId: post._id,
-                        reason: 'inappropriate',
-                      }).catch(() => {});
-                      Alert.alert('Reported', 'Thank you. Moderators will review this post.');
+                      try {
+                        await api.post('/api/v1/interactions/report', {
+                          targetType: 'post',
+                          targetId: post._id,
+                          reason: 'other',
+                        });
+                        Alert.alert('Reported', 'Thank you. Moderators will review this post.');
+                      } catch {
+                        Alert.alert('Error', 'Could not submit report.');
+                      }
                     },
                   },
                 ]);
@@ -351,7 +361,6 @@ export default function PostDetailScreen() {
                       setComments(prev => [res.data.data, ...prev]);
                     }
                     setCommentText('');
-                    trackBehaviourEvent('comment', post._id, post.tags || []);
                   } catch {
                     Alert.alert('Error', 'Could not post comment.');
                   }
@@ -368,13 +377,23 @@ export default function PostDetailScreen() {
                 </View>
                 <TouchableOpacity
                   onPress={async () => {
+                    const action = c.isLiked ? 'unlike' : 'like';
                     try {
-                      await api.post('/api/v1/interactions/comments/like', { commentId: c._id });
-                      setComments(prev => prev.map(item => item._id === c._id ? { ...item, likesCount: (item.likesCount || 0) + 1 } : item));
-                    } catch {}
+                      const res = await api.post('/api/v1/interactions/comments/like', { commentId: c._id, action });
+                      const serverLikes = res.data?.data?.likes;
+                      setComments(prev => prev.map(item => item._id === c._id ? {
+                        ...item,
+                        isLiked: !c.isLiked,
+                        likesCount: typeof serverLikes === 'number'
+                          ? serverLikes
+                          : Math.max(0, (item.likesCount || 0) + (action === 'like' ? 1 : -1)),
+                      } : item));
+                    } catch {
+                      Alert.alert('Error', 'Could not update comment like.');
+                    }
                   }}
                 >
-                  <Text style={{ color: '#94A3B8', fontSize: 12 }}>♥ {c.likesCount || 0}</Text>
+                  <Text style={{ color: c.isLiked ? '#F43F5E' : '#94A3B8', fontSize: 12 }}>♥ {c.likesCount || 0}</Text>
                 </TouchableOpacity>
               </View>
             ))}

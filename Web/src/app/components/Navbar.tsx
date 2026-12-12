@@ -9,6 +9,8 @@ import { useSocket } from "@/context/SocketContext";
 import { useToast } from "@/context/ToastContext";
 import { motion, useAnimation } from "framer-motion";
 import Link from "next/link";
+import apiClient from "@/lib/api";
+import { safeImageSrc } from "@/lib/media";
 
 export default function Navbar() {
     const router = useRouter();
@@ -25,6 +27,30 @@ export default function Navbar() {
             transition: { duration: 0.4 }
         });
     };
+
+    React.useEffect(() => {
+        if (!isAuthenticated) {
+            setUnread(0);
+            return;
+        }
+        let active = true;
+        apiClient.get("/notifications/unread-count")
+            .then((res) => {
+                if (!active) return;
+                const count = Number(res.data?.unreadCount ?? res.data?.count ?? 0);
+                setUnread(Number.isFinite(count) ? count : 0);
+            })
+            .catch(() => {});
+        const onUnreadSync = (event: Event) => {
+            const count = Number((event as CustomEvent)?.detail ?? 0);
+            setUnread(Number.isFinite(count) ? count : 0);
+        };
+        window.addEventListener("zuvo:unread-count", onUnreadSync);
+        return () => {
+            active = false;
+            window.removeEventListener("zuvo:unread-count", onUnreadSync);
+        };
+    }, [isAuthenticated]);
 
     React.useEffect(() => {
         if (!socket) return;
@@ -49,7 +75,8 @@ export default function Navbar() {
         }
     };
 
-    const userAvatar = user?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || "me"}`;
+    const fallbackAvatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${user?.username || "me"}`;
+    const userAvatar = safeImageSrc(user?.avatar, fallbackAvatar);
 
     return (
         <header className="fixed top-0 left-0 right-0 z-50 bg-[#09090b]/80 backdrop-blur-xl border-b border-white/[0.08]">
@@ -97,7 +124,6 @@ export default function Navbar() {
                                         </motion.div>
                                     }
                                     title="Notifications"
-                                    onClick={() => setUnread(0)}
                                 />
                                 {unread > 0 && (
                                     <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-white rounded-full ring-2 ring-[#09090b]" />

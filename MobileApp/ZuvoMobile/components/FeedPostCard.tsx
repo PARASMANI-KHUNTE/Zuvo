@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Href, useRouter } from 'expo-router';
 import { excerpt, timeAgo } from '../utils/format';
 import { ZuvoTheme } from '@/constants/theme';
+import { safeImageUri } from '../utils/media';
 
 export interface FeedPostItem {
   _id: string;
@@ -37,8 +38,8 @@ export const FeedPostCard = React.memo(function FeedPostCard({ item }: { item: F
     >
       <View style={styles.postHeader}>
         <View style={styles.postAvatar}>
-          {item.author?.avatar ? (
-            <Image source={{ uri: item.author.avatar }} style={styles.postAvatarImage} />
+          {safeImageUri(item.author?.avatar) ? (
+            <Image source={{ uri: safeImageUri(item.author?.avatar)! }} style={styles.postAvatarImage} />
           ) : (
             <Text style={styles.postAvatarText}>{authorName.charAt(0).toUpperCase()}</Text>
           )}

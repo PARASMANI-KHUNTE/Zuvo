@@ -13,6 +13,7 @@ import apiClient from "@/lib/api";
 import Link from "next/link";
 import Image from "next/image";
 import { useToast } from "@/context/ToastContext";
+import { safeImageSrc } from "@/lib/media";
 
 export default function PostDetailPage({ params }: { params: { id: string } }) {
     const router = useRouter();
@@ -50,8 +51,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 setComments(commentData);
                 setLoading(false);
                 if (postData?._id) {
-                    trackBehaviourEvent("view", postData._id, postData.tags || []);
-                    apiClient.get(`/blogs/${postData._id}/related?limit=4`)
+                    trackBehaviourEvent("post_impression", postData._id, postData.tags || []);
+                    apiClient.get(`/search/related/${postData._id}?limit=4`)
                         .then(r => setRelatedPosts(r.data?.data || []))
                         .catch(() => {});
                 }
@@ -72,7 +73,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         return () => {
             const dwellMs = Date.now() - started;
             if (dwellMs >= 2000) {
-                trackBehaviourEvent("dwell", post._id, post.tags || [], dwellMs);
+                trackBehaviourEvent("post_read_heartbeat", post._id, post.tags || [], dwellMs);
             }
         };
     }, [post?._id]);
@@ -110,7 +111,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
             await apiClient.post("/interactions/report", {
                 targetType: "post",
                 targetId: post._id,
-                reason: "inappropriate",
+                reason: "other",
             });
             toast("Post reported to moderators", "success");
         } catch {
@@ -122,7 +123,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         const authorId = post?.author?._id || post?.author?.id;
         if (!authorId) return;
         try {
-            await apiClient.post("/interactions/block", { targetUserId: authorId });
+            await apiClient.post("/interactions/block", { userId: authorId });
             toast("Author blocked", "success");
             router.push("/");
         } catch {
@@ -236,7 +237,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                         <Link href={`/profile/${post.author?.username}`} className="flex items-center gap-3 hover:opacity-80 transition-opacity">
                             <div className="w-10 h-10 rounded-full border border-white/10 bg-zinc-800 relative overflow-hidden flex-shrink-0">
                                 <Image
-                                    src={post.author?.avatar || fallbackAvatar(post.author?.username || "author")}
+                                    src={safeImageSrc(post.author?.avatar, fallbackAvatar(post.author?.username || "author"))}
                                     alt={post.author?.name || "Author"}
                                     fill
                                     unoptimized
@@ -324,9 +325,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                                     </div>
                                 ))}
                             </div>
-                        ) : post.image && post.image !== "no-photo.jpg" && (
+                        ) : safeImageSrc(post.image, "") && (
                             <div className="rounded-lg overflow-hidden border border-white/[0.08]">
-                                <Image src={post.image} alt="Post visual" width={800} height={600} unoptimized className="w-full h-auto object-cover max-h-[500px]" />
+                                <Image src={safeImageSrc(post.image, "")} alt="Post visual" width={800} height={600} unoptimized className="w-full h-auto object-cover max-h-[500px]" />
                             </div>
                         )}
 
@@ -416,7 +417,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 <form onSubmit={handleCommentSubmit} className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] p-3 rounded-xl flex items-center gap-3">
                     <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/10 relative overflow-hidden flex-shrink-0">
                         <Image
-                            src={currentUser?.avatar || fallbackAvatar(currentUser?.username || "me")}
+                            src={safeImageSrc(currentUser?.avatar, fallbackAvatar(currentUser?.username || "me"))}
                             fill
                             unoptimized
                             className="object-cover"
@@ -530,7 +531,7 @@ const CommentItem = React.memo(function CommentItem({ comment, postId, currentUs
         setLikes((c: number) => wasLiked ? c - 1 : c + 1);
 
         try {
-            await apiClient.post("/interactions/comments/like", { commentId: comment._id, action: wasLiked ? "dislike" : "like" });
+            await apiClient.post("/interactions/comments/like", { commentId: comment._id, action: wasLiked ? "unlike" : "like" });
         } catch (err) {
             setIsLiked(wasLiked);
             setLikes((c: number) => wasLiked ? c + 1 : c - 1);
@@ -549,7 +550,7 @@ const CommentItem = React.memo(function CommentItem({ comment, postId, currentUs
                 <Link href={`/profile/${comment.user?.username}`} className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
                     <div className="w-6 h-6 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
                         <Image
-                            src={comment.user?.avatar || fallbackAvatar(comment.user?.username || "commenter")}
+                            src={safeImageSrc(comment.user?.avatar, fallbackAvatar(comment.user?.username || "commenter"))}
                             alt={comment.user?.name || "User"}
                             fill
                             unoptimized

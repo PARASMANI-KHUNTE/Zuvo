@@ -18,6 +18,7 @@ import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { excerpt, timeAgo } from '../../utils/format';
+import { safeImageUri } from '../../utils/media';
 
 interface ProfileUser {
   _id?: string;
@@ -164,8 +165,8 @@ export default function UserProfileScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => loadProfile(true)} tintColor={ZuvoTheme.primary} />
         }>
         <View style={styles.bannerWrap}>
-          {profile.banner ? (
-            <Image source={{ uri: profile.banner }} style={styles.bannerImg} />
+          {safeImageUri(profile.banner) ? (
+            <Image source={{ uri: safeImageUri(profile.banner)! }} style={styles.bannerImg} />
           ) : (
             <View style={styles.bannerPlaceholder} />
           )}
@@ -177,8 +178,8 @@ export default function UserProfileScreen() {
         <View style={styles.profileBody}>
           <View style={styles.avatarRow}>
             <View style={styles.avatarWrap}>
-              {profile.avatar ? (
-                <Image source={{ uri: profile.avatar }} style={styles.avatarImg} />
+              {safeImageUri(profile.avatar) ? (
+                <Image source={{ uri: safeImageUri(profile.avatar)! }} style={styles.avatarImg} />
               ) : (
                 <Text style={styles.avatarLetter}>
                   {(profile.name || profile.username || 'Z').charAt(0).toUpperCase()}

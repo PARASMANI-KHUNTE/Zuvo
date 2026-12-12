@@ -80,7 +80,7 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
                                     onClick={() => handleClose(false)}
                                     className="flex-1 px-4 py-2.5 rounded-xl border border-white/10 text-sm font-semibold text-slate-300 hover:bg-white/5 hover:text-white transition-all"
                                 >
-                                    {options.confirmText || "Cancel"}
+                                    {options.cancelText || "Cancel"}
                                 </button>
                                 <button
                                     onClick={() => handleClose(true)}

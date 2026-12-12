@@ -1,7 +1,13 @@
 import api from './api';
 
+export type BehaviourEventType =
+  | 'post_impression'
+  | 'post_read_heartbeat'
+  | 'search_query'
+  | 'search_click';
+
 export async function trackBehaviourEvent(
-  type: 'view' | 'dwell' | 'like' | 'save' | 'share' | 'comment' | 'hide',
+  type: BehaviourEventType,
   postId: string,
   tags: string[] = [],
   dwellMs: number = 0
@@ -14,7 +20,7 @@ export async function trackBehaviourEvent(
           postId,
           tags,
           dwellMs,
-          timestamp: new Date().toISOString(),
+          ts: Date.now(),
         },
       ],
     });

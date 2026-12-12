@@ -2,12 +2,19 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
 import { Platform } from 'react-native';
-import { refreshAccessToken } from '../utils/api';
+import api, { refreshAccessToken } from '../utils/api';
+import { GATEWAY_URL } from '../utils/config';
 
 const getRealtimeUrl = () => {
     const envUrl = process.env.EXPO_PUBLIC_REALTIME_URL;
-    if (envUrl) return envUrl;
-    return Platform.OS === 'android' ? 'http://10.0.2.2:5000' : 'http://localhost:5000';
+    if (envUrl) {
+        const normalized = envUrl.replace(/\/+$/, '');
+        if (Platform.OS === 'android') {
+            return normalized.replace(/^(https?:\/\/)(?:localhost|127\.0\.0\.1)(:\d+)?$/i, '$110.0.2.2$2');
+        }
+        return normalized;
+    }
+    return GATEWAY_URL;
 };
 
 const SOCKET_URL = getRealtimeUrl();
@@ -29,6 +36,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     const [unreadCount, setUnreadCount] = useState(0);
     const connectionVersion = useRef(0);
     const lastAuthRefresh = useRef(0);
+    const hasSocketCountRef = useRef(false);
+    const userId = user?.id;
+    const isBlockedStatus =
+        user?.accountStatus === 'banned' ||
+        user?.accountStatus === 'suspended' ||
+        user?.accountStatus === 'deleted';
 
     const connectSocket = useCallback((token: string) => {
         const version = ++connectionVersion.current;
@@ -76,6 +89,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         });
 
         newSocket.on('notification_count', (data: any) => {
+            hasSocketCountRef.current = true;
             setUnreadCount(Number(data?.count ?? data?.unreadCount ?? 0));
         });
 
@@ -85,28 +99,42 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         let s: Socket | null = null;
+        let cancelled = false;
 
-        if (!accessToken) {
-            if (socket) {
-                socket.removeAllListeners();
-                socket.disconnect();
-                setSocket(null);
-                setIsConnected(false);
-            }
+        if (!accessToken || !userId || isBlockedStatus) {
+            hasSocketCountRef.current = false;
+            setSocket((prev) => {
+                if (prev) {
+                    prev.removeAllListeners();
+                    prev.disconnect();
+                }
+                return null;
+            });
+            setIsConnected(false);
             setUnreadCount(0);
             return;
         }
 
+        hasSocketCountRef.current = false;
+        api.get('/api/v1/notifications/unread-count')
+            .then((res) => {
+                if (cancelled || hasSocketCountRef.current) return;
+                const count = Number(res.data?.unreadCount ?? res.data?.count ?? 0);
+                setUnreadCount(Number.isFinite(count) ? count : 0);
+            })
+            .catch(() => {});
+
         s = connectSocket(accessToken);
 
         return () => {
+            cancelled = true;
             if (s) {
                 s.off('notification');
                 s.off('notification_count');
                 s.close();
             }
         };
-    }, [accessToken, connectSocket]);
+    }, [accessToken, userId, isBlockedStatus, connectSocket]);
 
     return (
         <SocketContext.Provider value={{ socket, isConnected, unreadCount }}>

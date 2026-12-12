@@ -11,6 +11,7 @@ import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
+import { safeImageSrc } from "@/lib/media";
 import imageCompression from "browser-image-compression";
 
 const compressImage = async (file: File): Promise<File> => {
@@ -267,13 +268,17 @@ export default function SettingsPage() {
                     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
                         <div className="bg-[#111113]/80 backdrop-blur-xl overflow-hidden rounded-xl border border-white/[0.08] relative">
                             <div className="h-36 sm:h-44 w-full relative group bg-zinc-900">
-                                <Image
-                                    src={user?.banner || "/default-banner.jpg"}
-                                    alt="Banner"
-                                    fill
-                                    unoptimized
-                                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                                />
+                                {safeImageSrc(user?.banner, "") ? (
+                                    <Image
+                                        src={safeImageSrc(user?.banner, "")}
+                                        alt="Banner"
+                                        fill
+                                        unoptimized
+                                        className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                    />
+                                ) : (
+                                    <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950" />
+                                )}
                                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer" onClick={() => bannerInputRef.current?.click()}>
                                     <div className="flex items-center gap-2 bg-white/10 backdrop-blur-md px-4 py-2 rounded-full border border-white/20 text-white text-sm font-bold">
                                         <Camera className="w-4 h-4" />
@@ -287,7 +292,7 @@ export default function SettingsPage() {
                                 <div className="relative -mt-12 mb-6 flex items-end justify-between">
                                     <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
                                         <Image
-                                            src={user?.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=me"}
+                                            src={safeImageSrc(user?.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=me")}
                                             alt="Avatar"
                                             width={112}
                                             height={112}

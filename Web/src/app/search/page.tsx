@@ -9,6 +9,7 @@ import PostCard from "@/app/components/PostCard";
 import { format } from "date-fns";
 import apiClient from "@/lib/api";
 import Link from "next/link";
+import { safeImageSrc } from "@/lib/media";
 
 function SearchResults() {
     const searchParams = useSearchParams();
@@ -27,7 +28,8 @@ function SearchResults() {
             setError(null);
             try {
                 const searchType = activeTab === "people" ? "users" : (activeTab === "media" ? "posts" : "all");
-                const res = await apiClient.get(`/search?q=${query}&type=${searchType}`, {
+                const normalizedQuery = query.trim().replace(/^#/, "");
+                const res = await apiClient.get(`/search?q=${encodeURIComponent(normalizedQuery)}&type=${searchType}`, {
                     signal: abortController.signal
                 });
                 setResults({
@@ -123,6 +125,8 @@ function SearchResults() {
                                         timestamp={format(new Date(post.createdAt), "MMM d, yyyy")}
                                         likes={post.likesCount || 0}
                                         comments={post.commentsCount || 0}
+                                        initialIsLiked={post.isLiked}
+                                        initialIsSaved={post.isSaved}
                                     />
                                 )) : (
                                     <div className="bg-[#111113]/80 border border-white/[0.08] rounded-xl p-12 text-center">
@@ -141,7 +145,7 @@ function SearchResults() {
                                     >
                                         <Link href={`/profile/${user.username}`} className="flex items-center gap-3 min-w-0 flex-1">
                                             <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative flex-shrink-0">
-                                                <Image src={user.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=friend"} fill unoptimized className="object-cover" alt={user.name} />
+                                                <Image src={safeImageSrc(user.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=friend")} fill unoptimized className="object-cover" alt={user.name} />
                                             </div>
                                             <div className="flex-1 min-w-0">
                                                 <h3 className="font-semibold text-xs text-white truncate hover:underline">{user.name}</h3>
@@ -165,23 +169,35 @@ function SearchResults() {
 
                         {activeTab === "media" && (
                             <div className="columns-2 sm:columns-3 gap-3 space-y-3">
-                                {results.posts.filter(p => p.image && p.image !== "no-photo.jpg").length > 0 ? (
-                                    results.posts.filter(p => p.image && p.image !== "no-photo.jpg").map((post) => (
-                                        <div key={post.id || post._id} className="bg-[#111113]/80 rounded-xl overflow-hidden border border-white/[0.08] group relative cursor-pointer break-inside-avoid">
-                                            <Image src={post.image} width={0} height={0} sizes="100vw" unoptimized className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-500" alt="Search Result" />
-                                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3">
-                                                <div className="flex gap-3 text-white text-xs">
-                                                    <div className="flex items-center gap-1"><Heart className="w-3 h-3 fill-white" /> {post.likesCount || 0}</div>
-                                                    <div className="flex items-center gap-1"><MessageCircle className="w-3 h-3" /> {post.commentsCount || 0}</div>
-                                                </div>
-                                            </div>
+                                {(() => {
+                                    const mediaPosts = results.posts.filter(
+                                        (p) => (Array.isArray(p.media) && p.media.some((m: any) => m?.type === "image" && m?.url)) || (p.image && p.image !== "no-photo.jpg")
+                                    );
+                                    return mediaPosts.length > 0 ? (
+                                        mediaPosts.map((post) => {
+                                            const mediaUrl = post.media?.find((m: any) => m?.type === "image" && m?.url)?.url || post.image;
+                                            return (
+                                                <Link
+                                                    key={post.id || post._id}
+                                                    href={`/post/${post.slug || post.id || post._id}`}
+                                                    className="block bg-[#111113]/80 rounded-xl overflow-hidden border border-white/[0.08] group relative cursor-pointer break-inside-avoid"
+                                                >
+                                                    <Image src={mediaUrl} width={0} height={0} sizes="100vw" unoptimized className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-500" alt="Search Result" />
+                                                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3">
+                                                        <div className="flex gap-3 text-white text-xs">
+                                                            <div className="flex items-center gap-1"><Heart className="w-3 h-3 fill-white" /> {post.likesCount || 0}</div>
+                                                            <div className="flex items-center gap-1"><MessageCircle className="w-3 h-3" /> {post.commentsCount || 0}</div>
+                                                        </div>
+                                                    </div>
+                                                </Link>
+                                            );
+                                        })
+                                    ) : (
+                                        <div className="col-span-full bg-[#111113]/80 border border-white/[0.08] rounded-xl p-12 text-center">
+                                            <p className="text-zinc-500 text-xs">No media found.</p>
                                         </div>
-                                    ))
-                                ) : (
-                                    <div className="col-span-full bg-[#111113]/80 border border-white/[0.08] rounded-xl p-12 text-center">
-                                        <p className="text-zinc-500 text-xs">No media found.</p>
-                                    </div>
-                                )}
+                                    );
+                                })()}
                             </div>
                         )}
                     </>

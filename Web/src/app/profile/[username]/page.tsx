@@ -9,6 +9,7 @@ import UserListModal from "@/app/components/UserListModal";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { format } from "date-fns";
+import { safeImageSrc } from "@/lib/media";
 
 export default function ProfilePage() {
     const { username } = useParams();
@@ -125,8 +126,8 @@ export default function ProfilePage() {
         <div className="w-full max-w-4xl mx-auto space-y-6">
             {/* Banner */}
             <div className="h-44 sm:h-56 w-full bg-zinc-900 rounded-xl relative overflow-hidden border border-white/[0.08]">
-                {user.banner ? (
-                    <Image src={user.banner} alt="banner" fill unoptimized className="w-full h-full object-cover opacity-70" />
+                {safeImageSrc(user.banner, "") ? (
+                    <Image src={safeImageSrc(user.banner, "")} alt="banner" fill unoptimized className="w-full h-full object-cover opacity-70" />
                 ) : (
                     <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950" />
                 )}
@@ -138,7 +139,7 @@ export default function ProfilePage() {
                 <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                     <div className="flex items-end gap-4">
                         <div className="w-24 h-24 rounded-2xl bg-zinc-900 border-2 border-[#09090b] shadow-xl relative z-20 overflow-hidden flex-shrink-0">
-                            <Image src={user.avatar || fallbackAvatar(user.username)} alt={user.name} fill unoptimized className="w-full h-full object-cover" />
+                            <Image src={safeImageSrc(user.avatar, fallbackAvatar(user.username))} alt={user.name} fill unoptimized className="w-full h-full object-cover" />
                         </div>
                         <div className="space-y-0.5 pb-1">
                             <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">{user.name}</h1>
@@ -232,7 +233,7 @@ export default function ProfilePage() {
                         <div className="space-y-3.5">
                             {activeTab === "posts" && (
                                 posts.length > 0 ? (
-                                    posts.map(post => <PostCard key={post.id || post._id} {...post} author={user.name} avatar={user.avatar} id={post.id || post._id} likes={post.likesCount || 0} comments={post.commentsCount || 0} timestamp={format(new Date(post.createdAt), "MMM d")} />)
+                                    posts.map(post => <PostCard key={post.id || post._id} {...post} author={user.name} avatar={user.avatar} id={post.id || post._id} likes={post.likesCount || 0} comments={post.commentsCount || 0} initialIsLiked={post.isLiked} initialIsSaved={post.isSaved} timestamp={format(new Date(post.createdAt), "MMM d")} />)
                                 ) : (
                                     <div className="bg-[#111113]/80 border border-white/[0.08] rounded-xl p-10 text-center space-y-1.5">
                                         <p className="text-zinc-300 text-xs font-medium">No posts yet</p>

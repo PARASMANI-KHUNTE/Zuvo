@@ -99,7 +99,7 @@ export default function SavedBookmarksPage() {
                             timestamp={formatDistanceToNow(new Date(post.createdAt), { addSuffix: true })}
                             initialIsLiked={post.isLiked}
                             initialIsSaved={true}
-                            isOwnPost={(user?.id || user?._id) === post.author?._id}
+                            isOwnPost={Boolean((user?.id || user?._id) && (post.author?.id || post.author?._id)) && String(user?.id || user?._id) === String(post.author?.id || post.author?._id)}
                             tags={post.tags}
                         />
                     ))}

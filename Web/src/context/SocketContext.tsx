@@ -73,8 +73,12 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         return newSocket;
     }, [toast]);
 
+    const userId = user?._id || user?.id || null;
+    const accountStatus = user?.accountStatus || "active";
+    const isBlockedStatus = Boolean(user?.accountStatus && user.accountStatus !== "active");
+
     useEffect(() => {
-        if (!accessToken || (user && user.accountStatus !== "active")) {
+        if (!accessToken || !userId || isBlockedStatus) {
             if (socketRef.current) {
                 socketRef.current.removeAllListeners();
                 socketRef.current.disconnect();
@@ -95,7 +99,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
                 setSocket(null);
             }
         };
-    }, [accessToken, user, connectSocket]);
+    }, [accessToken, userId, accountStatus, isBlockedStatus, connectSocket]);
 
     return (
         <SocketContext.Provider value={{ socket, isConnected }}>
