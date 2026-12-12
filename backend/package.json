@@ -6,8 +6,7 @@
   "workspaces": [
     "services/*",
     "gateway",
-    "shared",
-    "services/chat"
+    "shared"
   ],
   "scripts": {
     "test": "node --test tests/*.test.js",

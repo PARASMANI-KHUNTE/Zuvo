@@ -33,7 +33,7 @@ services:
     image: redis:7.2-alpine
     container_name: zuvo-redis
     restart: always
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     volumes:
       - redis-data:/data
     networks:
@@ -70,6 +70,8 @@ services:
       - GOOGLE_CALLBACK_URL=${GOOGLE_CALLBACK_URL}
       - OAUTH_STATE_SECRET=${OAUTH_STATE_SECRET}
       - OAUTH_MOBILE_REDIRECT_URIS=${OAUTH_MOBILE_REDIRECT_URIS:-zuvomobile://auth/callback}
+      - METRICS_SECRET=${METRICS_SECRET}
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
       - SMTP_HOST=${SMTP_HOST}
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER}
@@ -94,10 +96,14 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
     depends_on:
       mongodb:
         condition: service_healthy
@@ -117,6 +123,9 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
@@ -140,11 +149,15 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME}
       - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY}
       - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET}
       - AUTH_INTERNAL_URL=http://auth:8000
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
     depends_on:
       mongodb:
         condition: service_healthy
@@ -164,6 +177,9 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
@@ -186,10 +202,14 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
     depends_on:
       mongodb:
         condition: service_healthy
@@ -209,10 +229,14 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
       - BLOG_INTERNAL_URL=http://blog:8001
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
     depends_on:
       mongodb:
         condition: service_healthy
@@ -232,8 +256,12 @@ services:
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
     depends_on:
       mongodb:
         condition: service_healthy
@@ -251,15 +279,23 @@ services:
     environment:
       - HEALTH_PORT=8010
       - METRICS_SECRET=${METRICS_SECRET}
+      - JWT_SECRET=${JWT_SECRET}
       - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
       - DB_NAME=Zuvo
       - MONGODB_URI=mongodb://mongodb:27017/Zuvo
       - REDIS_URL=redis://redis:6379
+      - GATEWAY_URL=${GATEWAY_URL:-https://${DOMAIN:-localhost}}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
       - AUTH_INTERNAL_URL=http://auth:8000
       - BLOG_INTERNAL_URL=http://blog:8001
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
       - MEDIA_INTERNAL_URL=http://media:8003
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - EMAIL_FROM=${EMAIL_FROM}
     depends_on:
       mongodb:
         condition: service_healthy
@@ -296,6 +332,8 @@ services:
       - WORKER_SERVICE_URL=http://worker:8010
       - AI_ML_SERVICE_URL=http://ai-ml:8008
       - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
     depends_on:
       - auth
@@ -335,6 +373,7 @@ services:
       - QDRANT_URL=http://qdrant:6333
       - REDIS_URL=redis://redis:6379
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - METRICS_SECRET=${METRICS_SECRET}
       - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}

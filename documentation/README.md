@@ -12,6 +12,7 @@ Welcome to the official documentation for the Zuvo Microservices Ecosystem.
 - **[Deployment Guide](./DEPLOYMENT_GUIDE.md)**: Production deployment instructions for Frontend & Backend.
 - **[Operational Runbooks](./RUNBOOKS.md)**: Incident response procedures for DLQ, circuit breakers, moderation, and DB outages.
 - **[Progress Report](./PROGRESS_REPORT.md)**: Current status and summary of work completed so far.
+- **[Test Plan](./TEST_PLAN.md)**: Full test strategy, case inventory, environments, CI gates, and phased execution plan.
 
 ## 🛠️ Infrastructure Overview
 - **Gateway (Port 5000)**: Entry point for all services.
@@ -23,5 +24,5 @@ Welcome to the official documentation for the Zuvo Microservices Ecosystem.
 - **Feed (Port 8005)**: Timeline service.
 - **Search (Port 8006)**: Discovery engine.
 - **Chat (Port 8007)**: Messaging service.
-- **AI/ML (Port 8009)**: FastAPI AI features, moderation, ranking & fraud detection (backed by Qdrant `:6333`).
+- **AI/ML (Port 8008)**: FastAPI AI features, moderation, ranking & fraud detection (backed by Qdrant `:6333`).
 - **Worker (Port 8010)**: Redis Streams background processing & `/admin/*` ops APIs.

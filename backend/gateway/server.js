@@ -8,7 +8,7 @@ const swaggerUi = require("swagger-ui-express");
 const swaggerDocs = require("./src/docs/swagger");
 const contractValidator = require("./src/middleware/contractValidator");
 
-const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize, optionalAuth, MessageBus } = require("@zuvo/shared");
+const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize, optionalAuth, MessageBus, connectRedis } = require("@zuvo/shared");
 const { normalizeBehaviourBatch } = require("./src/utils/behaviourEvents");
 
 
@@ -52,21 +52,13 @@ app.use(cors({
 }));
 app.use(compression());
 
-// Global Security Hardening (Zero-Trust)
-if (enableSecurityMiddleware) {
-    app.use(security);
-}
-
-// Trace requests
+// Trace & observe requests
 if (enableVersioning) {
     app.use(versioning("v1"));
 }
 app.use(metrics.metricsMiddleware("gateway"));
 if (enableFaultInjection) {
     app.use(faultInjection);
-}
-if (enableContractValidation) {
-    app.use(contractValidator);
 }
 
 app.use(requestTrace);
@@ -92,7 +84,7 @@ const proxyConfig = (prefix, target) => ({
     target,
     changeOrigin: true,
     agent: proxyAgent,
-    pathFilter: (p) => p.startsWith(prefix),
+    pathFilter: (p) => p === prefix || p.startsWith(`${prefix}/`),
     proxyTimeout: 60000,
     timeout: 60000,
     on: {
@@ -141,11 +133,14 @@ const proxyConfig = (prefix, target) => ({
 const internalPrefixes = [
     "/api/v1/auth/internal",
     "/api/v1/blogs/internal",
+    "/api/v1/interactions/internal",
     "/api/v1/media/internal",
+    "/api/v1/chat/internal",
     "/api/v1/ai/internal"
 ];
 app.use((req, res, next) => {
-    if (internalPrefixes.some(prefix => req.path.startsWith(prefix))) {
+    const lowerPath = req.path.toLowerCase();
+    if (internalPrefixes.some(prefix => lowerPath === prefix || lowerPath.startsWith(`${prefix}/`))) {
         return res.status(404).json({ success: false, message: "Not found" });
     }
     next();
@@ -159,10 +154,15 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/feed", FEED_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/search", SEARCH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/chat", CHAT_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/notifications", REALTIME_SERVICE_URL)));
-app.use("/api/v1/ai", authenticate, createProxyMiddleware(proxyConfig("/api/v1/ai", AI_ML_SERVICE_URL)));
 
 // Behaviour Event Ingestion (non-blocking -> Redis Streams)
-app.post("/api/v1/events/batch", express.json({ limit: "64kb" }), optionalAuth, async (req, res) => {
+app.post(
+    "/api/v1/events/batch",
+    express.json({ limit: "64kb" }),
+    ...(enableSecurityMiddleware ? [security] : []),
+    ...(enableContractValidation ? [contractValidator] : []),
+    optionalAuth,
+    async (req, res) => {
     const userId = req.user?._id || req.user?.id || null;
     const events = normalizeBehaviourBatch(req.body?.events, userId);
     if (events.length === 0) {
@@ -180,9 +180,10 @@ app.post("/api/v1/events/batch", express.json({ limit: "64kb" }), optionalAuth, 
 app.use("/admin", authenticate, authorize("admin"));
 app.use(createProxyMiddleware(proxyConfig("/admin", WORKER_SERVICE_URL)));
 
-// WebSocket Proxy
+// WebSocket Proxy (mount at root with pathFilter so /socket.io is preserved for HTTP polling)
 const wsProxy = createProxyMiddleware({
     target: REALTIME_SERVICE_URL,
+    pathFilter: (p) => p === "/socket.io" || p.startsWith("/socket.io/"),
     ws: true,
     changeOrigin: true,
     agent: proxyAgent,
@@ -193,7 +194,7 @@ const wsProxy = createProxyMiddleware({
         }
     }
 });
-app.use("/socket.io", wsProxy);
+app.use(wsProxy);
 
 
 
@@ -212,20 +213,38 @@ app.get("/health", async (req, res) => {
 });
 
 app.get("/ready", async (req, res) => {
-    const ready = await HealthCheck.getReady();
-    res.status(ready.status === "UP" ? 200 : 503).json(ready);
+    const redis = await HealthCheck.checkRedis();
+    res.status(redis.status === "UP" ? 200 : 503).json({
+        status: redis.status,
+        timestamp: new Date().toISOString(),
+        service: process.env.SERVICE_NAME || "gateway",
+        checks: { redis }
+    });
 });
 
 // Global Error Handler
 app.use(errorHandler);
 
 const PORT = process.env.GATEWAY_PORT || 5000;
-server.listen(PORT, () => {
-    logger.info(`API Gateway is running on port ${PORT}`);
-});
+connectRedis()
+    .then(() => {
+        logger.info("API Gateway connected to Redis");
+    })
+    .catch((err) => {
+        logger.error("API Gateway Redis connection failed on boot", err);
+    })
+    .finally(() => {
+        server.listen(PORT, () => {
+            logger.info(`API Gateway is running on port ${PORT}`);
+        });
+    });
 
 // WebSocket Upgrade Handler
 server.on("upgrade", (req, socket, head) => {
-    wsProxy.upgrade(req, socket, head);
+    if (req.url && (req.url === "/socket.io" || req.url.startsWith("/socket.io/") || req.url.startsWith("/socket.io?"))) {
+        wsProxy.upgrade(req, socket, head);
+    } else {
+        socket.destroy();
+    }
 });
 
