@@ -1,18 +1,20 @@
-function buildRankCandidates(posts = [], followingIds = []) {
+function buildRankCandidates(posts = [], followingIds = [], dwellByPost = {}) {
     const followingSet = new Set(followingIds.map(id => String(id)));
     const now = Date.now();
     return posts.map(post => {
         const createdMs = post.createdAt ? new Date(post.createdAt).getTime() : now;
         const ageHours = Math.max(0, (now - createdMs) / (1000 * 60 * 60));
         const authorId = post.author?._id || post.author?.id || post.author;
+        const id = (post._id || post.id).toString();
+        const dwellMs = Number(dwellByPost[id]) || 0;
         return {
-            id: (post._id || post.id).toString(),
+            id,
             tags: Array.isArray(post.tags) ? post.tags : [],
             likesCount: Number(post.likesCount) || 0,
             commentsCount: Number(post.commentsCount) || 0,
             ageHours: Number(ageHours.toFixed(2)),
             authorAffinity: authorId && followingSet.has(String(authorId)) ? 1.0 : 0.0,
-            dwellScore: 0.0
+            dwellScore: Number(Math.log1p(Math.max(0, dwellMs / 1000)).toFixed(3))
         };
     });
 }

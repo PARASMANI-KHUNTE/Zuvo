@@ -16,6 +16,11 @@ const relationshipSchema = new mongoose.Schema({
         enum: ["following", "requested", "blocked", "muted"],
         default: "following",
         index: true
+    },
+    muted: {
+        type: Boolean,
+        default: false,
+        index: true
     }
 }, {
     timestamps: true

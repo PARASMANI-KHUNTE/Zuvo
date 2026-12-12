@@ -13,39 +13,56 @@ const Post = models.Post();
  */
 exports.addComment = asyncHandler(async (req, res, next) => {
     const { postId, content, parentCommentId } = req.body;
+    const actorId = (req.user.id || req.user._id).toString();
 
-    if (!postId || !content) {
+    if (!postId || !content || !String(content).trim()) {
         return res.status(400).json({ success: false, message: "postId and content are required" });
+    }
+
+    const post = await Post.findOne({
+        _id: postId,
+        status: "published",
+        isDeleted: { $ne: true },
+        moderationStatus: { $ne: "flagged_hidden" }
+    }).select("author media").lean().catch(() => null);
+    if (!post) {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+
+    const blocked = await Relationship.exists({
+        status: "blocked",
+        $or: [
+            { follower: actorId, following: post.author },
+            { follower: post.author, following: actorId }
+        ]
+    });
+    if (blocked) {
+        return res.status(403).json({ success: false, message: "Cannot interact with blocked user's post" });
     }
 
     const comment = await Comment.create({
         post: postId,
-        user: req.user.id || req.user._id,
-        content,
+        user: actorId,
+        content: String(content).trim(),
         parentComment: parentCommentId || null
     });
 
     // Increment comment counter atomically in Redis
     await redisClient.incr(`post:${postId}:comments`);
 
-    // FIX G1: Fetch the post to get the real author, then notify them
-    // FIX G2: MessageBus imported at top level
     try {
-        const post = await internalServices.getPost(postId);
-        if (post && post.author.toString() !== (req.user.id || req.user._id).toString()) {
-            // Only notify if commenter != post author (no self-notifications)
+        if (post.author.toString() !== actorId) {
             await MessageBus.publish("zuvo_tasks", {
                 type: "NOTIFICATION",
                 userId: post.author.toString(),
                 notificationType: "COMMENT",
-                actorId: req.user.id || req.user._id,
-                content: `commented on your post: "${content.substring(0, 30)}${content.length > 30 ? "..." : ""}"`,
+                actorId,
+                content: `commented on your post: "${String(content).trim().substring(0, 30)}${String(content).trim().length > 30 ? "..." : ""}"`,
                 targetId: postId,
                 targetImage: post.media?.[0]?.url
             });
         }
     } catch (notifyErr) {
-        // Non-fatal — log but don't fail the request
         logger.warn(`Failed to send comment notification: ${notifyErr.message}`);
     }
 
@@ -199,17 +216,30 @@ exports.toggleFollow = asyncHandler(async (req, res, next) => {
 
     // 1. Fetch target user to check privacy and existence
     const targetUser = await internalServices.getInternalUser(userId);
-    if (!targetUser || (targetUser.accountStatus && targetUser.accountStatus !== "active")) {
+    if (!targetUser || targetUser.isFallback || (targetUser.accountStatus && targetUser.accountStatus !== "active")) {
         return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    // 2. Check for existing relationship
+    const blocked = await Relationship.exists({
+        status: "blocked",
+        $or: [
+            { follower: followerId, following: userId },
+            { follower: userId, following: followerId }
+        ]
+    });
+    if (blocked) {
+        return res.status(403).json({ success: false, message: "Follow unavailable due to block settings" });
+    }
+
+    // 2. Check for existing relationship (preserve mute-only doc)
     const existing = await Relationship.findOne({ follower: followerId, following: userId });
 
     // 3. IDEMPOTENCY & TOGGLE LOGIC:
-    if (existing) {
+    if (existing && existing.status !== "muted") {
+        if (existing.status === "blocked") {
+            return res.status(403).json({ success: false, message: "Unblock user before following" });
+        }
         if (existing.status === "requested" && !targetUser.isPrivate) {
-            // Target was private, now public -> upgrade to following
             existing.status = "following";
             await existing.save();
 
@@ -221,8 +251,12 @@ exports.toggleFollow = asyncHandler(async (req, res, next) => {
             return res.status(200).json({ success: true, status: "following", message: "Request upgraded to follow" });
         }
 
-        // Otherwise (already following or cancelling request) -> Unfollow
-        await Relationship.deleteOne({ _id: existing._id });
+        if (existing.muted) {
+            existing.status = "muted";
+            await existing.save();
+        } else {
+            await Relationship.deleteOne({ _id: existing._id });
+        }
         await MessageBus.publish("zuvo_tasks", {
             type: "UNFOLLOW",
             followerId: followerId,
@@ -231,15 +265,20 @@ exports.toggleFollow = asyncHandler(async (req, res, next) => {
         return res.status(200).json({ success: true, status: "none", message: "Unfollowed/Request cancelled" });
     }
 
-    // 4. Create new relationship
+    // 4. Create new relationship (or upgrade mute-only row)
     const status = targetUser.isPrivate ? "requested" : "following";
 
     try {
-        await Relationship.create({
-            follower: followerId,
-            following: userId,
-            status
-        });
+        if (existing && existing.status === "muted") {
+            existing.status = status;
+            await existing.save();
+        } else {
+            await Relationship.create({
+                follower: followerId,
+                following: userId,
+                status
+            });
+        }
 
         if (status === "following") {
             await MessageBus.publish("zuvo_tasks", {
@@ -367,15 +406,20 @@ exports.getRelationships = asyncHandler(async (req, res, next) => {
  */
 exports.getComments = asyncHandler(async (req, res, next) => {
     const { postId } = req.params;
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
     const skip = (page - 1) * limit;
 
-    const comments = await Comment.find({ post: postId, parentComment: null })
+    const comments = await Comment.find({
+        post: postId,
+        parentComment: null,
+        isDeleted: { $ne: true },
+        moderationStatus: { $ne: "flagged_hidden" }
+    })
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('user content createdAt likesCount parentComment post')
+        .select('user content createdAt likesCount parentComment post isEdited')
         .lean();
 
     // Enrich with user profiles in bulk (Fix N+1 query)
@@ -406,9 +450,13 @@ exports.getComments = asyncHandler(async (req, res, next) => {
 exports.getReplies = asyncHandler(async (req, res, next) => {
     const { commentId } = req.params;
 
-    const replies = await Comment.find({ parentComment: commentId })
+    const replies = await Comment.find({
+        parentComment: commentId,
+        isDeleted: { $ne: true },
+        moderationStatus: { $ne: "flagged_hidden" }
+    })
         .sort({ createdAt: 1 })
-        .select('user content createdAt likesCount parentComment post')
+        .select('user content createdAt likesCount parentComment post isEdited')
         .lean();
 
     const userIds = replies.map(r => r.user);
@@ -504,7 +552,12 @@ exports.getLikedPosts = asyncHandler(async (req, res, next) => {
         .lean();
 
     const postIds = likedRecords.map(record => record.post);
-    const posts = await Post.find({ _id: { $in: postIds }, status: "published", isDeleted: { $ne: true } })
+    const posts = await Post.find({
+        _id: { $in: postIds },
+        status: "published",
+        isDeleted: { $ne: true },
+        moderationStatus: { $ne: "flagged_hidden" }
+    })
         .select('title slug author tags media createdAt likesCount commentsCount content status')
         .lean();
     const postMap = new Map(posts.map(post => [post._id.toString(), post]));
@@ -663,173 +716,6 @@ exports.getFollowers = asyncHandler(async (req, res, next) => {
     });
 });
 
-// @route   PUT /api/v1/interactions/comments/:commentId
-exports.editComment = asyncHandler(async (req, res) => {
-    const userId = (req.user.id || req.user._id).toString();
-    const { content } = req.body || {};
-    if (!content || !String(content).trim()) {
-        return res.status(400).json({ success: false, message: "content is required" });
-    }
-    const comment = await Comment.findById(req.params.commentId);
-    if (!comment || comment.isDeleted) {
-        return res.status(404).json({ success: false, message: "Comment not found" });
-    }
-    if (comment.user.toString() !== userId) {
-        return res.status(403).json({ success: false, message: "Not authorized to edit this comment" });
-    }
-    comment.content = String(content).trim();
-    comment.isEdited = true;
-    await comment.save();
-    res.status(200).json({ success: true, data: comment });
-});
-
-// @route   DELETE /api/v1/interactions/comments/:commentId
-exports.deleteComment = asyncHandler(async (req, res) => {
-    const userId = (req.user.id || req.user._id).toString();
-    const comment = await Comment.findById(req.params.commentId);
-    if (!comment || comment.isDeleted) {
-        return res.status(404).json({ success: false, message: "Comment not found" });
-    }
-    if (comment.user.toString() !== userId && req.user.role !== "admin") {
-        return res.status(403).json({ success: false, message: "Not authorized to delete this comment" });
-    }
-    comment.isDeleted = true;
-    await comment.save();
-    await Post.findByIdAndUpdate(comment.post, { $inc: { commentsCount: -1 } }).catch(() => null);
-    res.status(200).json({ success: true, message: "Comment deleted" });
-});
-
-// @route   POST /api/v1/interactions/block
-exports.toggleBlockUser = asyncHandler(async (req, res) => {
-    const currentUserId = (req.user.id || req.user._id).toString();
-    const { userId: targetId } = req.body || {};
-    if (!targetId || targetId.toString() === currentUserId) {
-        return res.status(400).json({ success: false, message: "Valid target userId is required" });
-    }
-    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "blocked" });
-    if (existing) {
-        await Relationship.deleteOne({ _id: existing._id });
-        return res.status(200).json({ success: true, blocked: false, message: "User unblocked" });
-    }
-    await Relationship.deleteMany({
-        $or: [
-            { follower: currentUserId, following: targetId },
-            { follower: targetId, following: currentUserId, status: { $in: ["following", "requested"] } }
-        ]
-    });
-    await Relationship.create({ follower: currentUserId, following: targetId, status: "blocked" });
-    res.status(200).json({ success: true, blocked: true, message: "User blocked" });
-});
-
-// @route   POST /api/v1/interactions/mute
-exports.toggleMuteUser = asyncHandler(async (req, res) => {
-    const currentUserId = (req.user.id || req.user._id).toString();
-    const { userId: targetId } = req.body || {};
-    if (!targetId || targetId.toString() === currentUserId) {
-        return res.status(400).json({ success: false, message: "Valid target userId is required" });
-    }
-    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "muted" });
-    if (existing) {
-        await Relationship.deleteOne({ _id: existing._id });
-        return res.status(200).json({ success: true, muted: false, message: "User unmuted" });
-    }
-    await Relationship.findOneAndUpdate(
-        { follower: currentUserId, following: targetId },
-        { status: "muted" },
-        { upsert: true, new: true }
-    );
-    res.status(200).json({ success: true, muted: true, message: "User muted" });
-});
-
-// @route   GET /api/v1/interactions/blocked
-exports.getBlockedUsers = asyncHandler(async (req, res) => {
-    const currentUserId = (req.user.id || req.user._id).toString();
-    const rows = await Relationship.find({
-        follower: currentUserId,
-        status: { $in: ["blocked", "muted"] }
-    }).select("following status createdAt").lean();
-    res.status(200).json({ success: true, count: rows.length, data: rows });
-});
-
-// @route   POST /api/v1/interactions/report
-exports.reportContent = asyncHandler(async (req, res) => {
-    const reporter = (req.user.id || req.user._id).toString();
-    const { targetType, targetId, reason, details = "" } = req.body || {};
-    if (!["post", "comment", "user"].includes(targetType) || !targetId || !reason) {
-        return res.status(400).json({ success: false, message: "targetType, targetId, and reason are required" });
-    }
-    const report = await Report.findOneAndUpdate(
-        { reporter, targetType, targetId },
-        { reason, details: String(details).slice(0, 500), status: "pending" },
-        { upsert: true, new: true, runValidators: true }
-    );
-    await audit.logAudit({
-        userId: reporter,
-        action: "CONTENT_REPORTED",
-        resource: targetType,
-        resourceId: targetId,
-        newData: { reason },
-        ip: req.ip,
-        userAgent: req.get("user-agent"),
-        requestId: req.requestId
-    });
-    res.status(201).json({ success: true, data: report });
-});
-
-// @route   GET /api/v1/interactions/admin/reports
-// @access  Admin
-exports.getAdminReports = asyncHandler(async (req, res) => {
-    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 20, 1), 100);
-    const skip = (page - 1) * limit;
-    const filter = {};
-    if (req.query.status) filter.status = String(req.query.status);
-    if (req.query.targetType) filter.targetType = String(req.query.targetType);
-
-    const [reports, total] = await Promise.all([
-        Report.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-        Report.countDocuments(filter)
-    ]);
-
-    res.status(200).json({
-        success: true,
-        count: reports.length,
-        total,
-        page,
-        pages: Math.ceil(total / limit),
-        data: reports
-    });
-});
-
-// @route   PATCH /api/v1/interactions/admin/reports/:id
-// @access  Admin
-exports.reviewAdminReport = asyncHandler(async (req, res) => {
-    const { status } = req.body || {};
-    if (!["reviewed", "dismissed", "action_taken"].includes(status)) {
-        return res.status(400).json({ success: false, message: "status must be reviewed, dismissed, or action_taken" });
-    }
-    const actorId = req.user._id || req.user.id;
-    const report = await Report.findByIdAndUpdate(
-        req.params.id,
-        { status, reviewedBy: actorId, reviewedAt: new Date() },
-        { new: true }
-    );
-    if (!report) {
-        return res.status(404).json({ success: false, message: "Report not found" });
-    }
-    await audit.logAudit({
-        userId: actorId,
-        action: "ADMIN_REPORT_REVIEW",
-        resource: "Report",
-        resourceId: report._id,
-        newData: { status, targetType: report.targetType, targetId: report.targetId },
-        ip: req.ip,
-        userAgent: req.get("user-agent"),
-        requestId: req.requestId
-    });
-    res.status(200).json({ success: true, data: report });
-});
-
 /**
  * @desc    Get users followed by a user
  * @route   GET /api/v1/interactions/relationships/:userId/following
@@ -837,8 +723,8 @@ exports.reviewAdminReport = asyncHandler(async (req, res) => {
  */
 exports.getFollowing = asyncHandler(async (req, res, next) => {
     const { userId } = req.params;
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 50;
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 50, 1), 1000);
     const skip = (page - 1) * limit;
 
     const relationships = await Relationship.find(acceptedRelationshipFilter("follower", userId))
@@ -906,6 +792,9 @@ exports.deleteComment = asyncHandler(async (req, res) => {
     comment.isDeleted = true;
     await comment.save();
     await Post.findByIdAndUpdate(comment.post, { $inc: { commentsCount: -1 } }).catch(() => null);
+    if (redisClient?.isOpen) {
+        await redisClient.decr(`post:${comment.post}:comments`).catch(() => null);
+    }
     res.status(200).json({ success: true, message: "Comment deleted" });
 });
 
@@ -938,16 +827,23 @@ exports.toggleMuteUser = asyncHandler(async (req, res) => {
     if (!targetId || targetId.toString() === currentUserId) {
         return res.status(400).json({ success: false, message: "Valid target userId is required" });
     }
-    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId, status: "muted" });
+    const existing = await Relationship.findOne({ follower: currentUserId, following: targetId });
     if (existing) {
-        await Relationship.deleteOne({ _id: existing._id });
-        return res.status(200).json({ success: true, muted: false, message: "User unmuted" });
+        const currentlyMuted = Boolean(existing.muted || existing.status === "muted");
+        if (currentlyMuted) {
+            if (existing.status === "muted") {
+                await Relationship.deleteOne({ _id: existing._id });
+            } else {
+                existing.muted = false;
+                await existing.save();
+            }
+            return res.status(200).json({ success: true, muted: false, message: "User unmuted" });
+        }
+        existing.muted = true;
+        await existing.save();
+        return res.status(200).json({ success: true, muted: true, message: "User muted" });
     }
-    await Relationship.findOneAndUpdate(
-        { follower: currentUserId, following: targetId },
-        { status: "muted" },
-        { upsert: true, new: true }
-    );
+    await Relationship.create({ follower: currentUserId, following: targetId, status: "muted", muted: true });
     res.status(200).json({ success: true, muted: true, message: "User muted" });
 });
 
@@ -956,9 +852,16 @@ exports.getBlockedUsers = asyncHandler(async (req, res) => {
     const currentUserId = (req.user.id || req.user._id).toString();
     const rows = await Relationship.find({
         follower: currentUserId,
-        status: { $in: ["blocked", "muted"] }
-    }).select("following status createdAt").lean();
-    res.status(200).json({ success: true, count: rows.length, data: rows });
+        $or: [{ status: { $in: ["blocked", "muted"] } }, { muted: true }]
+    }).select("following status muted createdAt").lean();
+    res.status(200).json({
+        success: true,
+        count: rows.length,
+        data: rows.map(r => ({
+            ...r,
+            muted: Boolean(r.muted || r.status === "muted")
+        }))
+    });
 });
 
 // @route   POST /api/v1/interactions/report
@@ -1021,11 +924,19 @@ exports.reviewAdminReport = asyncHandler(async (req, res) => {
     const actorId = req.user._id || req.user.id;
     const report = await Report.findByIdAndUpdate(
         req.params.id,
-        { status, reviewedBy: actorId, reviewedAt: new Date() },
+        { status, reviewedBy: actorId },
         { new: true }
     );
     if (!report) {
         return res.status(404).json({ success: false, message: "Report not found" });
+    }
+    if (status === "action_taken") {
+        if (report.targetType === "post") {
+            await Post.findByIdAndUpdate(report.targetId, { moderationStatus: "flagged_hidden" }).catch(() => null);
+            await MessageBus.publish("zuvo_tasks", { type: "SEARCH_INDEX", postId: report.targetId }).catch(() => null);
+        } else if (report.targetType === "comment") {
+            await Comment.findByIdAndUpdate(report.targetId, { moderationStatus: "flagged_hidden", isDeleted: true }).catch(() => null);
+        }
     }
     await audit.logAudit({
         userId: actorId,
