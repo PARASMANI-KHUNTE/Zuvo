@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import math
 import os
@@ -52,7 +53,7 @@ async def health():
 
 @app.get("/ready")
 async def ready():
-    qdrant_ok = vector_store.is_qdrant_healthy()
+    qdrant_ok = await asyncio.to_thread(vector_store.is_qdrant_healthy)
     return {
         "status": "UP",
         "service": settings.SERVICE_NAME,
@@ -63,11 +64,12 @@ async def ready():
 @app.get("/metrics")
 async def metrics(request: Request):
     secret = os.getenv("METRICS_SECRET", "")
-    if secret:
-        auth = request.headers.get("authorization", "")
-        token = auth[7:].strip() if auth.startswith("Bearer ") else ""
-        if not token or not hmac.compare_digest(token, secret):
-            return Response(status_code=401, content="Unauthorized")
+    if not secret:
+        return Response(status_code=503, content="Metrics endpoint is disabled")
+    auth = request.headers.get("authorization", "")
+    token = auth[7:].strip() if auth.startswith("Bearer ") else ""
+    if not token or not hmac.compare_digest(token, secret):
+        return Response(status_code=401, content="Unauthorized")
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -207,7 +209,8 @@ async def article_qa(body: QARequest):
 @app.post("/internal/ai/embed", dependencies=[Depends(verify_internal_token)])
 async def embed_post(body: EmbedRequest):
     vec = deterministic_embedding(f"{body.title} {' '.join(body.tags)} {body.content}")
-    vector_store.upsert(
+    await asyncio.to_thread(
+        vector_store.upsert,
         body.postId,
         vec,
         {"title": body.title, "tags": body.tags, "status": body.status},
@@ -218,14 +221,14 @@ async def embed_post(body: EmbedRequest):
 @app.post("/internal/ai/search", dependencies=[Depends(verify_internal_token)])
 async def semantic_search(body: SearchRequest):
     vec = deterministic_embedding(body.query)
-    hits = vector_store.search(vec, limit=body.limit)
+    hits = await asyncio.to_thread(vector_store.search, vec, body.limit)
     return {"success": True, "data": hits}
 
 
 @app.post("/internal/ai/related", dependencies=[Depends(verify_internal_token)])
 async def related_posts(body: RelatedRequest):
     vec = deterministic_embedding(f"{body.title} {body.content}")
-    hits = vector_store.search(vec, limit=body.limit, exclude_id=body.postId)
+    hits = await asyncio.to_thread(vector_store.search, vec, body.limit, body.postId)
     return {"success": True, "data": hits}
 
 

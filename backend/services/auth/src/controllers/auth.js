@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const { asyncHandler, MessageBus, logger, models, audit } = require("@zuvo/shared");
 const { escapeRegex } = require("../../../shared/utils/regex");
 const { evaluateAuthRisk } = require("../utils/fraudRisk");
+const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
 const User = models.User();
 
 const withQuery = (baseUri, query) => `${baseUri}${baseUri.includes("?") ? "&" : "?"}${query}`;
@@ -58,11 +59,13 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
             ...(isMobileClient(req) || req.body?.refreshToken ? { refreshToken } : {}),
             user: {
                 id: user._id,
+                _id: user._id,
                 name: user.name,
                 email: user.email,
                 username: user.username,
                 role: user.role,
                 avatar: user.avatar,
+                accountStatus: user.accountStatus || "active",
                 hasSetUsername: user.hasSetUsername
             }
         });
@@ -70,7 +73,9 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
 
 // @route   GET /api/v1/auth/internal/users/search
 exports.searchInternalUsers = asyncHandler(async (req, res, next) => {
-    const { q, limit = 10, skip = 0 } = req.query;
+    const q = typeof req.query.q === "string" ? req.query.q : "";
+    const parsedLimit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 10, 1), 50);
+    const parsedSkip = Math.max(Number.parseInt(req.query.skip, 10) || 0, 0);
 
     const safeQ = q ? escapeRegex(q) : "";
     const query = safeQ
@@ -84,16 +89,16 @@ exports.searchInternalUsers = asyncHandler(async (req, res, next) => {
 
     // Apply exclusions if provided
     const { exclude } = req.query;
-    if (exclude) {
-        const excludeIds = exclude.split(",").filter(id => id.length === 24); // Simple MongoID length check
+    if (typeof exclude === "string" && exclude) {
+        const excludeIds = exclude.split(",").filter(id => /^[0-9a-fA-F]{24}$/.test(id));
         if (excludeIds.length > 0) {
             query._id = { $nin: excludeIds };
         }
     }
 
     const users = await User.find(query)
-        .limit(parseInt(limit))
-        .skip(parseInt(skip))
+        .limit(parsedLimit)
+        .skip(parsedSkip)
         .select("name username avatar")
         .lean();
 
@@ -282,7 +287,10 @@ exports.refreshToken = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/auth/verify-email
 exports.verifyEmail = asyncHandler(async (req, res, next) => {
     const { token } = req.query;
-    const user = await User.findOne({ verificationToken: token });
+    if (typeof token !== "string" || !token.trim()) {
+        return res.status(400).json({ success: false, message: "Invalid token" });
+    }
+    const user = await User.findOne({ verificationToken: token.trim() });
     if (!user) return res.status(400).json({ success: false, message: "Invalid token" });
 
     user.isVerified = true;
@@ -293,8 +301,11 @@ exports.verifyEmail = asyncHandler(async (req, res, next) => {
 
 // @route   POST /api/v1/auth/forgot-password
 exports.forgotPassword = asyncHandler(async (req, res, next) => {
-    const { email } = req.body;
-    const user = await User.findOne({ email });
+    const { email } = req.body || {};
+    if (typeof email !== "string" || !email.trim()) {
+        return res.status(400).json({ success: false, message: "Valid email is required" });
+    }
+    const user = await User.findOne({ email: email.trim().toLowerCase() });
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
 
     const otp = crypto.randomInt(100000, 999999).toString();
@@ -319,9 +330,14 @@ exports.forgotPassword = asyncHandler(async (req, res, next) => {
 
 // @route   POST /api/v1/auth/reset-password
 exports.resetPassword = asyncHandler(async (req, res, next) => {
-    const { email, otp, newPassword } = req.body;
-    const user = await User.findOne({ email }).select("+resetPasswordHash +otpAttempts +otpLockedUntil");
-    if (!user || user.resetPasswordExpires < Date.now()) return res.status(400).json({ success: false, message: "OTP expired" });
+    const { email, otp, newPassword } = req.body || {};
+    if (typeof email !== "string" || typeof otp !== "string" || typeof newPassword !== "string") {
+        return res.status(400).json({ success: false, message: "Email, OTP, and new password are required" });
+    }
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select("+resetPasswordHash +otpAttempts +otpLockedUntil +refreshTokens");
+    if (!user || !user.resetPasswordExpires || user.resetPasswordExpires < Date.now()) {
+        return res.status(400).json({ success: false, message: "OTP expired" });
+    }
 
     if (user.otpLockedUntil && user.otpLockedUntil > Date.now()) {
         const remaining = Math.ceil((user.otpLockedUntil - Date.now()) / 1000);
@@ -343,6 +359,9 @@ exports.resetPassword = asyncHandler(async (req, res, next) => {
     user.resetPasswordExpires = undefined;
     user.otpAttempts = 0;
     user.otpLockedUntil = undefined;
+    if (Array.isArray(user.refreshTokens)) {
+        user.refreshTokens.forEach(t => { t.revoked = true; });
+    }
     await user.save();
     res.status(200).json({ success: true, message: "Reset successful" });
 });
@@ -379,6 +398,13 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
             return res.redirect(errorRedirect('user_not_found'));
         }
 
+        if (userWithTokens.refreshTokens.length >= 5) {
+            const activeTokens = userWithTokens.refreshTokens.filter(t => !t.revoked);
+            if (activeTokens.length >= 5) {
+                activeTokens.sort((a, b) => a.createdAt - b.createdAt);
+                activeTokens[0].revoked = true;
+            }
+        }
         userWithTokens.refreshTokens.push({ tokenHash, ip: req.ip, userAgent: req.get("user-agent") || "unknown" });
         await userWithTokens.save({ validateBeforeSave: false });
         logger.info(`googleAuthSuccess: Tokens generated and saved for user: ${req.user._id}`);
@@ -388,7 +414,9 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
 
         if (isMobile) {
             logger.info("googleAuthSuccess: Redirecting mobile user to callback URI");
-            return res.redirect(withQuery(mobileCallback, `token=${accessToken}`));
+            return res.redirect(
+                withQuery(mobileCallback, `token=${encodeURIComponent(accessToken)}&refreshToken=${encodeURIComponent(refreshToken)}`)
+            );
         }
 
         logger.info(`googleAuthSuccess: Redirecting web user to CORS_ORIGIN callback`);
@@ -403,9 +431,9 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
 exports.getMe = asyncHandler(async (req, res, next) => {
     logger.info(`getMe: ID: ${req.user?._id || req.user?.id}`);
     const user = await User.findById(req.user?._id || req.user?.id)
-        .select('-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -accountStatus -resetPasswordExpires -googleId')
+        .select('-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -resetPasswordExpires -googleId')
         .lean();
-    res.status(200).json({ success: true, data: user });
+    res.status(200).json({ success: true, data: user ? { ...user, id: user._id } : null });
 });
 
 // @route   PUT /api/v1/auth/profile
@@ -460,8 +488,12 @@ exports.getInternalUsers = asyncHandler(async (req, res, next) => {
     if (!ids || !Array.isArray(ids)) {
         return res.status(400).json({ success: false, message: "ids array is required" });
     }
+    const validIds = ids.map(String).filter(id => /^[0-9a-fA-F]{24}$/.test(id)).slice(0, 100);
+    if (validIds.length === 0) {
+        return res.status(200).json({ success: true, data: [] });
+    }
 
-    const users = await User.find({ _id: { $in: ids } }).select("name username avatar").lean();
+    const users = await User.find({ _id: { $in: validIds } }).select("name username avatar").lean();
     res.status(200).json({ success: true, data: users });
 });
 
@@ -475,7 +507,13 @@ exports.checkEmail = asyncHandler(async (req, res, next) => {
 exports.changePassword = asyncHandler(async (req, res, next) => {
     const { currentPassword, newPassword } = req.body;
     const user = await User.findById(req.user.id || req.user._id).select('+password +refreshTokens');
-    if (!user || !(await user.comparePassword(currentPassword))) return res.status(401).json({ success: false, message: 'Invalid current password' });
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+    if (!user.password) {
+        return res.status(400).json({ success: false, message: 'Password login is not configured for this OAuth account' });
+    }
+    if (!(await user.comparePassword(currentPassword))) {
+        return res.status(401).json({ success: false, message: 'Invalid current password' });
+    }
     user.password = newPassword;
     if (Array.isArray(user.refreshTokens)) {
         user.refreshTokens.forEach(t => { t.revoked = true; });
@@ -506,7 +544,10 @@ exports.deleteAccount = asyncHandler(async (req, res, next) => {
         return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    // 1. Publish GDPR deletion event first
+    // 1. Soft delete / schedule deletion before emitting scrub event
+    await user.scheduleDeletion();
+
+    // 2. Publish GDPR deletion event
     try {
         await MessageBus.publish("zuvo_tasks", {
             type: "GDPR_USER_DELETE",
@@ -516,9 +557,6 @@ exports.deleteAccount = asyncHandler(async (req, res, next) => {
         logger.error(`Failed to publish GDPR delete event for user ${userId}: ${err.message}`);
         return res.status(500).json({ success: false, message: "Failed to initiate account deletion. Please try again." });
     }
-
-    // 2. Soft delete the user
-    await user.softDelete();
     await audit.logAudit({
         userId: user._id,
         action: "ACCOUNT_DELETE",

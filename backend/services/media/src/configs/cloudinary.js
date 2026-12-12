@@ -38,7 +38,27 @@ const storage = new CloudinaryStorage({
     },
 });
 
+const ALLOWED_MIME_TYPES = new Set([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/quicktime",
+    "video/webm",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/wav",
+    "audio/ogg",
+    "audio/aac",
+    "application/pdf"
+]);
+
 const fileFilter = (req, file, cb) => {
+    if (!ALLOWED_MIME_TYPES.has((file.mimetype || "").toLowerCase())) {
+        return cb(new Error("Unsupported file type"));
+    }
     const isVideo = file.mimetype.startsWith("video");
     const isAudio = file.mimetype.startsWith("audio");
     const isImage = file.mimetype.startsWith("image");

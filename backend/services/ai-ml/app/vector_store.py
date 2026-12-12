@@ -1,4 +1,5 @@
 import math
+import uuid
 from typing import Any, Dict, List, Optional
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
@@ -49,7 +50,7 @@ class VectorStore:
         self._memory[item_id] = {"id": item_id, "vector": vector, "payload": payload}
         if self._ensure_collection():
             try:
-                point_id = abs(hash(item_id)) % (2**63 - 1)
+                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, item_id))
                 self._client.upsert(
                     collection_name=settings.QDRANT_COLLECTION,
                     points=[PointStruct(id=point_id, vector=vector, payload={"postId": item_id, **payload})],

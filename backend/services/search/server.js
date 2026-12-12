@@ -214,7 +214,10 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
 app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, res, next) => {
     try {
         const { postId } = req.params;
-        const limit = parseInt(req.query.limit) || 5;
+        if (!/^[0-9a-fA-F]{24}$/.test(String(postId))) {
+            return res.status(400).json({ success: false, message: "Invalid post id" });
+        }
+        const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 5, 1), 20);
         const target = await Post.findById(postId).select("title content tags").lean();
         if (!target) {
             return res.status(404).json({ success: false, message: "Post not found" });
@@ -253,7 +256,8 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
                 .lean();
         }
 
-        res.status(200).json({ success: true, data: related });
+        const hydratedRelated = await attachAuthorProfiles(related, internalServices);
+        res.status(200).json({ success: true, data: hydratedRelated });
     } catch (err) {
         next(err);
     }
@@ -291,9 +295,9 @@ app.get("/api/v1/search/trending", async (req, res, next) => {
         // Map to simpler format for sidebars
         const trends = trendingPosts.map(p => ({
             id: p._id,
-            tag: p.tags[0] || "General",
+            tag: (Array.isArray(p.tags) && p.tags[0]) || "General",
             title: p.title,
-            postsCount: p.likesCount + p.commentsCount // Using sum as "engagement" score
+            postsCount: (p.likesCount || 0) + (p.commentsCount || 0) // Using sum as "engagement" score
         }));
 
         res.status(200).json({ success: true, data: trends });
@@ -358,8 +362,13 @@ app.get("/ready", async (req, res) => {
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 8006;
-app.listen(PORT, async () => {
-    await connectDB();
-    await connectRedis();
-    logger.info(`Search service running on port ${PORT}`);
-});
+Promise.all([connectDB(), connectRedis()])
+    .then(() => {
+        app.listen(PORT, () => {
+            logger.info(`Search service running on port ${PORT}`);
+        });
+    })
+    .catch((err) => {
+        logger.error("Search Service Startup Failed", err);
+        process.exit(1);
+    });

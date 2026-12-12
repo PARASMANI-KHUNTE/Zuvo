@@ -1,12 +1,18 @@
+import os
 from fastapi.testclient import TestClient
+
+os.environ.setdefault("INTERNAL_SERVICE_TOKEN", "test-internal-token")
 from app.main import app
 from app.config import settings
+
+if not settings.INTERNAL_SERVICE_TOKEN:
+    settings.INTERNAL_SERVICE_TOKEN = os.environ["INTERNAL_SERVICE_TOKEN"]
 
 client = TestClient(app)
 
 
 def _headers():
-    return {"X-Internal-Token": settings.INTERNAL_SERVICE_TOKEN} if settings.INTERNAL_SERVICE_TOKEN else {}
+    return {"X-Internal-Token": settings.INTERNAL_SERVICE_TOKEN}
 
 
 def test_health_and_ready():

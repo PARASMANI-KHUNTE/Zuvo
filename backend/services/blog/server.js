@@ -16,6 +16,7 @@ initTracing("blog-service");
 const blogRoutes = require("./src/routes/blog");
 
 const app = express();
+app.set("trust proxy", 1);
 app.use(requestTrace);
 app.use(metrics.metricsMiddleware("blog-service"));
 app.use(faultInjection);
@@ -32,10 +33,11 @@ app.use(cookieParser());
 app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 
-// Rate Limiting
+// Rate Limiting (exempt /internal routes)
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 100,
+    skip: (req) => req.originalUrl.toLowerCase().includes("/internal"),
     message: "Too many requests from this IP, please try again after 15 minutes"
 });
 app.use("/api", limiter);
@@ -43,7 +45,7 @@ app.use("/api", limiter);
 
 // Database Connection
 connectDB();
-connectRedis();
+connectRedis().catch(err => logger.error("Blog Redis connection failed:", err.message));
 
 
 // Routes

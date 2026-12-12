@@ -125,8 +125,17 @@ exports.compressMedia = asyncHandler(async (req, res, next) => {
  * @route   DELETE /api/v1/media/:publicId
  * @access  Private
  */
+const resolvePublicId = (raw) => {
+    const joined = Array.isArray(raw) ? raw.join("/") : String(raw || "");
+    try {
+        return decodeURIComponent(joined);
+    } catch {
+        return joined;
+    }
+};
+
 exports.deleteFile = asyncHandler(async (req, res, next) => {
-    const { publicId } = req.params;
+    const publicId = resolvePublicId(req.params.publicId);
     const resourceType = req.query.type || "image";
 
     if (!isMediaOwner(req, publicId)) {
@@ -148,7 +157,7 @@ exports.deleteFile = asyncHandler(async (req, res, next) => {
  * @access  Private
  */
 exports.getDownloadUrl = asyncHandler(async (req, res, next) => {
-    const { publicId } = req.params;
+    const publicId = resolvePublicId(req.params.publicId);
     const resourceType = req.query.type || "image";
 
     if (!isMediaOwner(req, publicId)) {
@@ -177,7 +186,7 @@ exports.getDownloadUrl = asyncHandler(async (req, res, next) => {
  * @access  Public
  */
 exports.getStreamUrl = asyncHandler(async (req, res, next) => {
-    const { publicId } = req.params;
+    const publicId = resolvePublicId(req.params.publicId);
     const quality = req.query.quality || "auto";
 
     // Generate HLS/DASH streaming URL via Cloudinary

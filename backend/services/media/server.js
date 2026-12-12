@@ -47,11 +47,15 @@ app.get("/ready", async (req, res) => {
 // Error Handling
 app.use(errorHandler);
 
-// Database/Redis Connections
-connectDB();
-connectRedis();
-
+// Database/Redis Connections then Listen
 const PORT = process.env.PORT || 8003;
-app.listen(PORT, () => {
-    logger.info(`Media service is running on port ${PORT}`);
-});
+Promise.all([connectDB(), connectRedis()])
+    .then(() => {
+        app.listen(PORT, () => {
+            logger.info(`Media service is running on port ${PORT}`);
+        });
+    })
+    .catch((err) => {
+        logger.error("Media Service Startup Failed", err);
+        process.exit(1);
+    });
