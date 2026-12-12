@@ -10,8 +10,8 @@ import ReportModal from "@/app/components/ReportModal";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { format } from "date-fns";
 import { safeImageSrc } from "@/lib/media";
+import { safeFormatDate } from "@/lib/date";
 
 export default function ProfilePage() {
     const { username } = useParams();
@@ -314,7 +314,7 @@ export default function ProfilePage() {
                                 </div>
                             )}
                             <div className="flex items-center gap-2">
-                                <Calendar className="w-3.5 h-3.5 text-zinc-500" /> Joined {format(new Date(user.createdAt), "MMMM yyyy")}
+                                <Calendar className="w-3.5 h-3.5 text-zinc-500" /> Joined {safeFormatDate(user.createdAt, "MMMM yyyy", "recently")}
                             </div>
                         </div>
 
@@ -373,7 +373,7 @@ export default function ProfilePage() {
                                                 initialIsSaved={post.isSaved}
                                                 isOwnPost={isOwn}
                                                 onDelete={(deletedId) => setPosts(prev => prev.filter(p => (p._id || p.id) !== deletedId))}
-                                                timestamp={format(new Date(post.createdAt), "MMM d")}
+                                                timestamp={safeFormatDate(post.createdAt, "MMM d")}
                                             />
                                         );
                                     })
@@ -421,7 +421,7 @@ export default function ProfilePage() {
                                                     <p className="text-xs text-zinc-400 line-clamp-2 mt-1">{draft.content}</p>
                                                 </div>
                                                 <span className="text-[11px] text-zinc-500 flex-shrink-0">
-                                                    {draft.createdAt ? format(new Date(draft.createdAt), "MMM d") : ""}
+                                                    {safeFormatDate(draft.createdAt, "MMM d")}
                                                 </span>
                                             </div>
                                             <div className="flex items-center gap-2 pt-2 border-t border-white/[0.06]">
@@ -546,7 +546,7 @@ function LikedPostsTab({ userId }: { userId: string }) {
                     likes={post.likesCount || 0}
                     comments={post.commentsCount || 0}
                     tags={post.tags}
-                    timestamp={post.createdAt ? format(new Date(post.createdAt), "MMM d") : ""}
+                    timestamp={safeFormatDate(post.createdAt, "MMM d")}
                     initialIsLiked
                 />
             ))}

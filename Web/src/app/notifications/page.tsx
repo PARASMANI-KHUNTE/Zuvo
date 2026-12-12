@@ -2,11 +2,11 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { Heart, UserPlus, MessageCircle, BellRing, Settings, Check, Loader2 } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api";
 import { safeImageSrc } from "@/lib/media";
+import { safeFormatDistance } from "@/lib/date";
 
 type NotificationType = "LIKE" | "FOLLOW" | "COMMENT" | "SYSTEM";
 
@@ -352,7 +352,7 @@ export default function NotificationsPage() {
                                     )}
 
                                     <p className="text-[10px] text-zinc-600 font-medium mt-1.5">
-                                        {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
+                                        {safeFormatDistance(notif.createdAt)}
                                     </p>
                                 </div>
 

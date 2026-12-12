@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
 import apiClient, { refreshAccessToken } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
 
@@ -87,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
     }, []);
 
-    const checkAuth = async () => {
+    const checkAuth = useCallback(async () => {
         // Prevent strictly concurrent checkAuth calls (e.g. React Strict Mode double-mounts)
         if (authPromiseRef.current) return authPromiseRef.current;
 
@@ -130,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         authPromiseRef.current = executeAuth();
         return authPromiseRef.current;
-    };
+    }, [toast]);
 
     const login = (userData: User, token: string) => {
         tokenRef.current = token;
@@ -149,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     useEffect(() => {
         checkAuth();
-    }, []);
+    }, [checkAuth]);
 
     return (
         <AuthContext.Provider value={{

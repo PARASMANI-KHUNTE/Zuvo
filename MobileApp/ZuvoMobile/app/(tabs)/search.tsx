@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   RefreshControl,
   ScrollView,
@@ -13,15 +12,18 @@ import {
 import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../utils/api';
 import { ZuvoTheme } from '@/constants/theme';
 import { excerpt, timeAgo } from '../../utils/format';
 import { safeImageUri } from '../../utils/media';
+import { SkeletonLoader } from '../../components/SkeletonLoader';
 
 type SearchTab = 'posts' | 'users';
 
 export default function SearchScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const [searchType, setSearchType] = useState<SearchTab>('posts');
   const [results, setResults] = useState<any[]>([]);
@@ -107,7 +109,7 @@ export default function SearchScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <StatusBar style="light" />
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Explore</Text>
@@ -152,7 +154,7 @@ export default function SearchScreen() {
         }>
         {query.trim().length >= 2 ? (
           loading ? (
-            <ActivityIndicator style={{ marginTop: 40 }} color={ZuvoTheme.primary} />
+            <SkeletonLoader count={3} />
           ) : searchError ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>{searchError}</Text>
@@ -215,7 +217,7 @@ export default function SearchScreen() {
           <>
             <Text style={styles.sectionTitle}>Trending Topics</Text>
             {discoveryLoading ? (
-              <ActivityIndicator style={{ marginVertical: 16 }} color={ZuvoTheme.primary} />
+              <SkeletonLoader count={2} />
             ) : trending.length === 0 ? (
               <Text style={styles.mutedText}>No trending topics yet.</Text>
             ) : (
@@ -283,7 +285,7 @@ export default function SearchScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: ZuvoTheme.background, paddingTop: 56 },
+  container: { flex: 1, backgroundColor: ZuvoTheme.background },
   header: { paddingHorizontal: 20, paddingBottom: 14, borderBottomWidth: 1, borderColor: ZuvoTheme.border, gap: 12 },
   headerTitle: { color: ZuvoTheme.primary, fontSize: 24, fontWeight: 'bold' },
   searchBar: {

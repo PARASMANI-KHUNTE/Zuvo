@@ -65,11 +65,11 @@ export const FeedPostCard = React.memo(function FeedPostCard({ item }: { item: F
 
       <View style={styles.postStats}>
         <View style={styles.postStat}>
-          <Ionicons name="heart-outline" size={15} color="#94A3B8" />
+          <Ionicons name="heart-outline" size={15} color={ZuvoTheme.secondary} />
           <Text style={styles.postStatText}>{item.likesCount || 0}</Text>
         </View>
         <View style={styles.postStat}>
-          <Ionicons name="chatbubble-outline" size={14} color="#94A3B8" />
+          <Ionicons name="chatbubble-outline" size={14} color={ZuvoTheme.secondary} />
           <Text style={styles.postStatText}>{item.commentsCount || 0}</Text>
         </View>
       </View>
@@ -105,8 +105,8 @@ const styles = StyleSheet.create({
   postContent: { color: ZuvoTheme.secondary, fontSize: 14, lineHeight: 20, marginBottom: 10 },
   postImage: { width: '100%', height: 190, borderRadius: 14, marginBottom: 10 },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  tagText: { color: '#60A5FA', fontSize: 12, fontWeight: '500' },
+  tagText: { color: ZuvoTheme.accent, fontSize: 12, fontWeight: '500' },
   postStats: { flexDirection: 'row', gap: 18, paddingTop: 6, borderTopWidth: 1, borderColor: ZuvoTheme.border },
   postStat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  postStatText: { color: '#94A3B8', fontSize: 12 },
+  postStatText: { color: ZuvoTheme.secondary, fontSize: 12 },
 });

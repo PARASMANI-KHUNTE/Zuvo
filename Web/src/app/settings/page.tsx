@@ -12,6 +12,9 @@ import { useConfirm } from "@/context/ConfirmationContext";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import { safeImageSrc } from "@/lib/media";
+import { uploadMediaFile } from "@/lib/mediaUpload";
+import BlockedUsersPanel from "@/app/components/settings/BlockedUsersPanel";
+import NotificationPrefsPanel from "@/app/components/settings/NotificationPrefsPanel";
 import imageCompression from "browser-image-compression";
 
 const compressImage = async (file: File): Promise<File> => {
@@ -126,13 +129,8 @@ export default function SettingsPage() {
 
         try {
             const compressed = await compressImage(file);
-            const formDataMedia = new FormData();
-            formDataMedia.append("file", compressed);
-            const uploadRes = await apiClient.post("/media/upload", formDataMedia, {
-                headers: { "Content-Type": "multipart/form-data" }
-            });
-
-            const avatarUrl = uploadRes.data.data.url;
+            const uploaded = await uploadMediaFile(compressed);
+            const avatarUrl = uploaded.url;
             await apiClient.put("/auth/profile", { avatar: avatarUrl });
 
             setUser({ ...user, avatar: avatarUrl });
@@ -153,13 +151,8 @@ export default function SettingsPage() {
 
         try {
             const compressed = await compressImage(file);
-            const formDataMedia = new FormData();
-            formDataMedia.append("file", compressed);
-            const uploadRes = await apiClient.post("/media/upload", formDataMedia, {
-                headers: { "Content-Type": "multipart/form-data" }
-            });
-
-            const bannerUrl = uploadRes.data.data.url;
+            const uploaded = await uploadMediaFile(compressed);
+            const bannerUrl = uploaded.url;
             await apiClient.put("/auth/profile", { banner: bannerUrl });
 
             setUser({ ...user, banner: bannerUrl });
@@ -265,7 +258,7 @@ export default function SettingsPage() {
             <div className="flex-1 w-full space-y-6">
 
                 {activeTab === "account" && (
-                    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                    <div className="space-y-6">
                         <div className="bg-[#111113]/80 backdrop-blur-xl overflow-hidden rounded-xl border border-white/[0.08] relative">
                             <div className="h-36 sm:h-44 w-full relative group bg-zinc-900">
                                 {safeImageSrc(user?.banner, "") ? (
@@ -415,7 +408,7 @@ export default function SettingsPage() {
 
 
                                     {status && (
-                                        <div className={`p-4 rounded-2xl flex items-center gap-3 text-sm animate-in zoom-in-95 duration-300 ${status.type === 'success' ? 'bg-green-500/10 text-green-500 border border-green-500/20' : 'bg-red-500/10 text-red-500 border border-red-500/20'}`}>
+                                        <div className={`p-4 rounded-2xl flex items-center gap-3 text-sm transition-all duration-300 ${status.type === 'success' ? 'bg-green-500/10 text-green-500 border border-green-500/20' : 'bg-red-500/10 text-red-500 border border-red-500/20'}`}>
                                             {status.type === 'success' ? <CheckCircle2 className="w-5 h-5 font-bold" /> : <AlertCircle className="w-5 h-5 font-bold" />}
                                             <span className="font-bold">{status.message}</span>
                                         </div>
@@ -487,7 +480,7 @@ export default function SettingsPage() {
                 )}
 
                 {activeTab === "privacy" && (
-                    <div className="glass-panel p-8 rounded-2xl border border-white/5 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                    <div className="glass-panel p-8 rounded-2xl border border-white/5 space-y-6">
                         <h2 className="text-lg font-bold text-white border-b border-white/10 pb-4 mb-6">Privacy & Security</h2>
                         <div className="space-y-4">
                             <div className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/5 hover:bg-white/10 transition-colors">
@@ -496,10 +489,14 @@ export default function SettingsPage() {
                                     <p className="text-xs text-slate-500">Only people you approve can see your posts.</p>
                                 </div>
                                 <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={Boolean(formData.isPrivate)}
+                                    aria-label="Private Account"
                                     onClick={() => handleSavePrivacy(!formData.isPrivate)}
-                                    className={`w-12 h-6 rounded-full relative transition-colors duration-300 ${formData.isPrivate ? 'bg-accent shadow-neon-pink' : 'bg-slate-700'}`}
+                                    className={`w-12 h-6 rounded-full relative transition-colors duration-300 ${formData.isPrivate ? "bg-emerald-500" : "bg-slate-700"}`}
                                 >
-                                    <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all duration-300 ${formData.isPrivate ? 'right-1' : 'left-1'}`} />
+                                    <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all duration-300 ${formData.isPrivate ? "right-1" : "left-1"}`} />
                                 </button>
                             </div>
                             <div className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/5">
@@ -521,191 +518,10 @@ export default function SettingsPage() {
                 )}
 
                 {activeTab === "notifications" && (
-                    <NotificationPreferences />
+                    <NotificationPrefsPanel />
                 )}
 
             </div>
-        </div>
-    );
-}
-
-const NOTIFICATION_KEYS = ["email", "push", "in_app", "dm"] as const;
-const NOTIFICATION_LABELS: Record<string, string> = {
-    email: "Email Notifications",
-    push: "Push Notifications",
-    in_app: "In-app Badges",
-    dm: "Direct Messages",
-};
-
-function NotificationPreferences() {
-    const { toast } = useToast();
-    const [prefs, setPrefs] = useState<Record<string, boolean>>({
-        email: true,
-        push: true,
-        in_app: true,
-        dm: true,
-    });
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        const fetchPrefs = async () => {
-            try {
-                const res = await apiClient.get("/notifications/preferences");
-                if (res.data.success) {
-                    setPrefs(res.data.data || prefs);
-                }
-            } catch {
-                // ignore
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchPrefs();
-    }, []);
-
-    const togglePref = async (key: string) => {
-        const newVal = !prefs[key];
-        setPrefs(prev => ({ ...prev, [key]: newVal }));
-        try {
-            await apiClient.put("/notifications/preferences", { [key]: newVal });
-            toast("Notification preference updated", "success");
-        } catch {
-            setPrefs(prev => ({ ...prev, [key]: !newVal }));
-            toast("Failed to update preference", "error");
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className="glass-panel p-8 rounded-2xl border border-white/5 flex items-center justify-center min-h-[200px]">
-                <Loader2 className="w-6 h-6 text-primary animate-spin" />
-            </div>
-        );
-    }
-
-    return (
-        <div className="glass-panel p-8 rounded-2xl border border-white/5 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <h2 className="text-lg font-bold text-white border-b border-white/10 pb-4 mb-6">Notification Preferences</h2>
-            <div className="space-y-4">
-                {NOTIFICATION_KEYS.map(key => (
-                    <div key={key} className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/5 hover:bg-white/10 transition-colors">
-                        <p className="font-bold text-slate-200">{NOTIFICATION_LABELS[key]}</p>
-                        <button
-                            type="button"
-                            onClick={() => togglePref(key)}
-                            className={`w-12 h-6 rounded-full relative transition-colors duration-300 ${prefs[key] ? 'bg-accent shadow-neon-pink' : 'bg-slate-700'}`}
-                        >
-                            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all duration-300 ${prefs[key] ? 'right-1' : 'left-1'}`} />
-                        </button>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function BlockedUsersPanel() {
-    const { toast } = useToast();
-    const [items, setItems] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    const loadSafetyList = async () => {
-        setLoading(true);
-        try {
-            const res = await apiClient.get("/interactions/blocked");
-            setItems(Array.isArray(res.data?.data) ? res.data.data : []);
-        } catch {
-            // non-blocking
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        loadSafetyList();
-    }, []);
-
-    const handleUnblock = async (userId: string) => {
-        try {
-            await apiClient.post("/interactions/block", { userId });
-            setItems(prev => prev.filter(i => String(i.following) !== String(userId)));
-            toast("User unblocked", "success");
-        } catch {
-            toast("Failed to unblock user", "error");
-        }
-    };
-
-    const handleUnmute = async (userId: string) => {
-        try {
-            await apiClient.post("/interactions/mute", { userId });
-            setItems(prev => prev.map(i => String(i.following) === String(userId) ? { ...i, muted: false } : i).filter(i => i.status === "blocked" || i.muted));
-            toast("User unmuted", "info");
-        } catch {
-            toast("Failed to unmute user", "error");
-        }
-    };
-
-    return (
-        <div className="pt-6 border-t border-white/10 space-y-3">
-            <div>
-                <h3 className="text-sm font-semibold text-white">Blocked & Muted Accounts</h3>
-                <p className="text-xs text-slate-400">Manage people you have blocked or muted from your feed.</p>
-            </div>
-
-            {loading ? (
-                <div className="py-6 flex justify-center">
-                    <Loader2 className="w-5 h-5 text-zinc-400 animate-spin" />
-                </div>
-            ) : items.length === 0 ? (
-                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.06] text-xs text-zinc-400">
-                    You have not blocked or muted any accounts.
-                </div>
-            ) : (
-                <div className="space-y-2">
-                    {items.map((entry) => {
-                        const targetId = String(entry.following);
-                        const profile = entry.user;
-                        const isBlocked = entry.status === "blocked";
-                        return (
-                            <div key={entry._id || targetId} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/[0.08]">
-                                <div className="flex items-center gap-3 min-w-0">
-                                    <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-800 relative flex-shrink-0">
-                                        <Image
-                                            src={safeImageSrc(profile?.avatar, `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile?.username || targetId}`)}
-                                            alt={profile?.username || "User"}
-                                            fill
-                                            unoptimized
-                                            className="object-cover"
-                                        />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-medium text-white truncate">
-                                            {profile?.name || profile?.username || targetId}
-                                        </p>
-                                        <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
-                                            {profile?.username && <span>@{profile.username}</span>}
-                                            {isBlocked && <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">Blocked</span>}
-                                            {entry.muted && <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">Muted</span>}
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-2 flex-shrink-0">
-                                    {entry.muted && (
-                                        <button type="button" onClick={() => handleUnmute(targetId)} className="btn-secondary !text-[11px] !py-1 !px-2.5">
-                                            Unmute
-                                        </button>
-                                    )}
-                                    {isBlocked && (
-                                        <button type="button" onClick={() => handleUnblock(targetId)} className="btn-secondary !text-[11px] !py-1 !px-2.5 text-rose-300">
-                                            Unblock
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
         </div>
     );
 }

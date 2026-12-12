@@ -87,7 +87,7 @@ function CallbackContent() {
                 {status === "loading" && <Loader2 className="w-12 h-12 text-primary animate-spin" />}
 
                 {status === "success" && (
-                    <div className="w-16 h-16 rounded-full bg-green-500/20 flex items-center justify-center text-green-500 shadow-neon-cyan animate-bounce">
+                    <div className="w-16 h-16 rounded-full bg-green-500/20 flex items-center justify-center text-green-500 shadow-lg shadow-emerald-500/20 animate-bounce">
                         <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                         </svg>
@@ -111,7 +111,7 @@ function CallbackContent() {
 
                 {status === "loading" && (
                     <div className="w-full bg-white/5 h-1 rounded-full overflow-hidden mt-2">
-                        <div className="bg-primary h-full animate-progress-buffer" style={{ width: '40%' }}></div>
+                        <div className="bg-primary h-full animate-pulse" style={{ width: '40%' }}></div>
                     </div>
                 )}
             </div>

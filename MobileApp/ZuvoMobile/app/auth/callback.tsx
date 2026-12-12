@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { View, ActivityIndicator, Text, StyleSheet } from 'react-native';
 import { useRouter, useLocalSearchParams, Href } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
+import { ZuvoTheme } from '@/constants/theme';
 
 export default function AuthCallback() {
     const { token, refreshToken, error } = useLocalSearchParams();
@@ -34,7 +35,7 @@ export default function AuthCallback() {
 
     return (
         <View style={styles.container}>
-            <ActivityIndicator size="large" color="#3B82F6" />
+            <ActivityIndicator size="large" color={ZuvoTheme.primary} />
             <Text style={styles.text}>Finalizing login...</Text>
         </View>
     );
@@ -43,13 +44,13 @@ export default function AuthCallback() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0F172A',
+        backgroundColor: ZuvoTheme.background,
         alignItems: 'center',
         justifyContent: 'center',
     },
     text: {
         marginTop: 20,
-        color: '#F8FAFC',
+        color: ZuvoTheme.primary,
         fontSize: 16,
     }
 });

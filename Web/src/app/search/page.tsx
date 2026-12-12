@@ -6,10 +6,10 @@ import { Search, Users, Image as ImageIcon, LayoutGrid, Filter, Heart, MessageCi
 import { motion } from "framer-motion";
 import PostCard from "@/app/components/PostCard";
 
-import { format } from "date-fns";
 import apiClient from "@/lib/api";
 import Link from "next/link";
 import { safeImageSrc } from "@/lib/media";
+import { safeFormatDate } from "@/lib/date";
 
 function SearchResults() {
     const searchParams = useSearchParams();
@@ -171,7 +171,7 @@ function SearchResults() {
                                         image={post.image !== "no-photo.jpg" ? post.image : undefined}
                                         media={post.media}
                                         tags={post.tags}
-                                        timestamp={format(new Date(post.createdAt), "MMM d, yyyy")}
+                                        timestamp={safeFormatDate(post.createdAt, "MMM d, yyyy")}
                                         likes={post.likesCount || 0}
                                         comments={post.commentsCount || 0}
                                         initialIsLiked={post.isLiked}

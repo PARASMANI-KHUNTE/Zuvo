@@ -76,7 +76,7 @@ export default function OnboardingPage() {
 
                 <div className="text-center space-y-4">
                     <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-primary/10 mb-2">
-                        <Sparkles className="w-8 h-8 text-primary shadow-neon-cyan" />
+                        <Sparkles className="w-8 h-8 text-primary" />
                     </div>
                     <h1 className="text-4xl font-extrabold tracking-tight">Final Step!</h1>
                     <p className="text-slate-400">Welcome to Zuvo, <span className="text-white font-semibold">{user.name}</span>. Choose a unique username to represent you in the decentralized world.</p>
@@ -133,7 +133,7 @@ export default function OnboardingPage() {
                         <button
                             type="submit"
                             disabled={loading || status !== "available"}
-                            className="btn-primary w-full flex items-center justify-center gap-3 group h-[60px] font-bold text-lg disabled:opacity-50 disabled:cursor-not-allowed shadow-neon-cyan/20"
+                            className="btn-primary w-full flex items-center justify-center gap-3 group h-[60px] font-bold text-lg disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
                         >
                             {loading ? (
                                 <Loader2 className="w-6 h-6 animate-spin" />

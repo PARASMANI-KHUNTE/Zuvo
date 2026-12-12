@@ -1,5 +1,6 @@
 import React from 'react';
 import { Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { ZuvoTheme } from '@/constants/theme';
 
 interface MarkdownProps {
   content?: string | null;
@@ -209,12 +210,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   paragraph: {
-    color: '#CBD5E1',
+    color: ZuvoTheme.accent,
     fontSize: 16,
     lineHeight: 25,
   },
   heading: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontWeight: '700',
   },
   heading1: {
@@ -231,47 +232,47 @@ const styles = StyleSheet.create({
   },
   bold: {
     fontWeight: '700',
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
   },
   italic: {
     fontStyle: 'italic',
   },
   strike: {
     textDecorationLine: 'line-through',
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
   },
   code: {
     fontFamily: 'monospace',
-    backgroundColor: '#1E293B',
-    color: '#F472B6',
+    backgroundColor: ZuvoTheme.surfaceElevated,
+    color: ZuvoTheme.accent,
     paddingHorizontal: 4,
     borderRadius: 4,
   },
   link: {
-    color: '#60A5FA',
+    color: ZuvoTheme.primary,
     textDecorationLine: 'underline',
   },
   codeBlock: {
-    backgroundColor: '#0B1120',
+    backgroundColor: ZuvoTheme.surface,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: ZuvoTheme.borderStrong,
     borderRadius: 12,
     padding: 14,
   },
   codeBlockText: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontFamily: 'monospace',
     fontSize: 13,
     lineHeight: 20,
   },
   quote: {
     borderLeftWidth: 3,
-    borderLeftColor: '#3B82F6',
+    borderLeftColor: ZuvoTheme.primary,
     paddingLeft: 12,
     paddingVertical: 4,
   },
   quoteText: {
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontSize: 15,
     lineHeight: 23,
     fontStyle: 'italic',
@@ -285,7 +286,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   listMarker: {
-    color: '#60A5FA',
+    color: ZuvoTheme.primary,
     fontSize: 16,
     lineHeight: 24,
     fontWeight: '700',
@@ -293,19 +294,19 @@ const styles = StyleSheet.create({
   },
   listText: {
     flex: 1,
-    color: '#CBD5E1',
+    color: ZuvoTheme.accent,
     fontSize: 16,
     lineHeight: 24,
   },
   hr: {
     height: 1,
-    backgroundColor: '#334155',
+    backgroundColor: ZuvoTheme.borderStrong,
     marginVertical: 4,
   },
   image: {
     width: '100%',
     height: 220,
     borderRadius: 14,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
   },
 });

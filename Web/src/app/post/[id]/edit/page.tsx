@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
+import { uploadMediaFile } from "@/lib/mediaUpload";
 import Image from "next/image";
 
 const SUGGESTED_TAGS = ["tech", "ai", "web3", "design", "lifestyle", "coding", "art"];
@@ -64,7 +65,7 @@ export default function EditPostPage() {
         loadPost();
 
         return () => abortController.abort();
-    }, [postId, authLoading, isAuthenticated]);
+    }, [postId, authLoading, isAuthenticated, router, toast, user?._id, user?.id]);
 
     const handleAddTag = (e: React.KeyboardEvent) => {
         if (e.key === "Enter" && tagInput.trim()) {
@@ -112,17 +113,8 @@ export default function EditPostPage() {
 
         try {
             if (newFile) {
-                const formData = new FormData();
-                formData.append("file", newFile);
-                const uploadRes = await apiClient.post("/media/upload", formData, {
-                    headers: { "Content-Type": "multipart/form-data" }
-                });
-                const { url, publicId } = uploadRes.data.data;
-                let mediaType = "document";
-                if (newFile.type.startsWith("image/")) mediaType = "image";
-                else if (newFile.type.startsWith("video/")) mediaType = "video";
-                else if (newFile.type.startsWith("audio/")) mediaType = "audio";
-                uploadedMedia.push({ url, type: mediaType, publicId });
+                const uploaded = await uploadMediaFile(newFile);
+                uploadedMedia.push({ url: uploaded.url, type: uploaded.type, publicId: uploaded.publicId });
             }
 
             const payload: any = { title, content, tags };

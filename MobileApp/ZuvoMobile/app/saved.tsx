@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../utils/api';
 import { ZuvoTheme } from '@/constants/theme';
 import { FeedPostCard, FeedPostItem } from '../components/FeedPostCard';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 
 export default function SavedBookmarksScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [posts, setPosts] = useState<FeedPostItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -45,7 +48,7 @@ export default function SavedBookmarksScreen() {
   }, [loadSaved]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <StatusBar style="light" />
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()}>
@@ -58,8 +61,8 @@ export default function SavedBookmarksScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={ZuvoTheme.primary} />
+        <View style={styles.list}>
+          <SkeletonLoader count={3} />
         </View>
       ) : (
         <FlatList
@@ -83,7 +86,7 @@ export default function SavedBookmarksScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: ZuvoTheme.background, paddingTop: 52 },
+  container: { flex: 1, backgroundColor: ZuvoTheme.background },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

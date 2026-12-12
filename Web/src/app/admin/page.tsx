@@ -86,7 +86,7 @@ export default function AdminDashboardPage() {
                 const res = await apiClient.get("/feed/admin/config");
                 const cfg = res.data?.data;
                 if (cfg) {
-                    setWeights(cfg.weights || weights);
+                    setWeights((prev) => cfg.weights || prev);
                     setPinnedInput((cfg.pinnedPostIds || []).join(", "));
                     setSuppressedInput((cfg.suppressedTags || []).join(", "));
                 }
@@ -105,7 +105,7 @@ export default function AdminDashboardPage() {
         if (!authLoading && user?.role === "admin") {
             loadTabData(tab);
         }
-    }, [authLoading, user, tab]);
+    }, [authLoading, user, tab, loadTabData]);
 
     if (authLoading) {
         return <div className="min-h-screen pt-24 text-center text-zinc-400">Checking permissions...</div>;

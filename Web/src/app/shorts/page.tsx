@@ -98,7 +98,7 @@ export default function ShortsPage() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [toast]);
 
     useEffect(() => {
         if (!authLoading && !isAuthenticated) {
