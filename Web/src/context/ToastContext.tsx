@@ -57,7 +57,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         setTimeout(() => {
             setToasts(prev => prev.filter(t => t.id !== id));
         }, 4000);
-    }, []);
+    }, [playNotificationSound]);
 
     const dismiss = useCallback((id: string) => {
         setToasts(prev => prev.filter(t => t.id !== id));
@@ -72,12 +72,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 {toasts.map((t) => (
                     <div
                         key={t.id}
-                        className={`pointer-events-auto glass-panel border ${BG[t.type]} rounded-xl px-4 py-3 flex items-start gap-3 shadow-xl animate-in slide-in-from-right-5 fade-in duration-300`}
+                        className={`pointer-events-auto glass-panel border ${BG[t.type]} rounded-xl px-4 py-3 flex items-start gap-3 shadow-xl transition-all duration-300`}
                     >
                         {ICONS[t.type]}
                         <p className="text-sm text-slate-200 flex-1 leading-snug">{t.message}</p>
                         <button
+                            type="button"
                             onClick={() => dismiss(t.id)}
+                            aria-label="Dismiss notification"
                             className="text-slate-500 hover:text-white transition-colors flex-shrink-0"
                         >
                             <X className="w-3.5 h-3.5" />

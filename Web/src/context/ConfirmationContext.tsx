@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -32,20 +32,29 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
         });
     }, []);
 
-    const handleClose = (result: boolean) => {
+    const handleClose = useCallback((result: boolean) => {
         setIsOpen(false);
         // Wait for exit animation to finish before resolving if possible, 
         // but here we resolve immediately and let animation happen
         if (resolver) resolver(result);
         setResolver(null);
-    };
+    }, [resolver]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") handleClose(false);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [isOpen, handleClose]);
 
     return (
         <ConfirmationContext.Provider value={{ confirm }}>
             {children}
             <AnimatePresence>
                 {isOpen && options && (
-                    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+                    <div className="fixed inset-0 z-[110] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={options.title}>
                         {/* Backdrop */}
                         <motion.div
                             initial={{ opacity: 0 }}
@@ -70,7 +79,7 @@ export function ConfirmationProvider({ children }: { children: React.ReactNode }
                                     <h3 className="text-xl font-bold text-white tracking-tight">{options.title}</h3>
                                     <p className="text-slate-400 text-sm leading-relaxed">{options.message}</p>
                                 </div>
-                                <button onClick={() => handleClose(false)} className="p-1 text-slate-500 hover:text-white transition-colors">
+                                <button type="button" onClick={() => handleClose(false)} aria-label="Close confirmation dialog" className="p-1 text-slate-500 hover:text-white transition-colors">
                                     <X className="w-5 h-5" />
                                 </button>
                             </div>

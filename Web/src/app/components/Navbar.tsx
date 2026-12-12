@@ -20,13 +20,31 @@ export default function Navbar() {
     const { toast } = useToast();
     const [unread, setUnread] = useState(0);
     const controls = useAnimation();
+    const searchInputRef = React.useRef<HTMLInputElement>(null);
 
-    const shake = async () => {
+    const shake = React.useCallback(async () => {
         await controls.start({
             rotate: [0, -8, 8, -8, 8, 0],
             transition: { duration: 0.4 }
         });
-    };
+    }, [controls]);
+
+    React.useEffect(() => {
+        const onGlobalKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+            const target = e.target as HTMLElement | null;
+            const tag = target?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+                return;
+            }
+            if (searchInputRef.current && searchInputRef.current.offsetParent !== null) {
+                e.preventDefault();
+                searchInputRef.current.focus();
+            }
+        };
+        window.addEventListener("keydown", onGlobalKeyDown);
+        return () => window.removeEventListener("keydown", onGlobalKeyDown);
+    }, []);
 
     React.useEffect(() => {
         if (!isAuthenticated) {
@@ -67,7 +85,7 @@ export default function Navbar() {
             socket.off("notification", onNotification);
             socket.off("notification_count", onNotificationCount);
         };
-    }, [socket]);
+    }, [socket, shake]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === "Enter" && query.trim()) {
@@ -99,11 +117,13 @@ export default function Navbar() {
                         <Search className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" />
                     )}
                     <input
+                        ref={searchInputRef}
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         onKeyDown={handleKeyDown}
                         placeholder="Search posts, tags, or creators..."
+                        aria-label="Search posts, tags, or creators"
                         className="bg-transparent border-none outline-none text-xs w-full placeholder:text-zinc-500 text-zinc-200"
                     />
                     <kbd className="hidden lg:inline-flex items-center text-[10px] text-zinc-500 bg-white/[0.04] border border-white/[0.08] px-1.5 py-0.5 rounded font-mono">
@@ -148,6 +168,7 @@ export default function Navbar() {
                                 href={`/profile/${user?.username}`}
                                 className="flex items-center gap-2 p-1 rounded-full hover:bg-white/[0.06] transition-colors"
                                 title="My Profile"
+                                aria-label="My Profile"
                             >
                                 <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/10 overflow-hidden relative">
                                     <Image src={userAvatar} alt="profile" fill unoptimized className="object-cover" />
@@ -191,6 +212,7 @@ const NavIconLink = React.memo(function NavIconLink({
         <Link
             href={href}
             title={title}
+            aria-label={title}
             onClick={onClick}
             className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors flex items-center justify-center"
         >

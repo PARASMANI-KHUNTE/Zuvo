@@ -1,10 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl, ActivityIndicator } from 'react-native';
 import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { ZuvoTheme } from '@/constants/theme';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import { timeAgo } from '../utils/format';
 import { safeImageUri } from '../utils/media';
 
@@ -32,10 +36,10 @@ const typeIcon = (type: NotificationType) => {
 
 const typeColor = (type: NotificationType) => {
   switch (type) {
-    case 'LIKE': return '#F43F5E';
-    case 'FOLLOW': return '#3B82F6';
-    case 'COMMENT': return '#10B981';
-    default: return '#8B5CF6';
+    case 'LIKE': return ZuvoTheme.danger;
+    case 'FOLLOW': return ZuvoTheme.info;
+    case 'COMMENT': return ZuvoTheme.success;
+    default: return ZuvoTheme.accent;
   }
 };
 
@@ -52,7 +56,9 @@ const buildMessage = (notif: NotificationItem) => {
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [filterType, setFilterType] = useState<'ALL' | 'LIKE' | 'FOLLOW' | 'COMMENT'>('ALL');
   const [followRequests, setFollowRequests] = useState<any[]>([]);
@@ -162,7 +168,7 @@ export default function NotificationsScreen() {
       setFollowMap(prev => ({ ...prev, [actorId]: status }));
     } catch {
       setFollowMap(prev => ({ ...prev, [actorId]: 'none' }));
-      Alert.alert('Error', 'Could not follow user.');
+      showToast('Could not follow user.', 'error');
     }
   };
 
@@ -192,10 +198,10 @@ export default function NotificationsScreen() {
               paddingHorizontal: 10,
               paddingVertical: 5,
               borderRadius: 8,
-              backgroundColor: followState && followState !== 'none' ? '#334155' : '#3B82F6',
+              backgroundColor: followState && followState !== 'none' ? ZuvoTheme.surfaceElevated : ZuvoTheme.primary,
             }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>
+            <Text style={{ color: followState && followState !== 'none' ? ZuvoTheme.secondary : ZuvoTheme.primaryForeground, fontSize: 11, fontWeight: '600' }}>
               {followState === 'following' ? 'Following' : followState === 'requested' ? 'Requested' : 'Follow Back'}
             </Text>
           </TouchableOpacity>
@@ -212,13 +218,13 @@ export default function NotificationsScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 24) }]}>
         <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
+          <Ionicons name="arrow-back" size={22} color={ZuvoTheme.primary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Notifications</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={markAllRead}>
-          <Ionicons name="checkmark-done" size={22} color="#3B82F6" />
+          <Ionicons name="checkmark-done" size={22} color={ZuvoTheme.primary} />
         </TouchableOpacity>
       </View>
 
@@ -231,31 +237,34 @@ export default function NotificationsScreen() {
               paddingHorizontal: 12,
               paddingVertical: 6,
               borderRadius: 14,
-              backgroundColor: filterType === t ? '#3B82F6' : '#1E293B',
+              backgroundColor: filterType === t ? ZuvoTheme.primary : ZuvoTheme.surfaceSubtle,
+              borderWidth: 1,
+              borderColor: filterType === t ? ZuvoTheme.primary : ZuvoTheme.border,
             }}
           >
-            <Text style={{ color: '#F8FAFC', fontSize: 11, fontWeight: '700' }}>{t}</Text>
+            <Text style={{ color: filterType === t ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary, fontSize: 11, fontWeight: '700' }}>{t}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
       {followRequests.length > 0 ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}>
-          <Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '600' }}>Follow Requests ({followRequests.length})</Text>
+          <Text style={{ color: ZuvoTheme.secondary, fontSize: 12, fontWeight: '600' }}>Follow Requests ({followRequests.length})</Text>
           {followRequests.map((reqItem: any) => {
             const reqId = reqItem.id || reqItem._id;
             const reqUser = reqItem.user || reqItem.follower;
             return (
-              <View key={reqId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E293B', padding: 10, borderRadius: 10 }}>
-                <Text style={{ color: '#F8FAFC', fontSize: 13 }}>{reqUser?.name || reqUser?.username || 'User'}</Text>
+              <View key={reqId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: ZuvoTheme.surface, borderWidth: 1, borderColor: ZuvoTheme.border, padding: 10, borderRadius: 10 }}>
+                <Text style={{ color: ZuvoTheme.primary, fontSize: 13 }}>{reqUser?.name || reqUser?.username || 'User'}</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TouchableOpacity
                     onPress={async () => {
                       try {
                         await api.put(`/api/v1/interactions/relationships/requests/${reqId}/accept`);
                         setFollowRequests(prev => prev.filter(r => (r.id || r._id) !== reqId));
+                        showToast('Follow request accepted', 'success');
                       } catch {
-                        Alert.alert('Error', 'Could not accept follow request.');
+                        showToast('Could not accept follow request.', 'error');
                       }
                     }}
                     style={{ backgroundColor: '#065f46', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
@@ -267,8 +276,9 @@ export default function NotificationsScreen() {
                       try {
                         await api.put(`/api/v1/interactions/relationships/requests/${reqId}/reject`);
                         setFollowRequests(prev => prev.filter(r => (r.id || r._id) !== reqId));
+                        showToast('Follow request declined', 'info');
                       } catch {
-                        Alert.alert('Error', 'Could not decline follow request.');
+                        showToast('Could not decline follow request.', 'error');
                       }
                     }}
                     style={{ backgroundColor: '#7f1d1d', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
@@ -283,12 +293,12 @@ export default function NotificationsScreen() {
       ) : null}
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+        <View style={styles.list}>
+          <SkeletonLoader count={4} />
         </View>
       ) : error ? (
         <View style={styles.center}>
-          <Ionicons name="cloud-offline-outline" size={44} color="#334155" />
+          <Ionicons name="cloud-offline-outline" size={44} color={ZuvoTheme.muted} />
           <Text style={styles.errorText}>{error}</Text>
           <TouchableOpacity style={styles.retryBtn} onPress={() => fetchNotifications()}>
             <Text style={styles.retryBtnText}>Retry</Text>
@@ -301,26 +311,26 @@ export default function NotificationsScreen() {
           renderItem={renderItem}
           contentContainerStyle={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => fetchNotifications(true, 1)} tintColor="#3B82F6" colors={['#3B82F6']} />
+            <RefreshControl refreshing={refreshing} onRefresh={() => fetchNotifications(true, 1)} tintColor={ZuvoTheme.primary} colors={[ZuvoTheme.primary]} />
           }
           ListFooterComponent={
             hasMore ? (
               <TouchableOpacity
                 onPress={() => !loadingMore && fetchNotifications(false, page + 1)}
                 disabled={loadingMore}
-                style={{ alignSelf: 'center', marginTop: 8, marginBottom: 24, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 12, backgroundColor: '#1E293B' }}
+                style={{ alignSelf: 'center', marginTop: 8, marginBottom: 24, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 12, backgroundColor: ZuvoTheme.surfaceSubtle, borderWidth: 1, borderColor: ZuvoTheme.borderStrong }}
               >
                 {loadingMore ? (
-                  <ActivityIndicator size="small" color="#3B82F6" />
+                  <ActivityIndicator size="small" color={ZuvoTheme.primary} />
                 ) : (
-                  <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '600' }}>Load More</Text>
+                  <Text style={{ color: ZuvoTheme.primary, fontSize: 12, fontWeight: '600' }}>Load More</Text>
                 )}
               </TouchableOpacity>
             ) : null
           }
           ListEmptyComponent={
             <View style={styles.center}>
-              <Ionicons name="notifications-off-outline" size={48} color="#334155" />
+              <Ionicons name="notifications-off-outline" size={48} color={ZuvoTheme.muted} />
               <Text style={styles.emptyTitle}>No notifications yet</Text>
               <Text style={styles.emptySub}>Likes, comments and new followers will land here.</Text>
             </View>
@@ -334,28 +344,29 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: ZuvoTheme.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 60,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: ZuvoTheme.border,
   },
   headerBtn: {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   headerTitle: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 16,
     fontWeight: '700',
   },
@@ -367,16 +378,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surface,
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#33415550',
+    borderColor: ZuvoTheme.border,
   },
   itemUnread: {
-    borderColor: '#3B82F650',
-    backgroundColor: '#1E293B',
+    borderColor: ZuvoTheme.borderStrong,
+    backgroundColor: ZuvoTheme.surfaceSubtle,
   },
   iconBubble: {
     width: 38,
@@ -389,12 +400,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   itemText: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontSize: 14,
     lineHeight: 20,
   },
   itemTime: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 12,
     marginTop: 3,
   },
@@ -407,7 +418,7 @@ const styles = StyleSheet.create({
     width: 9,
     height: 9,
     borderRadius: 5,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
   },
   center: {
     flex: 1,
@@ -417,7 +428,7 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   errorText: {
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontSize: 14,
     textAlign: 'center',
     marginTop: 8,
@@ -427,21 +438,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
   },
   retryBtnText: {
-    color: '#FFFFFF',
+    color: ZuvoTheme.primaryForeground,
     fontWeight: '600',
     fontSize: 14,
   },
   emptyTitle: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 17,
     fontWeight: '600',
     marginTop: 8,
   },
   emptySub: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 13,
     textAlign: 'center',
   },

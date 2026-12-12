@@ -3,6 +3,7 @@ import { View, Text, TextInput, StyleSheet, TouchableOpacity, KeyboardAvoidingVi
 import { useRouter, Href, useLocalSearchParams } from 'expo-router';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { ZuvoTheme } from '@/constants/theme';
 import { GATEWAY_URL } from '../../utils/config';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
@@ -29,7 +30,7 @@ export default function RegisterScreen() {
                 try {
                     await login(token);
                     router.replace('/(tabs)' as Href);
-                } catch (e) {
+                } catch {
                     Alert.alert('OAuth Error', 'Failed to save login token from Google.');
                 }
             }
@@ -38,7 +39,7 @@ export default function RegisterScreen() {
             }
         };
         handleDeepLinkToken();
-    }, [token, error]);
+    }, [token, error, login, router]);
 
     // Regex matches backend: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/
     const validatePassword = (pass: string) => {
@@ -125,7 +126,7 @@ export default function RegisterScreen() {
                         <TextInput
                             style={styles.input}
                             placeholder="John Doe"
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor={ZuvoTheme.muted}
                             value={name}
                             onChangeText={setName}
                         />
@@ -136,7 +137,7 @@ export default function RegisterScreen() {
                         <TextInput
                             style={styles.input}
                             placeholder="johndoe123"
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor={ZuvoTheme.muted}
                             autoCapitalize="none"
                             value={username}
                             onChangeText={setUsername}
@@ -148,7 +149,7 @@ export default function RegisterScreen() {
                         <TextInput
                             style={styles.input}
                             placeholder="john@example.com"
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor={ZuvoTheme.muted}
                             autoCapitalize="none"
                             keyboardType="email-address"
                             value={email}
@@ -161,7 +162,7 @@ export default function RegisterScreen() {
                         <TextInput
                             style={styles.input}
                             placeholder="••••••••"
-                            placeholderTextColor="#64748B"
+                            placeholderTextColor={ZuvoTheme.muted}
                             secureTextEntry
                             value={password}
                             onChangeText={setPassword}
@@ -175,7 +176,7 @@ export default function RegisterScreen() {
                         disabled={loading || googleLoading}
                     >
                         {loading ? (
-                            <ActivityIndicator color="#fff" />
+                            <ActivityIndicator color={ZuvoTheme.primaryForeground} />
                         ) : (
                             <Text style={styles.buttonText}>Sign Up</Text>
                         )}
@@ -193,10 +194,10 @@ export default function RegisterScreen() {
                         disabled={loading || googleLoading}
                     >
                         {googleLoading ? (
-                            <ActivityIndicator color="#0F172A" />
+                            <ActivityIndicator color={ZuvoTheme.primaryForeground} />
                         ) : (
                             <>
-                                <Ionicons name="logo-google" size={20} color="#0F172A" style={styles.googleIcon} />
+                                <Ionicons name="logo-google" size={20} color={ZuvoTheme.primaryForeground} style={styles.googleIcon} />
                                 <Text style={styles.googleButtonText}>Continue with Google</Text>
                             </>
                         )}
@@ -217,7 +218,7 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0F172A',
+        backgroundColor: ZuvoTheme.background,
     },
     scrollContent: {
         flexGrow: 1,
@@ -231,52 +232,52 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 32,
         fontWeight: 'bold',
-        color: '#F8FAFC',
+        color: ZuvoTheme.primary,
         marginBottom: 8,
     },
     subtitle: {
         fontSize: 16,
-        color: '#94A3B8',
+        color: ZuvoTheme.secondary,
         marginBottom: 32,
     },
     inputContainer: {
         marginBottom: 20,
     },
     label: {
-        color: '#E2E8F0',
+        color: ZuvoTheme.accent,
         fontSize: 14,
         fontWeight: '600',
         marginBottom: 8,
     },
     input: {
-        backgroundColor: '#1E293B',
+        backgroundColor: ZuvoTheme.surfaceSubtle,
         borderRadius: 12,
         paddingHorizontal: 16,
         paddingVertical: 14,
-        color: '#F8FAFC',
+        color: ZuvoTheme.primary,
         fontSize: 16,
         borderWidth: 1,
-        borderColor: '#334155',
+        borderColor: ZuvoTheme.borderStrong,
     },
     hint: {
-        color: '#64748B',
+        color: ZuvoTheme.muted,
         fontSize: 12,
         marginTop: 6,
     },
     button: {
-        backgroundColor: '#3B82F6',
+        backgroundColor: ZuvoTheme.primary,
         borderRadius: 12,
         paddingVertical: 16,
         alignItems: 'center',
         marginTop: 12,
-        shadowColor: '#3B82F6',
+        shadowColor: ZuvoTheme.primary,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 8,
         elevation: 5,
     },
     buttonText: {
-        color: '#FFFFFF',
+        color: ZuvoTheme.primaryForeground,
         fontSize: 16,
         fontWeight: 'bold',
     },
@@ -288,16 +289,16 @@ const styles = StyleSheet.create({
     divider: {
         flex: 1,
         height: 1,
-        backgroundColor: '#334155',
+        backgroundColor: ZuvoTheme.borderStrong,
     },
     dividerText: {
-        color: '#94A3B8',
+        color: ZuvoTheme.secondary,
         paddingHorizontal: 16,
         fontSize: 14,
         fontWeight: 'bold',
     },
     googleButton: {
-        backgroundColor: '#F8FAFC',
+        backgroundColor: ZuvoTheme.primary,
         borderRadius: 12,
         paddingVertical: 14,
         flexDirection: 'row',
@@ -309,7 +310,7 @@ const styles = StyleSheet.create({
         marginRight: 10,
     },
     googleButtonText: {
-        color: '#0F172A',
+        color: ZuvoTheme.primaryForeground,
         fontSize: 16,
         fontWeight: 'bold',
     },
@@ -319,11 +320,11 @@ const styles = StyleSheet.create({
         marginTop: 32,
     },
     footerText: {
-        color: '#94A3B8',
+        color: ZuvoTheme.secondary,
         fontSize: 14,
     },
     footerLink: {
-        color: '#3B82F6',
+        color: ZuvoTheme.primary,
         fontSize: 14,
         fontWeight: 'bold',
     },

@@ -18,9 +18,13 @@ import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
+import { useToast } from '../context/ToastContext';
+import { ZuvoTheme } from '@/constants/theme';
+import { SkeletonLoader } from '../components/SkeletonLoader';
 import { excerpt, timeAgo } from '../utils/format';
 import { safeImageUri } from '../utils/media';
 
@@ -62,6 +66,8 @@ const senderIdOf = (sender?: Profile | string) =>
 
 export default function MessagesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
   const params = useLocalSearchParams<{ user?: string | string[] }>();
   const targetUserParam = Array.isArray(params.user) ? params.user[0] : params.user;
   const { user } = useAuth();
@@ -410,9 +416,9 @@ export default function MessagesScreen() {
         keyboardVerticalOffset={0}
       >
         <StatusBar style="light" />
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 24) }]}>
           <TouchableOpacity style={styles.headerBtn} onPress={closeConversation}>
-            <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
+            <Ionicons name="arrow-back" size={22} color={ZuvoTheme.primary} />
           </TouchableOpacity>
           <View style={styles.headerTitleWrap}>
             <Text style={styles.headerTitle} numberOfLines={1}>{titleFor(active)}</Text>
@@ -454,7 +460,7 @@ export default function MessagesScreen() {
                 ]);
               }}
             >
-              <Ionicons name="ellipsis-vertical" size={18} color="#F8FAFC" />
+              <Ionicons name="ellipsis-vertical" size={18} color={ZuvoTheme.primary} />
             </TouchableOpacity>
           ) : (
             <View style={styles.headerBtn} />
@@ -462,8 +468,8 @@ export default function MessagesScreen() {
         </View>
 
         {messagesLoading ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color="#3B82F6" />
+          <View style={styles.messageList}>
+            <SkeletonLoader count={4} />
           </View>
         ) : (
           <FlatList
@@ -527,12 +533,12 @@ export default function MessagesScreen() {
                   }
                 }
               } catch {
-                Alert.alert('Upload Failed', 'Could not send image.');
+                showToast('Could not send image.', 'error');
               }
             }}
             style={{ padding: 6 }}
           >
-            <Ionicons name="image-outline" size={20} color="#94A3B8" />
+            <Ionicons name="image-outline" size={20} color={ZuvoTheme.secondary} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={async () => {
@@ -542,17 +548,17 @@ export default function MessagesScreen() {
                 const replies = res.data?.data?.replies ?? res.data?.replies ?? [];
                 setSmartReplies(Array.isArray(replies) ? replies : []);
               } catch {
-                Alert.alert('Smart Replies Unavailable', 'Could not load suggested replies right now.');
+                showToast('Could not load suggested replies right now.', 'error');
               }
             }}
             style={{ padding: 6 }}
           >
-            <Ionicons name="sparkles" size={18} color="#10B981" />
+            <Ionicons name="sparkles" size={18} color={ZuvoTheme.success} />
           </TouchableOpacity>
           <TextInput
             style={styles.composerInput}
             placeholder="Message..."
-            placeholderTextColor="#64748B"
+            placeholderTextColor={ZuvoTheme.muted}
             value={draft}
             onChangeText={handleDraftChange}
             multiline
@@ -563,9 +569,9 @@ export default function MessagesScreen() {
             disabled={!draft.trim() || sending}
           >
             {sending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={ZuvoTheme.primaryForeground} />
             ) : (
-              <Ionicons name="send" size={18} color="#FFFFFF" />
+              <Ionicons name="send" size={18} color={ZuvoTheme.primaryForeground} />
             )}
           </TouchableOpacity>
         </View>
@@ -577,24 +583,24 @@ export default function MessagesScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 24) }]}>
         <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
+          <Ionicons name="arrow-back" size={22} color={ZuvoTheme.primary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Messages</Text>
         <TouchableOpacity style={styles.headerBtn} onPress={() => setGroupModal(true)}>
-          <Ionicons name="people-outline" size={20} color="#F8FAFC" />
+          <Ionicons name="people-outline" size={20} color={ZuvoTheme.primary} />
         </TouchableOpacity>
       </View>
 
       <Modal visible={groupModal} transparent animationType="fade" onRequestClose={() => setGroupModal(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', padding: 20 }}>
-          <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 16, gap: 10 }}>
-            <Text style={{ color: '#F8FAFC', fontSize: 16, fontWeight: '700' }}>New Group Chat</Text>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: ZuvoTheme.surface, borderRadius: 16, padding: 16, gap: 10, borderWidth: 1, borderColor: ZuvoTheme.borderStrong }}>
+            <Text style={{ color: ZuvoTheme.primary, fontSize: 16, fontWeight: '700' }}>New Group Chat</Text>
             <TextInput
               style={styles.composerInput}
               placeholder="Group name"
-              placeholderTextColor="#64748B"
+              placeholderTextColor={ZuvoTheme.muted}
               value={groupName}
               onChangeText={setGroupName}
             />
@@ -606,9 +612,9 @@ export default function MessagesScreen() {
                     <TouchableOpacity
                       key={mid}
                       onPress={() => setSelectedMembers(prev => prev.filter(p => (p.id || p._id) !== mid))}
-                      style={{ backgroundColor: '#334155', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}
+                      style={{ backgroundColor: ZuvoTheme.surfaceElevated, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}
                     >
-                      <Text style={{ color: '#F8FAFC', fontSize: 12 }}>@{m.username || m.name} ✕</Text>
+                      <Text style={{ color: ZuvoTheme.primary, fontSize: 12 }}>@{m.username || m.name} ✕</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -617,13 +623,13 @@ export default function MessagesScreen() {
             <TextInput
               style={styles.composerInput}
               placeholder="Search users by name or @username..."
-              placeholderTextColor="#64748B"
+              placeholderTextColor={ZuvoTheme.muted}
               value={memberSearch}
               onChangeText={setMemberSearch}
               autoCapitalize="none"
             />
             {memberResults.length > 0 && (
-              <View style={{ maxHeight: 150, backgroundColor: '#0F172A', borderRadius: 10, padding: 6, gap: 4 }}>
+              <View style={{ maxHeight: 150, backgroundColor: ZuvoTheme.background, borderRadius: 10, padding: 6, gap: 4 }}>
                 {memberResults.map((u) => {
                   const uid = u.id || u._id || '';
                   const alreadyAdded = selectedMembers.some(m => (m.id || m._id) === uid);
@@ -635,8 +641,8 @@ export default function MessagesScreen() {
                       }}
                       style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, paddingHorizontal: 8 }}
                     >
-                      <Text style={{ color: '#F8FAFC', fontSize: 13 }}>{u.name || u.username} @{u.username}</Text>
-                      <Text style={{ color: '#10B981', fontSize: 12 }}>{alreadyAdded ? 'Added' : '+ Add'}</Text>
+                      <Text style={{ color: ZuvoTheme.primary, fontSize: 13 }}>{u.name || u.username} @{u.username}</Text>
+                      <Text style={{ color: ZuvoTheme.success, fontSize: 12 }}>{alreadyAdded ? 'Added' : '+ Add'}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -644,7 +650,7 @@ export default function MessagesScreen() {
             )}
             <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
               <TouchableOpacity onPress={() => setGroupModal(false)} style={{ padding: 10 }}>
-                <Text style={{ color: '#94A3B8' }}>Cancel</Text>
+                <Text style={{ color: ZuvoTheme.secondary }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={async () => {
@@ -665,12 +671,12 @@ export default function MessagesScreen() {
                     setMemberResults([]);
                     setSelectedMembers([]);
                   } catch {
-                    Alert.alert('Error', 'Could not create group.');
+                    showToast('Could not create group.', 'error');
                   }
                 }}
-                style={{ backgroundColor: '#3B82F6', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 }}
+                style={{ backgroundColor: ZuvoTheme.primary, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 }}
               >
-                <Text style={{ color: '#fff', fontWeight: '600' }}>Create ({selectedMembers.length})</Text>
+                <Text style={{ color: ZuvoTheme.primaryForeground, fontWeight: '600' }}>Create ({selectedMembers.length})</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -678,12 +684,12 @@ export default function MessagesScreen() {
       </Modal>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#3B82F6" />
+        <View style={styles.list}>
+          <SkeletonLoader count={4} />
         </View>
       ) : error && conversations.length === 0 ? (
         <View style={styles.center}>
-          <Ionicons name="chatbubbles-outline" size={44} color="#334155" />
+          <Ionicons name="chatbubbles-outline" size={44} color={ZuvoTheme.muted} />
           <Text style={styles.errorText}>{error}</Text>
           <TouchableOpacity style={styles.retryBtn} onPress={() => fetchConversations()}>
             <Text style={styles.retryBtnText}>Retry</Text>
@@ -696,11 +702,11 @@ export default function MessagesScreen() {
           renderItem={renderConversation}
           contentContainerStyle={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => fetchConversations(true)} tintColor="#3B82F6" colors={['#3B82F6']} />
+            <RefreshControl refreshing={refreshing} onRefresh={() => fetchConversations(true)} tintColor={ZuvoTheme.primary} colors={[ZuvoTheme.primary]} />
           }
           ListEmptyComponent={
             <View style={styles.center}>
-              <Ionicons name="chatbubble-ellipses-outline" size={48} color="#334155" />
+              <Ionicons name="chatbubble-ellipses-outline" size={48} color={ZuvoTheme.muted} />
               <Text style={styles.emptyTitle}>No conversations yet</Text>
               <Text style={styles.emptySub}>Start a chat from a profile to see it here.</Text>
             </View>
@@ -714,24 +720,25 @@ export default function MessagesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: ZuvoTheme.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 60,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: ZuvoTheme.border,
     gap: 12,
   },
   headerBtn: {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -740,12 +747,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitle: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 16,
     fontWeight: '700',
   },
   headerSubtitle: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 11,
     marginTop: 2,
   },
@@ -757,18 +764,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surface,
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#33415550',
+    borderColor: ZuvoTheme.border,
   },
   convAvatar: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#334155',
+    backgroundColor: ZuvoTheme.surfaceElevated,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
@@ -778,7 +785,7 @@ const styles = StyleSheet.create({
     height: 44,
   },
   convAvatarText: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontWeight: 'bold',
     fontSize: 17,
   },
@@ -792,17 +799,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   convName: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 15,
     fontWeight: '600',
     flex: 1,
   },
   convTime: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 11,
   },
   convPreview: {
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontSize: 13,
     marginTop: 3,
   },
@@ -827,40 +834,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
   },
   bubbleMine: {
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
     borderBottomRightRadius: 4,
   },
   bubblePending: {
     opacity: 0.65,
   },
   bubbleTheirs: {
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surface,
     borderBottomLeftRadius: 4,
     borderWidth: 1,
-    borderColor: '#33415550',
+    borderColor: ZuvoTheme.border,
   },
   bubbleSender: {
-    color: '#93C5FD',
+    color: ZuvoTheme.accent,
     fontSize: 11,
     fontWeight: '600',
     marginBottom: 3,
   },
   bubbleText: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontSize: 15,
     lineHeight: 21,
   },
   bubbleTextMine: {
-    color: '#FFFFFF',
+    color: ZuvoTheme.primaryForeground,
   },
   bubbleTime: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 10,
     marginTop: 4,
     alignSelf: 'flex-end',
   },
   bubbleTimeMine: {
-    color: '#DBEAFE',
+    color: ZuvoTheme.surfaceElevated,
   },
   composer: {
     flexDirection: 'row',
@@ -869,11 +876,11 @@ const styles = StyleSheet.create({
     padding: 12,
     paddingBottom: Platform.OS === 'ios' ? 28 : 12,
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
-    backgroundColor: '#0F172A',
+    borderTopColor: ZuvoTheme.border,
+    backgroundColor: ZuvoTheme.background,
   },
   chatError: {
-    color: '#F87171',
+    color: ZuvoTheme.danger,
     fontSize: 12,
     paddingHorizontal: 16,
     paddingVertical: 6,
@@ -882,25 +889,25 @@ const styles = StyleSheet.create({
     flex: 1,
     maxHeight: 110,
     minHeight: 44,
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 15,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
     borderRadius: 22,
     paddingHorizontal: 16,
     paddingVertical: 11,
     borderWidth: 1,
-    borderColor: '#334155',
+    borderColor: ZuvoTheme.borderStrong,
   },
   sendBtn: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
     justifyContent: 'center',
     alignItems: 'center',
   },
   sendBtnDisabled: {
-    backgroundColor: '#334155',
+    backgroundColor: ZuvoTheme.surfaceElevated,
   },
   center: {
     flex: 1,
@@ -910,7 +917,7 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   errorText: {
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontSize: 14,
     textAlign: 'center',
     marginTop: 8,
@@ -920,21 +927,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
   },
   retryBtnText: {
-    color: '#FFFFFF',
+    color: ZuvoTheme.primaryForeground,
     fontWeight: '600',
     fontSize: 14,
   },
   emptyTitle: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 17,
     fontWeight: '600',
     marginTop: 8,
   },
   emptySub: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 13,
     textAlign: 'center',
   },

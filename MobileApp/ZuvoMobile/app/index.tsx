@@ -4,6 +4,7 @@ import { useRouter, Href } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+import { ZuvoTheme } from '@/constants/theme';
 
 export default function ZuvoSplashScreen() {
     const router = useRouter();
@@ -39,12 +40,12 @@ export default function ZuvoSplashScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0F172A', // Slate 900
+        backgroundColor: ZuvoTheme.background,
         justifyContent: 'center',
         alignItems: 'center',
     },
     text: {
-        color: '#FFFFFF',
+        color: ZuvoTheme.primary,
         fontSize: 48,
         fontWeight: 'bold',
         letterSpacing: 4,

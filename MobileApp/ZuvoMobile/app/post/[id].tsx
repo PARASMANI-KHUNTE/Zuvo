@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Linking,
@@ -16,13 +15,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { ZuvoTheme } from '@/constants/theme';
 import { timeAgo } from '../../utils/format';
 import { trackBehaviourEvent } from '../../utils/behaviour';
 import { safeImageUri } from '../../utils/media';
 import Markdown from '../../components/markdown';
 import { ReportModal } from '../../components/ReportModal';
+import { SkeletonLoader } from '../../components/SkeletonLoader';
 
 interface PostAuthor {
   id?: string;
@@ -52,7 +55,9 @@ interface Post {
 
 export default function PostDetailScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const postId = Array.isArray(params.id) ? params.id[0] : params.id;
 
@@ -138,14 +143,16 @@ export default function PostDetailScreen() {
 
   useEffect(() => {
     if (!post?._id) return;
+    const postTags = post.tags || [];
+    const postIdentifier = post._id;
     const started = Date.now();
     return () => {
       const dwellMs = Date.now() - started;
       if (dwellMs >= 2000) {
-        trackBehaviourEvent('post_read_heartbeat', post._id, post.tags || [], dwellMs);
+        trackBehaviourEvent('post_read_heartbeat', postIdentifier, postTags, dwellMs);
       }
     };
-  }, [post?._id]);
+  }, [post?._id, post?.tags]);
 
   const authorName = post?.author?.name || post?.author?.username || 'Zuvo user';
   const mediaItems = (post?.media || []).filter((item) => Boolean(item?.url));
@@ -198,9 +205,9 @@ export default function PostDetailScreen() {
     <View style={styles.container}>
       <StatusBar style="light" />
 
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 24) }]}>
         <TouchableOpacity style={styles.headerBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color="#F8FAFC" />
+          <Ionicons name="arrow-back" size={22} color={ZuvoTheme.primary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Post</Text>
         {isAuthor && post?._id ? (
@@ -208,12 +215,12 @@ export default function PostDetailScreen() {
             <TouchableOpacity
               style={styles.headerBtn}
               onPress={() => router.push(`/post/edit/${post._id}` as Href)}>
-              <Ionicons name="create-outline" size={20} color="#F8FAFC" />
+              <Ionicons name="create-outline" size={20} color={ZuvoTheme.primary} />
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.headerBtn}
               onPress={handleDeletePost}>
-              <Ionicons name="trash-outline" size={20} color="#F43F5E" />
+              <Ionicons name="trash-outline" size={20} color={ZuvoTheme.danger} />
             </TouchableOpacity>
           </View>
         ) : post?._id ? (
@@ -227,7 +234,7 @@ export default function PostDetailScreen() {
                 { text: 'Block Author', style: 'destructive', onPress: handleBlockAuthor },
               ]);
             }}>
-            <Ionicons name="ellipsis-horizontal" size={20} color="#F8FAFC" />
+            <Ionicons name="ellipsis-horizontal" size={20} color={ZuvoTheme.primary} />
           </TouchableOpacity>
         ) : (
           <View style={styles.headerBtn} />
@@ -235,13 +242,12 @@ export default function PostDetailScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#3B82F6" />
-          <Text style={styles.stateText}>Loading post...</Text>
+        <View style={styles.content}>
+          <SkeletonLoader count={3} />
         </View>
       ) : error ? (
         <View style={styles.center}>
-          <Ionicons name="cloud-offline-outline" size={48} color="#334155" />
+          <Ionicons name="cloud-offline-outline" size={48} color={ZuvoTheme.muted} />
           <Text style={styles.stateTitle}>Something went wrong</Text>
           <Text style={styles.stateText}>{error}</Text>
           <TouchableOpacity style={styles.retryBtn} onPress={fetchPost}>
@@ -297,20 +303,20 @@ export default function PostDetailScreen() {
                     gap: 10,
                     padding: 14,
                     borderRadius: 14,
-                    backgroundColor: '#1E293B',
+                    backgroundColor: ZuvoTheme.surfaceSubtle,
                     marginBottom: 14,
                     borderWidth: 1,
-                    borderColor: 'rgba(255,255,255,0.08)',
+                    borderColor: ZuvoTheme.border,
                   }}
                 >
-                  <Ionicons name={media.type === 'audio' ? 'musical-notes-outline' : 'document-text-outline'} size={22} color="#60A5FA" />
+                  <Ionicons name={media.type === 'audio' ? 'musical-notes-outline' : 'document-text-outline'} size={22} color={ZuvoTheme.primary} />
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#F8FAFC', fontSize: 13, fontWeight: '600' }}>
+                    <Text style={{ color: ZuvoTheme.primary, fontSize: 13, fontWeight: '600' }}>
                       {media.type === 'audio' ? 'Audio Attachment' : 'Document Attachment'}
                     </Text>
-                    <Text style={{ color: '#94A3B8', fontSize: 11 }} numberOfLines={1}>Tap to open</Text>
+                    <Text style={{ color: ZuvoTheme.secondary, fontSize: 11 }} numberOfLines={1}>Tap to open</Text>
                   </View>
-                  <Ionicons name="open-outline" size={18} color="#94A3B8" />
+                  <Ionicons name="open-outline" size={18} color={ZuvoTheme.secondary} />
                 </TouchableOpacity>
               );
             }
@@ -341,7 +347,7 @@ export default function PostDetailScreen() {
               <TextInput
                 style={styles.qaInput}
                 placeholder="Ask a question about this article..."
-                placeholderTextColor="#64748B"
+                placeholderTextColor={ZuvoTheme.muted}
                 value={qaQuestion}
                 onChangeText={setQaQuestion}
               />
@@ -370,16 +376,16 @@ export default function PostDetailScreen() {
                 } catch {
                   setLiked(prevLiked);
                   setLikesCount(prevCount);
-                  Alert.alert('Error', 'Could not update like.');
+                  showToast('Could not update like.', 'error');
                 }
               }}
             >
-              <Ionicons name={liked ? 'heart' : 'heart-outline'} size={18} color={liked ? '#F43F5E' : '#94A3B8'} />
+              <Ionicons name={liked ? 'heart' : 'heart-outline'} size={18} color={liked ? ZuvoTheme.danger : ZuvoTheme.secondary} />
               <Text style={styles.statText}>{likesCount} likes</Text>
             </TouchableOpacity>
 
             <View style={styles.stat}>
-              <Ionicons name="chatbubble-outline" size={17} color="#94A3B8" />
+              <Ionicons name="chatbubble-outline" size={17} color={ZuvoTheme.secondary} />
               <Text style={styles.statText}>{comments.length || post.commentsCount || 0} comments</Text>
             </View>
 
@@ -391,12 +397,13 @@ export default function PostDetailScreen() {
                   const res = await api.post('/api/v1/interactions/save', { postId: post._id });
                   const isSaved = Boolean(res.data?.isSaved ?? !saved);
                   setSaved(isSaved);
+                  showToast(isSaved ? 'Saved to bookmarks' : 'Removed from bookmarks', 'info');
                 } catch {
-                  Alert.alert('Error', 'Could not bookmark post.');
+                  showToast('Could not bookmark post.', 'error');
                 }
               }}
             >
-              <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={saved ? '#10B981' : '#94A3B8'} />
+              <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={17} color={saved ? ZuvoTheme.success : ZuvoTheme.secondary} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -406,7 +413,7 @@ export default function PostDetailScreen() {
                 await Share.share({ message: `${post.title || 'Check out this post on Zuvo'}` });
               }}
             >
-              <Ionicons name="share-outline" size={17} color="#94A3B8" />
+              <Ionicons name="share-outline" size={17} color={ZuvoTheme.secondary} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -430,7 +437,7 @@ export default function PostDetailScreen() {
                 ]);
               }}
             >
-              <Ionicons name="flag-outline" size={17} color="#94A3B8" />
+              <Ionicons name="flag-outline" size={17} color={ZuvoTheme.secondary} />
             </TouchableOpacity>
           </View>
 
@@ -440,7 +447,7 @@ export default function PostDetailScreen() {
               <TextInput
                 style={styles.qaInput}
                 placeholder="Write a comment..."
-                placeholderTextColor="#64748B"
+                placeholderTextColor={ZuvoTheme.muted}
                 value={commentText}
                 onChangeText={setCommentText}
               />
@@ -486,7 +493,7 @@ export default function PostDetailScreen() {
               <Text style={styles.aiTitle}>Related Posts</Text>
               {relatedPosts.map((rp: any) => (
                 <TouchableOpacity key={rp._id} onPress={() => router.push(`/post/${rp.slug || rp._id}` as Href)} style={{ paddingVertical: 6 }}>
-                  <Text style={{ color: '#60A5FA', fontSize: 13, fontWeight: '600' }}>{rp.title}</Text>
+                  <Text style={{ color: ZuvoTheme.accent, fontSize: 13, fontWeight: '600' }}>{rp.title}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -595,24 +602,24 @@ function CommentThreadItem({
   };
 
   return (
-    <View style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#1E293B', gap: 6 }}>
+    <View style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: ZuvoTheme.border, gap: 6 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '600' }}>
+        <Text style={{ color: ZuvoTheme.primary, fontSize: 12, fontWeight: '600' }}>
           {comment.user?.name || comment.user?.username || 'User'}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {isOwner ? (
             <>
               <TouchableOpacity onPress={() => { setEditText(comment.content || ''); setEditing((v) => !v); }}>
-                <Ionicons name="create-outline" size={14} color="#94A3B8" />
+                <Ionicons name="create-outline" size={14} color={ZuvoTheme.secondary} />
               </TouchableOpacity>
               <TouchableOpacity onPress={removeComment}>
-                <Ionicons name="trash-outline" size={14} color="#F43F5E" />
+                <Ionicons name="trash-outline" size={14} color={ZuvoTheme.danger} />
               </TouchableOpacity>
             </>
           ) : (
             <TouchableOpacity onPress={() => onReport(comment._id)}>
-              <Ionicons name="flag-outline" size={14} color="#94A3B8" />
+              <Ionicons name="flag-outline" size={14} color={ZuvoTheme.secondary} />
             </TouchableOpacity>
           )}
           <TouchableOpacity
@@ -633,7 +640,7 @@ function CommentThreadItem({
               }
             }}
           >
-            <Text style={{ color: comment.isLiked ? '#F43F5E' : '#94A3B8', fontSize: 12 }}>
+            <Text style={{ color: comment.isLiked ? ZuvoTheme.danger : ZuvoTheme.secondary, fontSize: 12 }}>
               ♥ {comment.likesCount || 0}
             </Text>
           </TouchableOpacity>
@@ -652,17 +659,17 @@ function CommentThreadItem({
           </TouchableOpacity>
         </View>
       ) : (
-        <Text style={{ color: '#CBD5E1', fontSize: 13 }}>
+        <Text style={{ color: ZuvoTheme.accent, fontSize: 13 }}>
           {comment.content}{comment.isEdited ? ' (edited)' : ''}
         </Text>
       )}
 
       <View style={{ flexDirection: 'row', gap: 14 }}>
         <TouchableOpacity onPress={() => setReplyOpen((v) => !v)}>
-          <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '600' }}>Reply</Text>
+          <Text style={{ color: ZuvoTheme.secondary, fontSize: 11, fontWeight: '600' }}>Reply</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={toggleReplies}>
-          <Text style={{ color: '#60A5FA', fontSize: 11, fontWeight: '600' }}>
+          <Text style={{ color: ZuvoTheme.primary, fontSize: 11, fontWeight: '600' }}>
             {loadingReplies ? 'Loading...' : showReplies ? 'Hide Replies' : 'View Replies'}
           </Text>
         </TouchableOpacity>
@@ -673,7 +680,7 @@ function CommentThreadItem({
           <TextInput
             style={[styles.qaInput, { flex: 1, height: 36 }]}
             placeholder="Write a reply..."
-            placeholderTextColor="#64748B"
+            placeholderTextColor={ZuvoTheme.muted}
             value={replyText}
             onChangeText={setReplyText}
           />
@@ -684,11 +691,11 @@ function CommentThreadItem({
       )}
 
       {showReplies && replies.map((r: any) => (
-        <View key={r._id} style={{ paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: '#334155', marginTop: 4 }}>
-          <Text style={{ color: '#F8FAFC', fontSize: 11, fontWeight: '600' }}>
+        <View key={r._id} style={{ paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: ZuvoTheme.borderStrong, marginTop: 4 }}>
+          <Text style={{ color: ZuvoTheme.primary, fontSize: 11, fontWeight: '600' }}>
             {r.user?.name || r.user?.username || 'User'}
           </Text>
-          <Text style={{ color: '#CBD5E1', fontSize: 12 }}>{r.content}</Text>
+          <Text style={{ color: ZuvoTheme.accent, fontSize: 12 }}>{r.content}</Text>
         </View>
       ))}
     </View>
@@ -698,29 +705,30 @@ function CommentThreadItem({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: ZuvoTheme.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 60,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: ZuvoTheme.border,
     gap: 12,
   },
   headerBtn: {
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.border,
     justifyContent: 'center',
     alignItems: 'center',
   },
   headerTitle: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 16,
     fontWeight: '700',
   },
@@ -738,7 +746,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#334155',
+    backgroundColor: ZuvoTheme.surfaceElevated,
     justifyContent: 'center',
     alignItems: 'center',
     overflow: 'hidden',
@@ -748,7 +756,7 @@ const styles = StyleSheet.create({
     height: 44,
   },
   avatarText: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontWeight: 'bold',
     fontSize: 18,
   },
@@ -756,17 +764,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   authorName: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 15,
     fontWeight: '600',
   },
   postTime: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 12,
     marginTop: 2,
   },
   title: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 28,
     lineHeight: 35,
     fontWeight: '800',
@@ -779,7 +787,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   tagText: {
-    color: '#60A5FA',
+    color: ZuvoTheme.accent,
     fontSize: 13,
     fontWeight: '500',
   },
@@ -787,7 +795,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 220,
     borderRadius: 16,
-    backgroundColor: '#1E293B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
     marginBottom: 18,
   },
   stats: {
@@ -796,7 +804,7 @@ const styles = StyleSheet.create({
     marginTop: 28,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: ZuvoTheme.border,
   },
   stat: {
     flexDirection: 'row',
@@ -804,7 +812,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   statText: {
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontSize: 13,
   },
   center: {
@@ -815,12 +823,12 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   stateTitle: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 18,
     fontWeight: '600',
   },
   stateText: {
-    color: '#94A3B8',
+    color: ZuvoTheme.secondary,
     fontSize: 14,
     textAlign: 'center',
   },
@@ -829,10 +837,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
   },
   retryBtnText: {
-    color: '#FFFFFF',
+    color: ZuvoTheme.primaryForeground,
     fontWeight: '600',
     fontSize: 14,
   },
@@ -840,31 +848,31 @@ const styles = StyleSheet.create({
     marginTop: 20,
     padding: 14,
     borderRadius: 16,
-    backgroundColor: '#111113',
+    backgroundColor: ZuvoTheme.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: ZuvoTheme.border,
     gap: 10,
   },
   aiHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  aiTitle: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  aiTitle: { color: ZuvoTheme.primary, fontWeight: '700', fontSize: 14 },
   aiBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: ZuvoTheme.primary,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 12,
   },
-  aiBtnText: { color: '#09090B', fontWeight: '700', fontSize: 12 },
-  aiSummaryText: { color: '#E4E4E7', fontSize: 13, lineHeight: 19 },
+  aiBtnText: { color: ZuvoTheme.primaryForeground, fontWeight: '700', fontSize: 12 },
+  aiSummaryText: { color: ZuvoTheme.accent, fontSize: 13, lineHeight: 19 },
   qaRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   qaInput: {
     flex: 1,
     height: 40,
     borderRadius: 10,
-    backgroundColor: '#18181B',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
+    borderColor: ZuvoTheme.borderStrong,
     paddingHorizontal: 12,
-    color: '#FFFFFF',
+    color: ZuvoTheme.primary,
     fontSize: 13,
   },
 });

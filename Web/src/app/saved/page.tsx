@@ -5,7 +5,7 @@ import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import PostCard from "@/app/components/PostCard";
 import PostSkeleton from "@/app/components/PostSkeleton";
-import { formatDistanceToNow } from "date-fns";
+import { safeFormatDistance } from "@/lib/date";
 
 export default function SavedBookmarksPage() {
     const { user, isAuthenticated, loading: authLoading } = useAuth();
@@ -96,7 +96,7 @@ export default function SavedBookmarksPage() {
                             media={post.media}
                             likes={post.likesCount || 0}
                             comments={post.commentsCount || 0}
-                            timestamp={formatDistanceToNow(new Date(post.createdAt), { addSuffix: true })}
+                            timestamp={safeFormatDistance(post.createdAt)}
                             initialIsLiked={post.isLiked}
                             initialIsSaved={true}
                             isOwnPost={Boolean((user?.id || user?._id) && (post.author?.id || post.author?._id)) && String(user?.id || user?._id) === String(post.author?.id || post.author?._id)}

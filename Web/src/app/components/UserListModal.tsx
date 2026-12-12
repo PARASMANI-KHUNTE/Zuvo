@@ -36,15 +36,7 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
     const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
     const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
 
-    useEffect(() => {
-        if (isOpen) {
-            const abortController = new AbortController();
-            fetchUsers(abortController.signal);
-            return () => abortController.abort();
-        }
-    }, [isOpen, userId, type]);
-
-    const fetchUsers = async (signal?: AbortSignal) => {
+    const fetchUsers = React.useCallback(async (signal?: AbortSignal) => {
         try {
             setLoading(true);
             const res = await apiClient.get(`/interactions/relationships/${userId}/${type}`, { signal });
@@ -67,7 +59,21 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
         } finally {
             setLoading(false);
         }
-    };
+    }, [userId, type, toast]);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        const abortController = new AbortController();
+        fetchUsers(abortController.signal);
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => {
+            abortController.abort();
+            window.removeEventListener("keydown", onKeyDown);
+        };
+    }, [isOpen, fetchUsers, onClose]);
 
     const handleToggleFollow = async (targetUser: User) => {
         const targetId = targetUser.id || targetUser._id;
@@ -140,7 +146,7 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
     return (
         <AnimatePresence>
             {isOpen && (
-                <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+                <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
                     <motion.div
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
@@ -158,7 +164,7 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
                         {/* Header */}
                         <div className="p-6 border-b border-white/5 flex items-center justify-between">
                             <h2 className="text-xl font-black text-white tracking-tight">{title}</h2>
-                            <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-full transition-colors text-slate-400 hover:text-white">
+                            <button type="button" onClick={onClose} aria-label={`Close ${title} modal`} className="p-2 hover:bg-white/5 rounded-full transition-colors text-slate-400 hover:text-white">
                                 <X className="w-5 h-5" />
                             </button>
                         </div>

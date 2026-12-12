@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import Image from "next/image";
 import { safeImageSrc } from "@/lib/media";
+import { uploadMediaFile } from "@/lib/mediaUpload";
 
 interface CreatePostProps {
     onSuccess?: () => void;
@@ -103,20 +104,8 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
             let mediaArray = [];
 
             if (image) {
-                const formData = new FormData();
-                formData.append("file", image);
-                const uploadRes = await apiClient.post("/media/upload", formData, {
-                    headers: { "Content-Type": "multipart/form-data" }
-                });
-
-                const { url, publicId } = uploadRes.data.data;
-
-                let mediaType = "document";
-                if (image.type.startsWith("image/")) mediaType = "image";
-                else if (image.type.startsWith("video/")) mediaType = "video";
-                else if (image.type.startsWith("audio/")) mediaType = "audio";
-
-                mediaArray.push({ url, type: mediaType, publicId });
+                const uploaded = await uploadMediaFile(image);
+                mediaArray.push({ url: uploaded.url, type: uploaded.type, publicId: uploaded.publicId });
             }
 
             await apiClient.post("/blogs", {

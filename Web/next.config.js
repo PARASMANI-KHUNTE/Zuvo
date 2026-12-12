@@ -13,6 +13,7 @@ const nextConfig = {
             { protocol: 'https', hostname: 'api.dicebear.com' },
             { protocol: 'https', hostname: 'res.cloudinary.com' },
             { protocol: 'https', hostname: 'images.unsplash.com' },
+            { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
             { protocol: 'https', hostname: 'www.google.com' }
         ],
         deviceSizes: [640, 768, 1024, 1280, 1536],

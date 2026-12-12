@@ -12,6 +12,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { ZuvoTheme } from '@/constants/theme';
@@ -31,6 +32,7 @@ const ADMIN_TABS: { id: Tab; label: string }[] = [
 
 export default function AdminScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(true);
@@ -221,7 +223,7 @@ export default function AdminScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <StatusBar style="light" />
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => router.back()}>
@@ -549,7 +551,7 @@ function StatBox({ label, value }: { label: string; value: number | string }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: ZuvoTheme.background, paddingTop: 52 },
+  container: { flex: 1, backgroundColor: ZuvoTheme.background },
   center: { flex: 1, backgroundColor: ZuvoTheme.background, justifyContent: 'center', alignItems: 'center', gap: 12 },
   topBar: {
     flexDirection: 'row',

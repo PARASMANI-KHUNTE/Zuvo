@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useRouter, Href, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../utils/api';
 import { ZuvoTheme } from '@/constants/theme';
 import { FeedPostCard, FeedPostItem } from '../../components/FeedPostCard';
@@ -13,33 +14,13 @@ import { SkeletonLoader } from '../../components/SkeletonLoader';
 
 const { width } = Dimensions.get('window');
 
-interface FeedAuthor {
-  id?: string;
-  _id?: string;
-  name?: string;
-  username?: string;
-  avatar?: string | null;
-}
-
-interface FeedItem {
-  _id: string;
-  title?: string;
-  content?: string;
-  slug?: string;
-  tags?: string[];
-  media?: { url?: string; type?: string }[];
-  author?: FeedAuthor;
-  likesCount?: number;
-  commentsCount?: number;
-  createdAt?: string;
-}
-
 const PAGE_SIZE = 10;
 
 export default function HomeScreen() {
   const { user } = useAuth();
   const { unreadCount } = useSocket();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const [feed, setFeed] = useState<FeedPostItem[]>([]);
   const [feedMode, setFeedMode] = useState<'latest' | 'following' | 'for-you'>('latest');
@@ -98,12 +79,12 @@ export default function HomeScreen() {
   };
 
   const features = [
-    { id: '1', title: 'Start a Blog', icon: 'create-outline', color: '#3B82F6', onPress: () => router.push('/compose' as Href) },
-    { id: 'shorts', title: 'Watch Shorts', icon: 'film-outline', color: '#EC4899', onPress: () => router.push('/(tabs)/shorts' as Href) },
-    { id: '2', title: 'Saved', icon: 'bookmark-outline', color: '#10B981', onPress: () => router.push('/saved' as Href) },
-    { id: '3', title: 'Direct Messages', icon: 'chatbubbles-outline', color: '#6366F1', onPress: () => router.push('/messages' as Href) },
-    { id: 'explore', title: 'Discover', icon: 'compass-outline', color: '#F59E0B', onPress: () => router.push('/(tabs)/search' as Href) },
-    { id: '4', title: 'Settings', icon: 'settings-outline', color: '#64748B', onPress: () => router.push('/settings' as Href) },
+    { id: '1', title: 'Start a Blog', icon: 'create-outline', color: ZuvoTheme.primary, onPress: () => router.push('/compose' as Href) },
+    { id: 'shorts', title: 'Watch Shorts', icon: 'film-outline', color: ZuvoTheme.accent, onPress: () => router.push('/(tabs)/shorts' as Href) },
+    { id: '2', title: 'Saved', icon: 'bookmark-outline', color: ZuvoTheme.success, onPress: () => router.push('/saved' as Href) },
+    { id: '3', title: 'Direct Messages', icon: 'chatbubbles-outline', color: ZuvoTheme.info, onPress: () => router.push('/messages' as Href) },
+    { id: 'explore', title: 'Discover', icon: 'compass-outline', color: ZuvoTheme.accent, onPress: () => router.push('/(tabs)/search' as Href) },
+    { id: '4', title: 'Settings', icon: 'settings-outline', color: ZuvoTheme.secondary, onPress: () => router.push('/settings' as Href) },
   ];
 
   const renderHeader = () => (
@@ -113,7 +94,7 @@ export default function HomeScreen() {
         <Text style={styles.featuredSubtitle}>Share your thoughts with the Zuvo community today.</Text>
         <TouchableOpacity style={styles.featuredBtn} onPress={() => router.push('/compose' as Href)}>
           <Text style={styles.featuredBtnText}>Create Post</Text>
-          <Ionicons name="add-circle" size={20} color="#FFFFFF" />
+          <Ionicons name="add-circle" size={20} color={ZuvoTheme.primaryForeground} />
         </TouchableOpacity>
       </BlurView>
 
@@ -136,9 +117,9 @@ export default function HomeScreen() {
             <TouchableOpacity
               key={m}
               onPress={() => setFeedMode(m)}
-              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === m ? '#FFFFFF' : '#1E293B' }}
+              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === m ? ZuvoTheme.primary : ZuvoTheme.surfaceSubtle }}
             >
-              <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === m ? '#09090B' : '#94A3B8' }}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === m ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary }}>
                 {m === 'for-you' ? 'For You' : m === 'following' ? 'Following' : 'Latest'}
               </Text>
             </TouchableOpacity>
@@ -149,7 +130,7 @@ export default function HomeScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>
       <StatusBar style="light" />
 
       <View style={styles.header}>
@@ -158,7 +139,7 @@ export default function HomeScreen() {
           <Text style={styles.userNameText}>{user?.name || 'Zuvonator'}</Text>
         </View>
         <TouchableOpacity style={styles.notificationBtn} onPress={() => router.push('/notifications' as Href)}>
-          <Ionicons name="notifications-outline" size={24} color="#F8FAFC" />
+          <Ionicons name="notifications-outline" size={24} color={ZuvoTheme.primary} />
           {unreadCount > 0 && (
             <View style={styles.notificationBadge}>
               <Text style={styles.notificationBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
@@ -177,14 +158,14 @@ export default function HomeScreen() {
         onEndReached={handleLoadMore}
         onEndReachedThreshold={0.4}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => fetchFeed(1, true)} tintColor="#3B82F6" colors={['#3B82F6']} />
+          <RefreshControl refreshing={refreshing} onRefresh={() => fetchFeed(1, true)} tintColor={ZuvoTheme.primary} colors={[ZuvoTheme.primary]} />
         }
         ListEmptyComponent={
           loading ? (
             <SkeletonLoader count={3} />
           ) : error ? (
             <View style={styles.emptyStateContainer}>
-              <Ionicons name="cloud-offline-outline" size={48} color="#334155" />
+              <Ionicons name="cloud-offline-outline" size={48} color={ZuvoTheme.muted} />
               <Text style={styles.emptyStateText}>Something went wrong</Text>
               <Text style={styles.emptyStateSubtext}>{error}</Text>
               <TouchableOpacity style={styles.retryBtn} onPress={() => fetchFeed(1)}>
@@ -193,7 +174,7 @@ export default function HomeScreen() {
             </View>
           ) : (
             <View style={styles.emptyStateContainer}>
-              <Ionicons name="planet-outline" size={64} color="#334155" />
+              <Ionicons name="planet-outline" size={64} color={ZuvoTheme.muted} />
               <Text style={styles.emptyStateText}>Your feed is quiet</Text>
               <Text style={styles.emptyStateSubtext}>Follow creators or publish a post and it will show up here.</Text>
             </View>
@@ -204,7 +185,7 @@ export default function HomeScreen() {
             <View style={styles.loadMoreWrap}>
               {hasMore ? (
                 loadingMore ? (
-                  <ActivityIndicator size="small" color="#3B82F6" />
+                  <ActivityIndicator size="small" color={ZuvoTheme.primary} />
                 ) : (
                   <TouchableOpacity style={styles.loadMoreBtn} onPress={handleLoadMore}>
                     <Text style={styles.loadMoreText}>Load More</Text>
@@ -225,7 +206,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: ZuvoTheme.background,
-    paddingTop: 60,
   },
   header: {
     flexDirection: 'row',
@@ -341,120 +321,29 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   gridText: {
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontWeight: '600',
     fontSize: 14,
-  },
-  postCard: {
-    backgroundColor: ZuvoTheme.surface,
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: ZuvoTheme.border,
-  },
-  postHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 10,
-  },
-  postAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: ZuvoTheme.surfaceElevated,
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-  },
-  postAvatarImage: {
-    width: 36,
-    height: 36,
-  },
-  postAvatarText: {
-    color: '#E2E8F0',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-  postHeaderMeta: {
-    flex: 1,
-  },
-  postAuthor: {
-    color: '#F8FAFC',
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  postTime: {
-    color: '#64748B',
-    fontSize: 12,
-    marginTop: 1,
-  },
-  postTitle: {
-    color: '#F8FAFC',
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  postContent: {
-    color: '#CBD5E1',
-    fontSize: 14,
-    lineHeight: 20,
-    marginBottom: 10,
-  },
-  postImage: {
-    width: '100%',
-    height: 180,
-    borderRadius: 12,
-    marginBottom: 10,
-    backgroundColor: '#334155',
-  },
-  tagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 10,
-  },
-  tagText: {
-    color: '#60A5FA',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  postStats: {
-    flexDirection: 'row',
-    gap: 18,
-    borderTopWidth: 1,
-    borderTopColor: '#33415550',
-    paddingTop: 10,
-  },
-  postStat: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  postStatText: {
-    color: '#94A3B8',
-    fontSize: 13,
   },
   emptyStateContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 40,
-    backgroundColor: '#1E293B30',
+    backgroundColor: ZuvoTheme.surface,
     borderRadius: 24,
     borderStyle: 'dashed',
     borderWidth: 2,
-    borderColor: '#334155',
+    borderColor: ZuvoTheme.borderStrong,
     gap: 8,
   },
   emptyStateText: {
-    color: '#F8FAFC',
+    color: ZuvoTheme.primary,
     fontSize: 18,
     fontWeight: '600',
     marginTop: 8,
   },
   emptyStateSubtext: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 14,
     marginTop: 4,
     textAlign: 'center',
@@ -465,10 +354,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: '#3B82F6',
+    backgroundColor: ZuvoTheme.primary,
   },
   retryBtnText: {
-    color: '#FFFFFF',
+    color: ZuvoTheme.primaryForeground,
     fontWeight: '600',
     fontSize: 14,
   },
@@ -481,18 +370,18 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#334155',
-    backgroundColor: '#1E293B',
+    borderColor: ZuvoTheme.borderStrong,
+    backgroundColor: ZuvoTheme.surfaceSubtle,
     minWidth: 140,
     alignItems: 'center',
   },
   loadMoreText: {
-    color: '#3B82F6',
+    color: ZuvoTheme.primary,
     fontWeight: '600',
     fontSize: 14,
   },
   loadMoreDone: {
-    color: '#64748B',
+    color: ZuvoTheme.muted,
     fontSize: 13,
   },
 });

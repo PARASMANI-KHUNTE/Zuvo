@@ -76,10 +76,10 @@ export default function ProfileScreen() {
           {settingsItems.map((item) => (
             <TouchableOpacity key={item.id} style={styles.settingsItem} onPress={item.onPress}>
               <View style={styles.settingsItemLeft}>
-                <Ionicons name={item.icon as any} size={22} color="#94A3B8" />
+                <Ionicons name={item.icon as any} size={22} color={ZuvoTheme.secondary} />
                 <Text style={styles.settingsItemText}>{item.title}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#334155" />
+              <Ionicons name="chevron-forward" size={20} color={ZuvoTheme.muted} />
             </TouchableOpacity>
           ))}
         </View>
@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
   },
   settingsItemText: {
     fontSize: 16,
-    color: '#E2E8F0',
+    color: ZuvoTheme.accent,
     fontWeight: '500',
   },
   logoutBtn: {
@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
   },
   versionText: {
     textAlign: 'center',
-    color: '#475569',
+    color: ZuvoTheme.muted,
     fontSize: 12,
     marginTop: 24,
     marginBottom: 40,

@@ -15,6 +15,7 @@ import {
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import api from '../utils/api';
 import Markdown from '../components/markdown';
@@ -22,6 +23,7 @@ import { ZuvoTheme } from '@/constants/theme';
 
 export default function ComposeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
@@ -147,7 +149,7 @@ export default function ComposeScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar style="light" />
 
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 24) }]}>
         <TouchableOpacity onPress={() => router.back()} disabled={loading} style={styles.headerBtn}>
           <Ionicons name="close" size={22} color={ZuvoTheme.primary} />
         </TouchableOpacity>
@@ -270,7 +272,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 56,
     paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: ZuvoTheme.border,

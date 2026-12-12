@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Flag, X, Loader2 } from "lucide-react";
 import apiClient from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
@@ -28,6 +28,15 @@ export default function ReportModal({ open, targetType, targetId, onClose, onSub
     const [reason, setReason] = useState<ReportReason>("spam");
     const [details, setDetails] = useState("");
     const [submitting, setSubmitting] = useState(false);
+
+    useEffect(() => {
+        if (!open || !targetId) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [open, targetId, onClose]);
 
     if (!open || !targetId) return null;
 

@@ -2,7 +2,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck, Loader2, Clock, Users, Sparkles, X, User, VolumeX, Ban } from "lucide-react";
-import { format, isValid } from "date-fns";
 import { useChat } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -10,6 +9,8 @@ import apiClient from "@/lib/api";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { useToast } from "@/context/ToastContext";
 import { safeImageSrc } from "@/lib/media";
+import { uploadMediaFile } from "@/lib/mediaUpload";
+import { safeFormatDate } from "@/lib/date";
 
 import { Suspense } from "react";
 
@@ -32,6 +33,15 @@ function MessagesContent() {
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const { toast } = useToast();
+
+    useEffect(() => {
+        if (!showGroupModal) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setShowGroupModal(false);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [showGroupModal]);
 
     const {
         messages,
@@ -170,12 +180,7 @@ function MessagesContent() {
 
         setUploadingImage(true);
         try {
-            const formData = new FormData();
-            formData.append("file", file);
-            const res = await apiClient.post("/media/upload", formData, {
-                headers: { "Content-Type": "multipart/form-data" }
-            });
-            const uploaded = res.data.data;
+            const uploaded = await uploadMediaFile(file);
             sendMessage("", [{
                 url: uploaded.url,
                 publicId: uploaded.publicId,
@@ -256,7 +261,7 @@ function MessagesContent() {
                                     <div className="flex-1 min-w-0">
                                         <div className="flex justify-between items-baseline mb-0.5">
                                             <h3 className="font-medium text-white text-xs truncate">{chat.isGroup ? chat.groupName : other.name}</h3>
-                                            <span className="text-[10px] text-zinc-500 flex-shrink-0">{isValid(new Date(chat.updatedAt)) ? format(new Date(chat.updatedAt), "h:mm a") : ""}</span>
+                                            <span className="text-[10px] text-zinc-500 flex-shrink-0">{safeFormatDate(chat.updatedAt, "h:mm a")}</span>
                                         </div>
                                         <div className="text-[11px] text-zinc-400 truncate">
                                             {chat.lastMessage?.content || "No messages yet"}
@@ -372,8 +377,7 @@ function MessagesContent() {
                                 <>
                                     {messages.map((msg, idx) => {
                                         const isMe = (msg.sender?.id || msg.sender?._id || msg.sender) === (user?.id || user?._id);
-                                        const msgDate = new Date(msg.createdAt);
-                                        const timeStr = isValid(msgDate) ? format(msgDate, "h:mm a") : "";
+                                        const timeStr = safeFormatDate(msg.createdAt, "h:mm a");
                                         return (
                                             <div key={msg._id || idx} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                                                 <div className={`max-w-[75%] sm:max-w-[65%] ${isMe ? "order-2" : ""}`}>
