@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
-import { Heart, MessageCircle, Share2, MoreHorizontal, Bookmark, EyeOff, Edit3, Trash2 } from "lucide-react";
+import { Heart, MessageCircle, Share2, MoreHorizontal, Bookmark, EyeOff, Edit3, Trash2, Flag } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -8,6 +8,7 @@ import apiClient from "@/lib/api";
 import { safeImageSrc } from "@/lib/media";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
+import ReportModal from "@/app/components/ReportModal";
 
 interface PostCardProps {
     id: string;
@@ -53,6 +54,7 @@ const PostCard = React.memo(function PostCard({
     const [liking, setLiking] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [hidden, setHidden] = useState(false);
+    const [reportOpen, setReportOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
     // Close menu on click outside
@@ -197,6 +199,7 @@ const PostCard = React.memo(function PostCard({
     if (hidden) return null;
 
     return (
+        <>
         <article
             onClick={() => router.push(`/post/${id}`)}
             className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] hover:border-white/[0.16] rounded-xl p-5 space-y-3 transition-all cursor-pointer relative"
@@ -254,6 +257,19 @@ const PostCard = React.memo(function PostCard({
                                     <EyeOff className="w-3.5 h-3.5" />
                                     <span>Not Interested</span>
                                 </button>
+                                {!isOwnPost && (
+                                    <button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setShowMenu(false);
+                                            setReportOpen(true);
+                                        }}
+                                        className="flex items-center gap-2.5 px-3 py-1.5 text-amber-300 hover:bg-white/[0.06] transition-colors text-left"
+                                    >
+                                        <Flag className="w-3.5 h-3.5" />
+                                        <span>Report</span>
+                                    </button>
+                                )}
                                 {isOwnPost && (
                                     <>
                                         <div className="h-px bg-white/[0.08] my-1" />
@@ -384,6 +400,13 @@ const PostCard = React.memo(function PostCard({
                 </div>
             </div>
         </article>
+        <ReportModal
+            open={reportOpen}
+            targetType="post"
+            targetId={id}
+            onClose={() => setReportOpen(false)}
+        />
+        </>
     );
 });
 

@@ -2,6 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert");
 const attachAuthorProfiles = require("../shared/domain/postAuthors");
 const attachPostViewerState = require("../shared/domain/postViewerState");
+const attachViewerFollowStatus = require("../shared/domain/userFollowState");
 
 describe("Batched Post Author Enrichment", () => {
     it("uses a single batched lookup for all posts", async () => {
@@ -73,5 +74,35 @@ describe("Post Viewer State Hydration", () => {
     it("returns false flags without querying when viewerId is missing", async () => {
         const result = await attachPostViewerState([{ _id: "p1" }], "");
         assert.deepStrictEqual(result, [{ _id: "p1", isLiked: false, isSaved: false }]);
+    });
+});
+
+describe("Viewer Follow Status Hydration", () => {
+    it("marks following and requested targets accurately", async () => {
+        const users = [
+            { id: "u1", username: "one" },
+            { id: "u2", username: "two" },
+            { id: "u3", username: "three" }
+        ];
+        const Relationship = {
+            find: () => ({
+                select: () => ({
+                    lean: async () => [
+                        { following: "u1", status: "following" },
+                        { following: "u2", status: "requested" }
+                    ]
+                })
+            })
+        };
+
+        const result = await attachViewerFollowStatus(users, "viewer", { Relationship });
+        assert.deepStrictEqual(
+            result.map(u => [u.isFollowing, u.followStatus]),
+            [
+                [true, "following"],
+                [false, "requested"],
+                [false, "none"]
+            ]
+        );
     });
 });

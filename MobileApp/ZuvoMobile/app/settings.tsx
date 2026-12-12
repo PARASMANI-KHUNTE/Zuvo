@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   ScrollView,
   StyleSheet,
   Switch,
@@ -10,36 +11,117 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { ZuvoTheme } from '@/constants/theme';
+import { safeImageUri } from '../utils/media';
+
+const PREF_LABELS: { key: 'email' | 'push' | 'in_app' | 'dm'; label: string; sub: string }[] = [
+  { key: 'email', label: 'Email Notifications', sub: 'Important alerts and activity summaries.' },
+  { key: 'push', label: 'Push Notifications', sub: 'Real-time updates on your device.' },
+  { key: 'in_app', label: 'In-App Notifications', sub: 'Activity feed and badge updates.' },
+  { key: 'dm', label: 'Direct Message Alerts', sub: 'Notify when someone sends a message.' },
+];
 
 export default function SettingsScreen() {
   const router = useRouter();
   const { user, refreshUser, logout } = useAuth();
 
   const [name, setName] = useState(user?.name || '');
+  const [username, setUsername] = useState(user?.username || '');
   const [bio, setBio] = useState(user?.bio || '');
   const [location, setLocation] = useState(user?.location || '');
   const [website, setWebsite] = useState(user?.website || '');
+  const [twitter, setTwitter] = useState((user as any)?.socials?.twitter || '');
+  const [instagram, setInstagram] = useState((user as any)?.socials?.instagram || '');
+  const [github, setGithub] = useState((user as any)?.socials?.github || '');
   const [isPrivate, setIsPrivate] = useState(Boolean(user?.isPrivate));
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState<'avatar' | 'banner' | null>(null);
+
+  const [prefs, setPrefs] = useState<Record<string, boolean>>({
+    email: true,
+    push: true,
+    in_app: true,
+    dm: true,
+  });
+
+  const [blockedList, setBlockedList] = useState<any[]>([]);
+  const [loadingSafety, setLoadingSafety] = useState(true);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
+
+  useEffect(() => {
+    api.get('/api/v1/notifications/preferences')
+      .then((res) => {
+        if (res.data?.data) setPrefs((prev) => ({ ...prev, ...res.data.data }));
+      })
+      .catch(() => {});
+
+    api.get('/api/v1/interactions/blocked')
+      .then((res) => setBlockedList(Array.isArray(res.data?.data) ? res.data.data : []))
+      .catch(() => {})
+      .finally(() => setLoadingSafety(false));
+  }, []);
+
+  const handleUploadImage = async (field: 'avatar' | 'banner') => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission needed', 'Allow photo library access to upload images.');
+      return;
+    }
+    const pick = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      quality: 0.85,
+    });
+    if (pick.canceled || !pick.assets[0]) return;
+
+    const asset = pick.assets[0];
+    setUploadingMedia(field);
+    try {
+      const formData = new FormData();
+      formData.append('file', {
+        uri: asset.uri,
+        name: asset.fileName || `${field}-${Date.now()}.jpg`,
+        type: asset.mimeType || 'image/jpeg',
+      } as any);
+      const upRes = await api.post('/api/v1/media/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const url = upRes.data?.data?.url;
+      if (url) {
+        await api.put('/api/v1/auth/profile', { [field]: url });
+        await refreshUser();
+        Alert.alert('Updated', `${field === 'avatar' ? 'Profile photo' : 'Cover banner'} updated.`);
+      }
+    } catch (err: any) {
+      Alert.alert('Upload Failed', err?.response?.data?.message || 'Could not upload image.');
+    } finally {
+      setUploadingMedia(null);
+    }
+  };
 
   const handleSaveProfile = async () => {
     setSavingProfile(true);
     try {
       await api.put('/api/v1/auth/profile', {
         name: name.trim(),
+        username: username.trim().toLowerCase(),
         bio: bio.trim(),
         location: location.trim(),
         website: website.trim(),
+        socials: {
+          twitter: twitter.trim(),
+          instagram: instagram.trim(),
+          github: github.trim(),
+        },
       });
       await refreshUser();
       Alert.alert('Saved', 'Your profile has been updated.');
@@ -58,6 +140,39 @@ export default function SettingsScreen() {
     } catch {
       setIsPrivate(!val);
       Alert.alert('Error', 'Could not update privacy setting.');
+    }
+  };
+
+  const handleTogglePref = async (key: string) => {
+    const next = !prefs[key];
+    setPrefs((prev) => ({ ...prev, [key]: next }));
+    try {
+      await api.put('/api/v1/notifications/preferences', { [key]: next });
+    } catch {
+      setPrefs((prev) => ({ ...prev, [key]: !next }));
+      Alert.alert('Error', 'Failed to update notification preference.');
+    }
+  };
+
+  const handleUnblock = async (userId: string) => {
+    try {
+      await api.post('/api/v1/interactions/block', { userId });
+      setBlockedList((prev) => prev.filter((item) => String(item.following) !== String(userId)));
+    } catch {
+      Alert.alert('Error', 'Could not unblock user.');
+    }
+  };
+
+  const handleUnmute = async (userId: string) => {
+    try {
+      await api.post('/api/v1/interactions/mute', { userId });
+      setBlockedList((prev) =>
+        prev
+          .map((item) => (String(item.following) === String(userId) ? { ...item, muted: false } : item))
+          .filter((item) => item.status === 'blocked' || item.muted)
+      );
+    } catch {
+      Alert.alert('Error', 'Could not unmute user.');
     }
   };
 
@@ -102,6 +217,9 @@ export default function SettingsScreen() {
     );
   };
 
+  const avatarUri = safeImageUri(user?.avatar);
+  const bannerUri = safeImageUri(user?.banner);
+
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
@@ -114,10 +232,41 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.sectionTitle}>Profile Media</Text>
+        <View style={styles.card}>
+          <TouchableOpacity style={styles.bannerBox} onPress={() => handleUploadImage('banner')} disabled={uploadingMedia !== null}>
+            {bannerUri ? (
+              <Image source={{ uri: bannerUri }} style={{ width: '100%', height: '100%' }} />
+            ) : (
+              <View style={styles.bannerPlaceholder}>
+                <Ionicons name="image-outline" size={22} color={ZuvoTheme.secondary} />
+                <Text style={styles.rowSub}>{uploadingMedia === 'banner' ? 'Uploading...' : 'Change Cover'}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+          <View style={styles.avatarRow}>
+            <TouchableOpacity style={styles.avatarBox} onPress={() => handleUploadImage('avatar')} disabled={uploadingMedia !== null}>
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} />
+              ) : (
+                <Text style={{ color: ZuvoTheme.primary, fontSize: 22, fontWeight: '700' }}>
+                  {(user?.name || user?.username || 'Z').charAt(0).toUpperCase()}
+                </Text>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.outlineBtn, { flex: 1, paddingHorizontal: 14 }]} onPress={() => handleUploadImage('avatar')} disabled={uploadingMedia !== null}>
+              <Text style={styles.outlineBtnText}>{uploadingMedia === 'avatar' ? 'Uploading...' : 'Change Profile Photo'}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         <Text style={styles.sectionTitle}>Edit Profile</Text>
         <View style={styles.card}>
           <Text style={styles.label}>Display Name</Text>
           <TextInput style={styles.input} value={name} onChangeText={setName} placeholderTextColor={ZuvoTheme.muted} />
+
+          <Text style={styles.label}>Username</Text>
+          <TextInput style={styles.input} value={username} onChangeText={setUsername} autoCapitalize="none" placeholderTextColor={ZuvoTheme.muted} />
 
           <Text style={styles.label}>Bio</Text>
           <TextInput
@@ -148,6 +297,15 @@ export default function SettingsScreen() {
             placeholderTextColor={ZuvoTheme.muted}
           />
 
+          <Text style={styles.label}>Twitter / X</Text>
+          <TextInput style={styles.input} value={twitter} onChangeText={setTwitter} autoCapitalize="none" placeholder="@handle" placeholderTextColor={ZuvoTheme.muted} />
+
+          <Text style={styles.label}>Instagram</Text>
+          <TextInput style={styles.input} value={instagram} onChangeText={setInstagram} autoCapitalize="none" placeholder="@handle" placeholderTextColor={ZuvoTheme.muted} />
+
+          <Text style={styles.label}>GitHub</Text>
+          <TextInput style={styles.input} value={github} onChangeText={setGithub} autoCapitalize="none" placeholder="username" placeholderTextColor={ZuvoTheme.muted} />
+
           <TouchableOpacity style={styles.primaryBtn} onPress={handleSaveProfile} disabled={savingProfile}>
             {savingProfile ? (
               <ActivityIndicator color={ZuvoTheme.primaryForeground} />
@@ -169,6 +327,62 @@ export default function SettingsScreen() {
             trackColor={{ false: ZuvoTheme.surfaceElevated, true: ZuvoTheme.primary }}
             thumbColor={isPrivate ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary}
           />
+        </View>
+
+        <Text style={styles.sectionTitle}>Notification Preferences</Text>
+        <View style={styles.card}>
+          {PREF_LABELS.map((item) => (
+            <View key={item.key} style={styles.rowBetween}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.rowTitle}>{item.label}</Text>
+                <Text style={styles.rowSub}>{item.sub}</Text>
+              </View>
+              <Switch
+                value={Boolean(prefs[item.key])}
+                onValueChange={() => handleTogglePref(item.key)}
+                trackColor={{ false: ZuvoTheme.surfaceElevated, true: ZuvoTheme.primary }}
+                thumbColor={prefs[item.key] ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary}
+              />
+            </View>
+          ))}
+        </View>
+
+        <Text style={styles.sectionTitle}>Blocked & Muted Accounts</Text>
+        <View style={styles.card}>
+          {loadingSafety ? (
+            <ActivityIndicator color={ZuvoTheme.primary} />
+          ) : blockedList.length === 0 ? (
+            <Text style={styles.rowSub}>No blocked or muted accounts.</Text>
+          ) : (
+            blockedList.map((entry) => {
+              const targetId = String(entry.following);
+              const targetUser = entry.user;
+              const isBlocked = entry.status === 'blocked';
+              return (
+                <View key={entry._id || targetId} style={styles.safetyRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle}>{targetUser?.name || targetUser?.username || targetId}</Text>
+                    <Text style={styles.rowSub}>
+                      {targetUser?.username ? `@${targetUser.username} · ` : ''}
+                      {isBlocked ? 'Blocked' : 'Muted'}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    {entry.muted && (
+                      <TouchableOpacity style={styles.smallBtn} onPress={() => handleUnmute(targetId)}>
+                        <Text style={styles.smallBtnText}>Unmute</Text>
+                      </TouchableOpacity>
+                    )}
+                    {isBlocked && (
+                      <TouchableOpacity style={styles.smallBtn} onPress={() => handleUnblock(targetId)}>
+                        <Text style={[styles.smallBtnText, { color: ZuvoTheme.danger }]}>Unblock</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              );
+            })
+          )}
         </View>
 
         <Text style={styles.sectionTitle}>Change Password</Text>
@@ -239,6 +453,27 @@ const styles = StyleSheet.create({
     borderColor: ZuvoTheme.border,
     gap: 10,
   },
+  bannerBox: {
+    height: 96,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: ZuvoTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: ZuvoTheme.borderStrong,
+  },
+  bannerPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 4 },
+  avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarBox: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    overflow: 'hidden',
+    backgroundColor: ZuvoTheme.surfaceElevated,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: ZuvoTheme.borderStrong,
+  },
   label: { color: ZuvoTheme.secondary, fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
   input: {
     backgroundColor: ZuvoTheme.surfaceSubtle,
@@ -270,9 +505,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   outlineBtnText: { color: ZuvoTheme.primary, fontWeight: '600', fontSize: 15 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
   rowTitle: { color: ZuvoTheme.primary, fontSize: 15, fontWeight: '600' },
   rowSub: { color: ZuvoTheme.secondary, fontSize: 13, marginTop: 2 },
+  safetyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderColor: ZuvoTheme.border },
+  smallBtn: { backgroundColor: ZuvoTheme.surfaceSubtle, borderWidth: 1, borderColor: ZuvoTheme.borderStrong, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  smallBtnText: { color: ZuvoTheme.primary, fontSize: 12, fontWeight: '600' },
   dangerBtn: {
     flexDirection: 'row',
     alignItems: 'center',

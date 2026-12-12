@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, Suspense } from "react";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Search, Users, Image as ImageIcon, LayoutGrid, Filter, Heart, MessageCircle, Loader2 } from "lucide-react";
 import { motion } from "framer-motion";
 import PostCard from "@/app/components/PostCard";
@@ -13,29 +13,51 @@ import { safeImageSrc } from "@/lib/media";
 
 function SearchResults() {
     const searchParams = useSearchParams();
+    const router = useRouter();
     const query = searchParams.get("q") || "";
+    const [searchInput, setSearchInput] = useState(query);
     const [activeTab, setActiveTab] = useState<"top" | "latest" | "people" | "media">("top");
     const [results, setResults] = useState<{ posts: any[], users: any[] }>({ posts: [], users: [] });
+    const [followMap, setFollowMap] = useState<Record<string, "following" | "requested" | "none">>({});
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        setSearchInput(query);
+    }, [query]);
 
     useEffect(() => {
         const abortController = new AbortController();
 
         const fetchResults = async () => {
-            if (!query) return;
+            if (!query.trim()) {
+                setResults({ posts: [], users: [] });
+                setFollowMap({});
+                return;
+            }
             setLoading(true);
             setError(null);
             try {
                 const searchType = activeTab === "people" ? "users" : (activeTab === "media" ? "posts" : "all");
+                const sortParam = activeTab === "latest" ? "&sort=latest" : "&sort=top";
                 const normalizedQuery = query.trim().replace(/^#/, "");
-                const res = await apiClient.get(`/search?q=${encodeURIComponent(normalizedQuery)}&type=${searchType}`, {
+                const res = await apiClient.get(`/search?q=${encodeURIComponent(normalizedQuery)}&type=${searchType}${sortParam}`, {
                     signal: abortController.signal
                 });
+                const fetchedPosts = res.data.data.posts || [];
+                const fetchedUsers = res.data.data.users || [];
                 setResults({
-                    posts: res.data.data.posts || [],
-                    users: res.data.data.users || []
+                    posts: fetchedPosts,
+                    users: fetchedUsers
                 });
+                const nextFollowMap: Record<string, "following" | "requested" | "none"> = {};
+                for (const u of fetchedUsers) {
+                    const uid = u.id || u._id;
+                    if (uid) {
+                        nextFollowMap[uid] = u.followStatus || (u.isFollowing ? "following" : "none");
+                    }
+                }
+                setFollowMap(nextFollowMap);
             } catch (err: any) {
                 if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
                 console.error("Search failed", err);
@@ -49,10 +71,19 @@ function SearchResults() {
         return () => abortController.abort();
     }, [query, activeTab]);
 
+    const handleSearchSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = searchInput.trim();
+        if (trimmed.length >= 2) {
+            router.replace(`/search?q=${encodeURIComponent(trimmed)}`);
+        }
+    };
+
     const handleFollow = async (userId: string) => {
         try {
-            await apiClient.post("/interactions/follow", { userId });
-            // Ideally update local state to show "Following"
+            const res = await apiClient.post("/interactions/follow", { userId });
+            const status = (res.data?.status || "none") as "following" | "requested" | "none";
+            setFollowMap(prev => ({ ...prev, [userId]: status }));
         } catch (err) {
             console.error("Follow failed", err);
         }
@@ -62,11 +93,29 @@ function SearchResults() {
         <div className="w-full max-w-3xl mx-auto space-y-6">
             {/* Search Header */}
             <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                    <h1 className="text-xl font-bold text-white tracking-tight">
-                        Results for <span className="text-zinc-400 font-normal">&quot;{query}&quot;</span>
-                    </h1>
-                </div>
+                <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 bg-[#111113]/80 border border-white/[0.08] rounded-xl px-3.5 py-2.5">
+                    <Search className="w-4 h-4 text-zinc-500 flex-shrink-0" />
+                    <input
+                        type="text"
+                        value={searchInput}
+                        onChange={(e) => setSearchInput(e.target.value)}
+                        placeholder="Search posts, tags, or creators..."
+                        className="bg-transparent border-none outline-none text-xs w-full text-zinc-100 placeholder:text-zinc-500"
+                    />
+                    <button type="submit" className="btn-primary !text-xs !py-1 !px-3">
+                        Search
+                    </button>
+                </form>
+
+                {query ? (
+                    <div className="flex items-center justify-between">
+                        <h1 className="text-xl font-bold text-white tracking-tight">
+                            Results for <span className="text-zinc-400 font-normal">&quot;{query}&quot;</span>
+                        </h1>
+                    </div>
+                ) : (
+                    <p className="text-xs text-zinc-400">Type a keyword, tag, or creator name to search Zuvo.</p>
+                )}
 
                 {/* Tabs */}
                 <div className="flex border-b border-white/[0.08] gap-6 overflow-x-auto pb-px scrollbar-hide">
@@ -154,9 +203,13 @@ function SearchResults() {
                                         </Link>
                                         <button
                                             onClick={() => handleFollow(user.id || user._id)}
-                                            className="btn-primary !text-xs !py-1 !px-3"
+                                            className={`${followMap[user.id || user._id] === "following" || followMap[user.id || user._id] === "requested" ? "btn-secondary" : "btn-primary"} !text-xs !py-1 !px-3`}
                                         >
-                                            Follow
+                                            {followMap[user.id || user._id] === "following"
+                                                ? "Following"
+                                                : followMap[user.id || user._id] === "requested"
+                                                    ? "Requested"
+                                                    : "Follow"}
                                         </button>
                                     </div>
                                 )) : (

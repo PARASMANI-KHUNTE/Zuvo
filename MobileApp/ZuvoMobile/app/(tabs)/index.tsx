@@ -42,7 +42,7 @@ export default function HomeScreen() {
   const router = useRouter();
 
   const [feed, setFeed] = useState<FeedPostItem[]>([]);
-  const [feedMode, setFeedMode] = useState<'latest' | 'for-you'>('latest');
+  const [feedMode, setFeedMode] = useState<'latest' | 'following' | 'for-you'>('latest');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -62,7 +62,9 @@ export default function HomeScreen() {
     try {
       const endpoint = feedMode === 'for-you'
         ? `/api/v1/feed/for-you?page=${pageNum}&limit=${PAGE_SIZE}`
-        : `/api/v1/feed?page=${pageNum}&limit=${PAGE_SIZE}`;
+        : feedMode === 'following'
+          ? `/api/v1/feed?page=${pageNum}&limit=${PAGE_SIZE}`
+          : `/api/v1/blogs?page=${pageNum}&limit=${PAGE_SIZE}`;
       const res = await api.get(endpoint);
       const payload = res.data || {};
       const items: FeedPostItem[] = Array.isArray(payload.data) ? payload.data : [];
@@ -97,8 +99,10 @@ export default function HomeScreen() {
 
   const features = [
     { id: '1', title: 'Start a Blog', icon: 'create-outline', color: '#3B82F6', onPress: () => router.push('/compose' as Href) },
+    { id: 'shorts', title: 'Watch Shorts', icon: 'film-outline', color: '#EC4899', onPress: () => router.push('/(tabs)/shorts' as Href) },
     { id: '2', title: 'Saved', icon: 'bookmark-outline', color: '#10B981', onPress: () => router.push('/saved' as Href) },
     { id: '3', title: 'Direct Messages', icon: 'chatbubbles-outline', color: '#6366F1', onPress: () => router.push('/messages' as Href) },
+    { id: 'explore', title: 'Discover', icon: 'compass-outline', color: '#F59E0B', onPress: () => router.push('/(tabs)/search' as Href) },
     { id: '4', title: 'Settings', icon: 'settings-outline', color: '#64748B', onPress: () => router.push('/settings' as Href) },
   ];
 
@@ -125,21 +129,20 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Your Feed</Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TouchableOpacity
-            onPress={() => setFeedMode('latest')}
-            style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === 'latest' ? '#FFFFFF' : '#1E293B' }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === 'latest' ? '#09090B' : '#94A3B8' }}>Latest</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setFeedMode('for-you')}
-            style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === 'for-you' ? '#FFFFFF' : '#1E293B' }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === 'for-you' ? '#09090B' : '#94A3B8' }}>For You</Text>
-          </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
+          {(['latest', 'following', 'for-you'] as const).map((m) => (
+            <TouchableOpacity
+              key={m}
+              onPress={() => setFeedMode(m)}
+              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === m ? '#FFFFFF' : '#1E293B' }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === m ? '#09090B' : '#94A3B8' }}>
+                {m === 'for-you' ? 'For You' : m === 'following' ? 'Following' : 'Latest'}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
       </View>
     </View>

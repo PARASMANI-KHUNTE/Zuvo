@@ -1,7 +1,7 @@
 "use client";
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Heart, MessageCircle, Share2, MoreHorizontal, ArrowLeft, Send, Image as ImageIcon, Smile, Loader2, ThumbsDown, Sparkles, Flag, Ban } from "lucide-react";
+import { Heart, MessageCircle, Share2, MoreHorizontal, ArrowLeft, Send, Image as ImageIcon, Smile, Loader2, ThumbsDown, Sparkles, Flag, Ban, VolumeX, Volume2, Edit3, Trash2, Check, X } from "lucide-react";
 import { trackBehaviourEvent } from "@/lib/behaviour";
 import { useRouter, useParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
@@ -9,10 +9,12 @@ import { usePosts } from "@/hooks/usePosts";
 import { useAuth } from "@/context/AuthContext";
 import SuggestedUsers from "@/app/components/SuggestedUsers";
 import TrendingSidebar from "@/app/components/TrendingSidebar";
+import ReportModal from "@/app/components/ReportModal";
 import apiClient from "@/lib/api";
 import Link from "next/link";
 import Image from "next/image";
 import { useToast } from "@/context/ToastContext";
+import { useConfirm } from "@/context/ConfirmationContext";
 import { safeImageSrc } from "@/lib/media";
 
 export default function PostDetailPage({ params }: { params: { id: string } }) {
@@ -20,6 +22,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     const { fetchPostById, fetchComments, addComment } = usePosts();
     const { user: currentUser } = useAuth();
     const { toast } = useToast();
+    const { confirm } = useConfirm();
     const [post, setPost] = useState<any>(null);
     const [comments, setComments] = useState<any[]>([]);
     const [commentText, setCommentText] = useState("");
@@ -34,6 +37,8 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     const [qaAnswer, setQaAnswer] = useState<string | null>(null);
     const [askingQa, setAskingQa] = useState(false);
     const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
+    const [isMutedAuthor, setIsMutedAuthor] = useState(false);
+    const [reportTarget, setReportTarget] = useState<{ type: "post" | "comment" | "user"; id: string } | null>(null);
 
     React.useEffect(() => {
         const abortController = new AbortController();
@@ -55,6 +60,13 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                     apiClient.get(`/search/related/${postData._id}?limit=4`)
                         .then(r => setRelatedPosts(r.data?.data || []))
                         .catch(() => {});
+                    const authorId = postData.author?._id || postData.author?.id;
+                    const viewerId = currentUser?._id || currentUser?.id;
+                    if (authorId && viewerId && String(authorId) !== String(viewerId)) {
+                        apiClient.get(`/interactions/relationships/${authorId}`)
+                            .then(r => setIsMutedAuthor(Boolean(r.data?.data?.isMuted)))
+                            .catch(() => {});
+                    }
                 }
             } catch (err: any) {
                 if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
@@ -105,17 +117,35 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
         }
     };
 
-    const handleReportPost = async () => {
+    const handleDeletePost = async () => {
         if (!post?._id) return;
+        const ok = await confirm({
+            title: "Delete Post",
+            message: "This will remove your post permanently. Are you sure?",
+            confirmText: "Delete",
+            cancelText: "Cancel",
+            type: "danger",
+        });
+        if (!ok) return;
         try {
-            await apiClient.post("/interactions/report", {
-                targetType: "post",
-                targetId: post._id,
-                reason: "other",
-            });
-            toast("Post reported to moderators", "success");
+            await apiClient.delete(`/blogs/${post._id}`);
+            toast("Post deleted", "success");
+            router.push("/");
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to delete post", "error");
+        }
+    };
+
+    const handleMuteAuthor = async () => {
+        const authorId = post?.author?._id || post?.author?.id;
+        if (!authorId) return;
+        try {
+            const res = await apiClient.post("/interactions/mute", { userId: authorId });
+            const muted = Boolean(res.data?.muted);
+            setIsMutedAuthor(muted);
+            toast(muted ? "Author muted" : "Author unmuted", "info");
         } catch {
-            toast("Could not submit report", "error");
+            toast("Could not update mute state", "error");
         }
     };
 
@@ -259,22 +289,58 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                             >
                                 <Sparkles className="w-3 h-3" /> {summarizing ? "..." : "TL;DR"}
                             </button>
-                            <button
-                                type="button"
-                                onClick={handleReportPost}
-                                title="Report Post"
-                                className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-amber-400"
-                            >
-                                <Flag className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleBlockAuthor}
-                                title="Block Author"
-                                className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-rose-400"
-                            >
-                                <Ban className="w-3.5 h-3.5" />
-                            </button>
+                            {currentUser && post?.author && String(currentUser._id || currentUser.id) === String(post.author._id || post.author.id) ? (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={() => router.push(`/post/${post._id}/edit`)}
+                                        title="Edit Post"
+                                        aria-label="Edit Post"
+                                        className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-400 hover:text-white"
+                                    >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleDeletePost}
+                                        title="Delete Post"
+                                        aria-label="Delete Post"
+                                        className="p-1.5 hover:bg-rose-500/10 rounded-lg transition-colors text-zinc-400 hover:text-rose-400"
+                                    >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                </>
+                            ) : (
+                                <>
+                                    <button
+                                        type="button"
+                                        onClick={handleMuteAuthor}
+                                        title={isMutedAuthor ? "Unmute Author" : "Mute Author"}
+                                        aria-label={isMutedAuthor ? "Unmute Author" : "Mute Author"}
+                                        className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-zinc-200"
+                                    >
+                                        {isMutedAuthor ? <Volume2 className="w-3.5 h-3.5 text-amber-400" /> : <VolumeX className="w-3.5 h-3.5" />}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setReportTarget({ type: "post", id: post._id })}
+                                        title="Report Post"
+                                        aria-label="Report Post"
+                                        className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-amber-400"
+                                    >
+                                        <Flag className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleBlockAuthor}
+                                        title="Block Author"
+                                        aria-label="Block Author"
+                                        className="p-1.5 hover:bg-white/[0.06] rounded-lg transition-colors text-zinc-500 hover:text-rose-400"
+                                    >
+                                        <Ban className="w-3.5 h-3.5" />
+                                    </button>
+                                </>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => {
@@ -452,6 +518,9 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                             comment={comm}
                             postId={params.id}
                             currentUser={currentUser}
+                            onReport={(commentId) => setReportTarget({ type: "comment", id: commentId })}
+                            onDelete={(commentId) => setComments(prev => prev.filter(c => c._id !== commentId))}
+                            onUpdate={(commentId, nextContent) => setComments(prev => prev.map(c => c._id === commentId ? { ...c, content: nextContent, isEdited: true } : c))}
                         />
                     )) : (
                         <div className="py-12 text-center text-slate-500 glass-panel rounded-2xl border border-white/5 italic">
@@ -466,24 +535,81 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                 <TrendingSidebar />
                 <SuggestedUsers />
             </aside>
+
+            <ReportModal
+                open={Boolean(reportTarget)}
+                targetType={reportTarget?.type || "post"}
+                targetId={reportTarget?.id || null}
+                onClose={() => setReportTarget(null)}
+            />
         </div>
     );
 }
 
 // Extracted Nested Comment Component
-const CommentItem = React.memo(function CommentItem({ comment, postId, currentUser, depth = 0 }: { comment: any; postId: string; currentUser: any; depth?: number }) {
+const CommentItem = React.memo(function CommentItem({
+    comment,
+    postId,
+    currentUser,
+    depth = 0,
+    onReport,
+    onDelete,
+    onUpdate,
+}: {
+    comment: any;
+    postId: string;
+    currentUser: any;
+    depth?: number;
+    onReport?: (commentId: string) => void;
+    onDelete?: (commentId: string) => void;
+    onUpdate?: (commentId: string, content: string) => void;
+}) {
     const { fetchReplies, addComment } = usePosts();
+    const { toast } = useToast();
     const [replies, setReplies] = useState<any[]>([]);
     const [loadingReplies, setLoadingReplies] = useState(false);
     const [showReplies, setShowReplies] = useState(false);
     const [isReplying, setIsReplying] = useState(false);
     const [replyText, setReplyText] = useState("");
     const [submitting, setSubmitting] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [editText, setEditText] = useState(comment.content || "");
+    const [savingEdit, setSavingEdit] = useState(false);
 
     // Likes state
     const [likes, setLikes] = useState(comment.likesCount || 0);
     const [isLiked, setIsLiked] = useState(false);
     const [liking, setLiking] = useState(false);
+
+    const commentAuthorId = comment.user?._id || comment.user?.id || (typeof comment.user === "string" ? comment.user : "");
+    const currentUserId = currentUser?._id || currentUser?.id;
+    const isCommentOwner = Boolean(currentUserId && commentAuthorId && String(currentUserId) === String(commentAuthorId));
+
+    const handleSaveEdit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!editText.trim() || savingEdit) return;
+        setSavingEdit(true);
+        try {
+            await apiClient.put(`/interactions/comments/${comment._id}`, { content: editText.trim() });
+            onUpdate?.(comment._id, editText.trim());
+            setEditing(false);
+            toast("Comment updated", "success");
+        } catch {
+            toast("Could not update comment", "error");
+        } finally {
+            setSavingEdit(false);
+        }
+    };
+
+    const handleDeleteComment = async () => {
+        try {
+            await apiClient.delete(`/interactions/comments/${comment._id}`);
+            onDelete?.(comment._id);
+            toast("Comment deleted", "info");
+        } catch {
+            toast("Could not delete comment", "error");
+        }
+    };
 
     const fallbackAvatar = (seed: string) => `https://api.dicebear.com/7.x/avataaars/svg?seed=${seed}`;
 
@@ -562,10 +688,63 @@ const CommentItem = React.memo(function CommentItem({ comment, postId, currentUs
                         <span className="text-[11px] text-zinc-500 ml-2">@{comment.user?.username} · {formatDistanceToNow(new Date(comment.createdAt))} ago</span>
                     </div>
                 </Link>
-                <button type="button" className="text-zinc-600 hover:text-zinc-300"><MoreHorizontal className="w-3.5 h-3.5" /></button>
+                <div className="flex items-center gap-1.5">
+                    {isCommentOwner ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => { setEditText(comment.content || ""); setEditing(v => !v); }}
+                                title="Edit comment"
+                                aria-label="Edit comment"
+                                className="p-1 text-zinc-500 hover:text-zinc-200 rounded"
+                            >
+                                <Edit3 className="w-3 h-3" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleDeleteComment}
+                                title="Delete comment"
+                                aria-label="Delete comment"
+                                className="p-1 text-zinc-500 hover:text-rose-400 rounded"
+                            >
+                                <Trash2 className="w-3 h-3" />
+                            </button>
+                        </>
+                    ) : onReport ? (
+                        <button
+                            type="button"
+                            onClick={() => onReport(comment._id)}
+                            title="Report comment"
+                            aria-label="Report comment"
+                            className="p-1 text-zinc-500 hover:text-amber-400 rounded"
+                        >
+                            <Flag className="w-3 h-3" />
+                        </button>
+                    ) : null}
+                </div>
             </div>
 
-            <p className="text-zinc-300 text-xs leading-relaxed pl-8">{comment.content}</p>
+            {editing ? (
+                <form onSubmit={handleSaveEdit} className="pl-8 flex items-center gap-2">
+                    <input
+                        type="text"
+                        value={editText}
+                        onChange={(e) => setEditText(e.target.value)}
+                        className="flex-1 bg-white/[0.04] border border-white/[0.12] rounded-lg px-2.5 py-1 text-xs text-white outline-none"
+                    />
+                    <button type="submit" disabled={savingEdit || !editText.trim()} className="p-1 text-emerald-400 hover:text-emerald-300" aria-label="Save edit">
+                        <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" onClick={() => setEditing(false)} className="p-1 text-zinc-400 hover:text-white" aria-label="Cancel edit">
+                        <X className="w-3.5 h-3.5" />
+                    </button>
+                </form>
+            ) : (
+                <p className="text-zinc-300 text-xs leading-relaxed pl-8">
+                    {comment.content}
+                    {comment.isEdited && <span className="text-[10px] text-zinc-500 ml-1.5">(edited)</span>}
+                </p>
+            )}
 
             <div className="flex items-center gap-4 pl-8 pt-0.5">
                 <button onClick={handleLike} disabled={liking} className={`flex items-center gap-1.5 text-xs transition-colors ${isLiked ? 'text-white font-medium' : 'text-zinc-500 hover:text-zinc-200'}`}>
@@ -610,6 +789,9 @@ const CommentItem = React.memo(function CommentItem({ comment, postId, currentUs
                                     postId={postId}
                                     currentUser={currentUser}
                                     depth={depth + 1}
+                                    onReport={onReport}
+                                    onDelete={(replyId) => setReplies(prev => prev.filter(r => r._id !== replyId))}
+                                    onUpdate={(replyId, nextContent) => setReplies(prev => prev.map(r => r._id === replyId ? { ...r, content: nextContent, isEdited: true } : r))}
                                 />
                             ))}
                         </div>

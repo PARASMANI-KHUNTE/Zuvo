@@ -28,8 +28,9 @@ export default function EditPostScreen() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
+  const [status, setStatus] = useState<'published' | 'draft'>('published');
   const [existingMedia, setExistingMedia] = useState<any[]>([]);
-  const [pickedAsset, setPickedAsset] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [pickedAssets, setPickedAssets] = useState<ImagePicker.ImagePickerAsset[]>([]);
   const [previewMode, setPreviewMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -43,6 +44,7 @@ export default function EditPostScreen() {
         if (post) {
           setTitle(post.title || '');
           setContent(post.content || '');
+          setStatus(post.status === 'draft' ? 'draft' : 'published');
           setTags(Array.isArray(post.tags) ? post.tags.join(', ') : '');
           setExistingMedia(Array.isArray(post.media) ? post.media : []);
         }
@@ -64,10 +66,12 @@ export default function EditPostScreen() {
     }
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images', 'videos'],
+      allowsMultipleSelection: true,
+      selectionLimit: 5,
       quality: 0.85,
     });
-    if (!res.canceled && res.assets[0]) {
-      setPickedAsset(res.assets[0]);
+    if (!res.canceled && res.assets?.length) {
+      setPickedAssets((prev) => [...prev, ...res.assets].slice(0, 5));
     }
   };
 
@@ -80,11 +84,14 @@ export default function EditPostScreen() {
     setSaving(true);
     try {
       const uploadedMedia: any[] = [];
-      if (pickedAsset) {
+      for (let i = 0; i < pickedAssets.length; i++) {
+        const asset = pickedAssets[i];
+        const isVideo = asset.type === 'video' || (asset.mimeType || '').startsWith('video/');
+        const ext = isVideo ? 'mp4' : 'jpg';
+        const mimeType = asset.mimeType || (isVideo ? 'video/mp4' : 'image/jpeg');
+        const filename = asset.fileName || `upload-${Date.now()}-${i}.${ext}`;
         const formData = new FormData();
-        const filename = pickedAsset.fileName || `upload-${Date.now()}.jpg`;
-        const mimeType = pickedAsset.mimeType || 'image/jpeg';
-        formData.append('file', { uri: pickedAsset.uri, name: filename, type: mimeType } as any);
+        formData.append('file', { uri: asset.uri, name: filename, type: mimeType } as any);
         const uploadRes = await api.post('/api/v1/media/upload', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
@@ -93,7 +100,7 @@ export default function EditPostScreen() {
           uploadedMedia.push({
             url: uploaded.url,
             publicId: uploaded.publicId,
-            type: mimeType.startsWith('video/') ? 'video' : 'image',
+            type: isVideo ? 'video' : 'image',
           });
         }
       }
@@ -107,6 +114,7 @@ export default function EditPostScreen() {
         title: title.trim(),
         content: content.trim(),
         tags: tagList,
+        status,
         media: [...existingMedia, ...uploadedMedia],
       });
 
@@ -161,9 +169,24 @@ export default function EditPostScreen() {
             <Text style={[styles.modeText, previewMode && styles.modeTextActive]}>Preview</Text>
           </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.toolIconBtn} onPress={handlePickMedia} disabled={saving}>
-          <Ionicons name="image-outline" size={20} color={ZuvoTheme.primary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity style={styles.toolIconBtn} onPress={handlePickMedia} disabled={saving}>
+            <Ionicons name="image-outline" size={20} color={ZuvoTheme.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 12,
+              backgroundColor: status === 'draft' ? '#78350F' : ZuvoTheme.surfaceElevated,
+            }}
+            onPress={() => setStatus((s) => (s === 'published' ? 'draft' : 'published'))}
+            disabled={saving}>
+            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '600' }}>
+              {status === 'draft' ? 'Draft' : 'Public'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
@@ -180,14 +203,26 @@ export default function EditPostScreen() {
           ) : null
         )}
 
-        {pickedAsset ? (
-          <View style={styles.mediaPreviewWrap}>
-            <Image source={{ uri: pickedAsset.uri }} style={styles.mediaPreview} />
-            <TouchableOpacity style={styles.removeMediaBtn} onPress={() => setPickedAsset(null)}>
-              <Ionicons name="close" size={16} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-        ) : null}
+        {pickedAssets.map((asset, idx) => {
+          const isVideo = asset.type === 'video' || (asset.mimeType || '').startsWith('video/');
+          return (
+            <View key={`${asset.uri}-${idx}`} style={styles.mediaPreviewWrap}>
+              {isVideo ? (
+                <View style={[styles.mediaPreview, { justifyContent: 'center', alignItems: 'center', backgroundColor: ZuvoTheme.surfaceElevated, gap: 6 }]}>
+                  <Ionicons name="videocam" size={32} color={ZuvoTheme.primary} />
+                  <Text style={{ color: ZuvoTheme.secondary, fontSize: 12 }}>{asset.fileName || 'Selected Video'}</Text>
+                </View>
+              ) : (
+                <Image source={{ uri: asset.uri }} style={styles.mediaPreview} />
+              )}
+              <TouchableOpacity
+                style={styles.removeMediaBtn}
+                onPress={() => setPickedAssets((prev) => prev.filter((_, i) => i !== idx))}>
+                <Ionicons name="close" size={16} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          );
+        })}
 
         {!previewMode ? (
           <>

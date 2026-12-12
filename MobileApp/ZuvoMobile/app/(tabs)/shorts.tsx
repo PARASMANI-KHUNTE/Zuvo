@@ -11,6 +11,7 @@ import {
   ViewToken,
 } from 'react-native';
 import { Href, useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -38,6 +39,9 @@ interface ShortPost {
 function ShortCard({
   item,
   isActive,
+  isFocused,
+  isMuted,
+  onToggleMute,
   onLike,
   onShare,
   onOpenPost,
@@ -45,29 +49,52 @@ function ShortCard({
 }: {
   item: ShortPost;
   isActive: boolean;
+  isFocused: boolean;
+  isMuted: boolean;
+  onToggleMute: () => void;
   onLike: (id: string) => void;
   onShare: (item: ShortPost) => void;
   onOpenPost: (id: string) => void;
   onOpenProfile: (username?: string) => void;
 }) {
+  const [paused, setPaused] = useState(false);
   const videoUrl = item.media?.find((m) => m.type === 'video')?.url || item.media?.[0]?.url || '';
   const player = useVideoPlayer(videoUrl, (p) => {
     p.loop = true;
+    p.muted = isMuted;
   });
 
   useEffect(() => {
     if (!videoUrl) return;
-    if (isActive) {
+    player.muted = isMuted;
+  }, [isMuted, player, videoUrl]);
+
+  useEffect(() => {
+    if (!videoUrl) return;
+    if (isActive && isFocused && !paused) {
       player.play();
     } else {
       player.pause();
     }
-  }, [isActive, player, videoUrl]);
+  }, [isActive, isFocused, paused, player, videoUrl]);
+
+  useEffect(() => {
+    if (!isActive) {
+      setPaused(false);
+    }
+  }, [isActive]);
 
   return (
     <View style={[styles.shortItem, { height: ITEM_HEIGHT }]}>
       {videoUrl ? (
-        <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
+        <TouchableOpacity activeOpacity={1} style={StyleSheet.absoluteFill} onPress={() => setPaused((v) => !v)}>
+          <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />
+          {paused && (
+            <View style={{ ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.25)' }}>
+              <Ionicons name="play" size={54} color="#FFFFFF" />
+            </View>
+          )}
+        </TouchableOpacity>
       ) : (
         <View style={styles.noVideo}>
           <Ionicons name="videocam-off-outline" size={42} color={ZuvoTheme.muted} />
@@ -75,7 +102,7 @@ function ShortCard({
         </View>
       )}
 
-      <View style={styles.overlay}>
+      <View style={styles.overlay} pointerEvents="box-none">
         <View style={styles.metaCol}>
           <TouchableOpacity onPress={() => onOpenProfile(item.author?.username)}>
             <Text style={styles.authorHandle}>
@@ -91,6 +118,15 @@ function ShortCard({
         </View>
 
         <View style={styles.actionsCol}>
+          <TouchableOpacity style={styles.actionBtn} onPress={onToggleMute}>
+            <Ionicons
+              name={isMuted ? 'volume-mute-outline' : 'volume-high-outline'}
+              size={26}
+              color="#FFFFFF"
+            />
+            <Text style={styles.actionCount}>{isMuted ? 'Muted' : 'Sound'}</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.actionBtn} onPress={() => onLike(item._id)}>
             <Ionicons
               name={item.isLiked ? 'heart' : 'heart-outline'}
@@ -117,12 +153,14 @@ function ShortCard({
 
 export default function ShortsScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const [shorts, setShorts] = useState<ShortPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
 
   const loadShorts = useCallback(async (pageNum = 1) => {
     if (pageNum === 1) setLoading(true);
@@ -186,8 +224,16 @@ export default function ShortsScreen() {
 
   const handleShare = async (item: ShortPost) => {
     try {
+      let shareUrl = `https://zuvo.app/post/${item._id}`;
+      try {
+        const res = await api.get(`/api/v1/interactions/share/${item._id}`);
+        if (res.data?.data?.shareUrl) shareUrl = res.data.data.shareUrl;
+      } catch {
+        // fallback URL
+      }
       await Share.share({
-        message: `${item.title || 'Check out this Zuvo Short'}\n`,
+        message: `${item.title || 'Check out this Zuvo Short'}\n${shareUrl}`,
+        url: shareUrl,
       });
     } catch {
       // ignore cancel
@@ -233,6 +279,9 @@ export default function ShortsScreen() {
           <ShortCard
             item={item}
             isActive={index === activeIndex}
+            isFocused={isFocused}
+            isMuted={isMuted}
+            onToggleMute={() => setIsMuted((m) => !m)}
             onLike={handleLike}
             onShare={handleShare}
             onOpenPost={(id) => router.push(`/post/${id}` as Href)}

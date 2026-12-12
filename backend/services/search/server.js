@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, attachPostViewerState, HealthCheck, rateLimiter } = require("@zuvo/shared");
+const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, attachPostViewerState, attachViewerFollowStatus, HealthCheck, rateLimiter } = require("@zuvo/shared");
 const { mergeHybridResults } = require("./src/utils/hybridSearch");
 const { escapeRegex } = require("../../shared/utils/regex");
 const Post = models.Post();
@@ -73,7 +73,8 @@ app.use(express.json());
  */
 app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res, next) => {
     try {
-        const { q, type = "all", page = 1, limit = 10 } = req.query;
+        const { q, type = "all", sort = "top", page = 1, limit = 10 } = req.query;
+        const normalizedSort = String(sort).toLowerCase() === "latest" ? "latest" : "top";
 
         if (!q || q.trim().length < 2) {
             return res.status(400).json({ success: false, message: "Search query must be at least 2 characters" });
@@ -82,13 +83,13 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
         const skip = (parseInt(page) - 1) * parseInt(limit);
         const searchRegex = new RegExp(escapeRegex(q.trim()), "i");
 
-        logger.info(`Search query: "${q}" | type: ${type}`);
+        logger.info(`Search query: "${q}" | type: ${type} | sort: ${normalizedSort}`);
 
         // Serve from the versioned cache when possible
         let cacheKey = null;
         try {
             const version = (await redisClient.get(SEARCH_CACHE_VERSION_KEY)) || "0";
-            cacheKey = buildSearchCacheKey(version, [q.trim().toLowerCase(), type, page, limit]);
+            cacheKey = buildSearchCacheKey(version, [q.trim().toLowerCase(), type, normalizedSort, page, limit]);
             const cached = cacheKey ? await redisClient.get(cacheKey) : null;
             if (cached) {
                 logger.info(`Search cache hit for "${q}"`);
@@ -96,6 +97,9 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
                 const viewerId = (req.user?._id || req.user?.id || "").toString();
                 if (viewerId && Array.isArray(parsed?.data?.posts)) {
                     parsed.data.posts = await attachPostViewerState(parsed.data.posts, viewerId);
+                }
+                if (viewerId && Array.isArray(parsed?.data?.users)) {
+                    parsed.data.users = await attachViewerFollowStatus(parsed.data.users, viewerId);
                 }
                 return res.status(200).json(parsed);
             }
@@ -165,12 +169,16 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
                 extraMap[p._id.toString()] = p;
             });
 
-            results.posts = mergeHybridResults(
-                hydratedPosts.slice(0, posts.length),
-                Array.isArray(semanticHits) ? semanticHits : [],
-                extraMap,
-                parsedLimit
-            );
+            results.posts = normalizedSort === "latest"
+                ? hydratedPosts
+                    .slice(0, posts.length)
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                : mergeHybridResults(
+                    hydratedPosts.slice(0, posts.length),
+                    Array.isArray(semanticHits) ? semanticHits : [],
+                    extraMap,
+                    parsedLimit
+                );
         }
 
         if (type === "users" || type === "all") {
@@ -211,11 +219,18 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
         }
 
         const viewerId = (req.user?._id || req.user?.id || "").toString();
-        if (viewerId && Array.isArray(results.posts) && results.posts.length > 0) {
-            const hydratedPosts = await attachPostViewerState(results.posts, viewerId);
+        if (viewerId && ((Array.isArray(results.posts) && results.posts.length > 0) || (Array.isArray(results.users) && results.users.length > 0))) {
+            const [hydratedPosts, hydratedUsers] = await Promise.all([
+                Array.isArray(results.posts) && results.posts.length > 0
+                    ? attachPostViewerState(results.posts, viewerId)
+                    : Promise.resolve(results.posts),
+                Array.isArray(results.users) && results.users.length > 0
+                    ? attachViewerFollowStatus(results.users, viewerId)
+                    : Promise.resolve(results.users)
+            ]);
             return res.status(200).json({
                 ...payload,
-                data: { ...payload.data, posts: hydratedPosts }
+                data: { ...payload.data, posts: hydratedPosts, users: hydratedUsers }
             });
         }
 

@@ -14,6 +14,7 @@ interface NotificationItem {
     _id: string;
     type: NotificationType;
     actor?: { id?: string; name: string; username: string; avatar: string };
+    targetId?: string;
     content?: string;
     createdAt: string;
     isRead: boolean;
@@ -32,13 +33,16 @@ interface FollowRequest {
 
 export default function NotificationsPage() {
     const router = useRouter();
-    const { isAuthenticated, loading: authLoading } = useAuth();
+    const { isAuthenticated, loading: authLoading, user } = useAuth();
     const [notifications, setNotifications] = useState<NotificationItem[]>([]);
     const [followRequests, setFollowRequests] = useState<FollowRequest[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState<"ALL" | "LIKE" | "FOLLOW" | "COMMENT">("ALL");
-    const [followedActors, setFollowedActors] = useState<Record<string, boolean>>({});
+    const [followedActors, setFollowedActors] = useState<Record<string, "following" | "requested" | "none">>({});
 
     useEffect(() => {
         if (authLoading) return;
@@ -48,8 +52,28 @@ export default function NotificationsPage() {
         }
 
         const abortController = new AbortController();
+        const myId = user?._id || user?.id;
+        const tasks: Promise<any>[] = [
+            fetchNotifications(1, abortController.signal),
+            fetchFollowRequests(abortController.signal),
+        ];
+        if (myId) {
+            tasks.push(
+                apiClient.get(`/interactions/relationships/${myId}/following?limit=1000`, { signal: abortController.signal })
+                    .then((res) => {
+                        const rows = res.data?.data || [];
+                        const map: Record<string, "following" | "requested" | "none"> = {};
+                        for (const r of rows) {
+                            const uid = r.id || r._id;
+                            if (uid) map[String(uid)] = "following";
+                        }
+                        setFollowedActors(prev => ({ ...map, ...prev }));
+                    })
+                    .catch(() => {})
+            );
+        }
 
-        Promise.all([fetchNotifications(abortController.signal), fetchFollowRequests(abortController.signal)])
+        Promise.all(tasks)
             .catch(err => {
                 if ((err as any)?.name === 'CanceledError' || (err as any)?.code === 'ERR_CANCELED') return;
                 setError(err?.response?.data?.message || "Failed to load notifications")
@@ -57,7 +81,7 @@ export default function NotificationsPage() {
             .finally(() => setLoading(false));
 
         return () => abortController.abort();
-    }, [authLoading, isAuthenticated, router]);
+    }, [authLoading, isAuthenticated, router, user?._id, user?.id]);
 
     const fetchFollowRequests = async (signal?: AbortSignal) => {
         try {
@@ -71,15 +95,21 @@ export default function NotificationsPage() {
         }
     };
 
-    const fetchNotifications = async (signal?: AbortSignal) => {
+    const fetchNotifications = async (pageNum: number = 1, signal?: AbortSignal) => {
+        if (pageNum > 1) setLoadingMore(true);
         try {
-            const res = await apiClient.get("/notifications", { signal });
+            const res = await apiClient.get(`/notifications?page=${pageNum}&limit=20`, { signal });
             if (res.data.success) {
-                setNotifications(res.data.data);
+                const incoming: NotificationItem[] = res.data.data || [];
+                setNotifications(prev => (pageNum === 1 ? incoming : [...prev, ...incoming]));
+                setPage(pageNum);
+                setHasMore(Boolean(res.data?.pagination?.hasMore));
             }
         } catch (err: any) {
             if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
             console.error("Failed to fetch notifications", err);
+        } finally {
+            setLoadingMore(false);
         }
     };
 
@@ -120,18 +150,30 @@ export default function NotificationsPage() {
         }
     };
 
-    const handleFollowBack = async (notif: NotificationItem) => {
+    const handleFollowBack = async (e: React.MouseEvent, notif: NotificationItem) => {
+        e.stopPropagation();
         const actorId = notif.actor?.id;
-        if (!actorId || followedActors[actorId]) return;
+        if (!actorId || (followedActors[actorId] && followedActors[actorId] !== "none")) return;
 
-        setFollowedActors(prev => ({ ...prev, [actorId]: true }));
+        setFollowedActors(prev => ({ ...prev, [actorId]: "following" }));
         try {
-            // toggleFollow is idempotent: a second call would unfollow, so we
-            // lock the button locally after the first successful follow.
-            await apiClient.post("/interactions/follow", { userId: actorId });
+            const res = await apiClient.post("/interactions/follow", { userId: actorId });
+            const status = (res.data?.status || "following") as "following" | "requested" | "none";
+            setFollowedActors(prev => ({ ...prev, [actorId]: status }));
         } catch (err) {
-            setFollowedActors(prev => ({ ...prev, [actorId]: false }));
+            setFollowedActors(prev => ({ ...prev, [actorId]: "none" }));
             console.error("Failed to follow back", err);
+        }
+    };
+
+    const handleNotificationClick = (notif: NotificationItem) => {
+        if (!notif.isRead) {
+            markAsRead(notif._id);
+        }
+        if ((notif.type === "LIKE" || notif.type === "COMMENT") && notif.targetId) {
+            router.push(`/post/${notif.targetId}`);
+        } else if (notif.actor?.username) {
+            router.push(`/profile/${notif.actor.username}`);
         }
     };
 
@@ -278,7 +320,7 @@ export default function NotificationsPage() {
                         visibleNotifications.map((notif) => (
                             <div
                                 key={notif._id}
-                                onClick={() => !notif.isRead && markAsRead(notif._id)}
+                                onClick={() => handleNotificationClick(notif)}
                                 className={`p-4 flex items-start gap-3.5 transition-colors cursor-pointer hover:bg-white/[0.02] ${!notif.isRead ? 'bg-white/[0.03]' : ''}`}
                             >
                                 {/* Icon Badge */}
@@ -319,11 +361,15 @@ export default function NotificationsPage() {
                                     {!notif.isRead && <div className="w-1.5 h-1.5 rounded-full bg-white mb-2 mx-auto" />}
                                     {notif.type === "FOLLOW" && notif.actor?.id && (
                                         <button
-                                            onClick={() => handleFollowBack(notif)}
-                                            disabled={!!followedActors[notif.actor.id]}
+                                            onClick={(e) => handleFollowBack(e, notif)}
+                                            disabled={Boolean(followedActors[notif.actor.id] && followedActors[notif.actor.id] !== "none")}
                                             className="btn-secondary !text-xs !py-1 !px-3 disabled:opacity-40"
                                         >
-                                            {followedActors[notif.actor.id] ? "Following" : "Follow Back"}
+                                            {followedActors[notif.actor.id] === "following"
+                                                ? "Following"
+                                                : followedActors[notif.actor.id] === "requested"
+                                                    ? "Requested"
+                                                    : "Follow Back"}
                                         </button>
                                     )}
                                 </div>
@@ -341,12 +387,24 @@ export default function NotificationsPage() {
                 </div>
             </div>
 
-            {/* End of list */}
-            {notifications.length > 0 && (
+            {/* Pagination / End of list */}
+            {hasMore ? (
+                <div className="flex justify-center py-6">
+                    <button
+                        type="button"
+                        onClick={() => fetchNotifications(page + 1)}
+                        disabled={loadingMore}
+                        className="btn-secondary !text-xs !px-5 !py-2 flex items-center gap-2"
+                    >
+                        {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Load More
+                    </button>
+                </div>
+            ) : notifications.length > 0 ? (
                 <div className="text-center py-8 text-slate-500 text-sm">
                     You&apos;re all caught up!
                 </div>
-            )}
+            ) : null}
         </div>
     );
 }

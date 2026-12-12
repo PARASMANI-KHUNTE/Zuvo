@@ -4,18 +4,23 @@ import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye } from "lucide-reac
 import { motion, AnimatePresence } from "framer-motion";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import Image from "next/image";
 import { safeImageSrc } from "@/lib/media";
 
 interface CreatePostProps {
     onSuccess?: () => void;
+    initialExpanded?: boolean;
+    onCancel?: () => void;
+    compactHeader?: boolean;
 }
 
 const SUGGESTED_TAGS = ["tech", "engineering", "ai", "design", "thoughts", "code"];
 
-export default function CreatePost({ onSuccess }: CreatePostProps) {
+export default function CreatePost({ onSuccess, initialExpanded = false, onCancel, compactHeader = false }: CreatePostProps) {
     const { user } = useAuth();
-    const [isExpanded, setIsExpanded] = useState(false);
+    const { toast } = useToast();
+    const [isExpanded, setIsExpanded] = useState(initialExpanded);
     const [title, setTitle] = useState("");
     const [content, setContent] = useState("");
     const [tags, setTags] = useState<string[]>([]);
@@ -129,7 +134,15 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
             setImage(null);
             setImagePreview(null);
             setPreviewMode(false);
-            setIsExpanded(false);
+            if (!initialExpanded) {
+                setIsExpanded(false);
+            }
+            if (status === "published") {
+                window.dispatchEvent(new CustomEvent("zuvo:post-created"));
+                toast("Post published!", "success");
+            } else {
+                toast("Saved to your drafts.", "info");
+            }
             if (onSuccess) onSuccess();
         } catch (err: any) {
             setError(err.response?.data?.message || "Failed to create post.");
@@ -145,8 +158,12 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
 
     const userAvatar = safeImageSrc(user?.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=me");
 
+    const cardClass = compactHeader
+        ? "p-1"
+        : "bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] hover:border-white/[0.14] rounded-xl p-4 transition-all";
+
     return (
-        <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] hover:border-white/[0.14] rounded-xl p-4 transition-all">
+        <div className={cardClass}>
             {!isExpanded ? (
                 <div onClick={() => setIsExpanded(true)} className="flex items-center gap-3 cursor-text">
                     <div className="w-8 h-8 rounded-full bg-zinc-800 border border-white/10 flex-shrink-0 overflow-hidden relative">
@@ -299,7 +316,15 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
-                                onClick={() => { setIsExpanded(false); setImage(null); setImagePreview(null); }}
+                                onClick={() => {
+                                    setImage(null);
+                                    setImagePreview(null);
+                                    if (onCancel) {
+                                        onCancel();
+                                    } else {
+                                        setIsExpanded(false);
+                                    }
+                                }}
                                 className="text-zinc-400 hover:text-zinc-200 text-xs px-2.5 py-1 rounded transition-colors"
                             >
                                 Cancel

@@ -1,11 +1,11 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
-import { Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck, Loader2, Clock, Users, Sparkles, X } from "lucide-react";
+import { Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck, Loader2, Clock, Users, Sparkles, X, User, VolumeX, Ban } from "lucide-react";
 import { format, isValid } from "date-fns";
 import { useChat } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { useToast } from "@/context/ToastContext";
@@ -15,6 +15,7 @@ import { Suspense } from "react";
 
 function MessagesContent() {
     const { user } = useAuth();
+    const router = useRouter();
     const searchParams = useSearchParams();
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [messageInput, setMessageInput] = useState("");
@@ -23,7 +24,11 @@ function MessagesContent() {
     const [smartReplies, setSmartReplies] = useState<string[]>([]);
     const [showGroupModal, setShowGroupModal] = useState(false);
     const [groupName, setGroupName] = useState("");
-    const [groupParticipants, setGroupParticipants] = useState("");
+    const [memberSearchQuery, setMemberSearchQuery] = useState("");
+    const [memberResults, setMemberResults] = useState<any[]>([]);
+    const [searchingMembers, setSearchingMembers] = useState(false);
+    const [selectedMembers, setSelectedMembers] = useState<any[]>([]);
+    const [showChatMenu, setShowChatMenu] = useState(false);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const { toast } = useToast();
@@ -34,7 +39,8 @@ function MessagesContent() {
         loading,
         isTyping,
         sendMessage,
-        sendTyping
+        sendTyping,
+        refreshConversations
     } = useChat(selectedId || undefined);
 
     const activeChat = conversations.find(c => c._id === selectedId);
@@ -59,21 +65,47 @@ function MessagesContent() {
         }
     };
 
+    useEffect(() => {
+        if (!showGroupModal) return;
+        const q = memberSearchQuery.trim();
+        if (q.length < 2) {
+            setMemberResults([]);
+            return;
+        }
+        const timer = setTimeout(async () => {
+            setSearchingMembers(true);
+            try {
+                const res = await apiClient.get(`/search?q=${encodeURIComponent(q)}&type=users&limit=8`);
+                const list = res.data?.data?.users || [];
+                const myId = user?.id || user?._id;
+                setMemberResults(list.filter((u: any) => String(u.id || u._id) !== String(myId)));
+            } catch {
+                setMemberResults([]);
+            } finally {
+                setSearchingMembers(false);
+            }
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [showGroupModal, memberSearchQuery, user?.id, user?._id]);
+
     const handleCreateGroup = async (e: React.FormEvent) => {
         e.preventDefault();
-        const ids = groupParticipants.split(",").map(s => s.trim()).filter(Boolean);
+        const ids = selectedMembers.map(m => String(m.id || m._id)).filter(Boolean);
         if (!groupName.trim() || ids.length < 2) {
-            toast("Enter a group name and at least 2 user IDs", "error");
+            toast("Enter a group name and select at least 2 participants", "error");
             return;
         }
         try {
             const res = await apiClient.post("/chat/groups", { name: groupName.trim(), participants: ids });
+            await refreshConversations?.();
             if (res.data?.data?._id) {
                 setSelectedId(res.data.data._id);
             }
             setShowGroupModal(false);
             setGroupName("");
-            setGroupParticipants("");
+            setMemberSearchQuery("");
+            setMemberResults([]);
+            setSelectedMembers([]);
             toast("Group chat created", "success");
         } catch (err: any) {
             toast(err.response?.data?.message || "Failed to create group", "error");
@@ -263,10 +295,70 @@ function MessagesContent() {
                                     <p className="text-[10px] text-zinc-400">{isTyping ? "typing..." : "Active"}</p>
                                 </div>
                             </div>
-                            <div className="flex items-center gap-2 text-zinc-400">
+                            <div className="flex items-center gap-2 text-zinc-400 relative">
                                 <Phone className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Voice call feature coming soon!", "info")} />
                                 <Video className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Video call feature coming soon!", "info")} />
-                                <MoreVertical className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Options menu coming soon!", "info")} />
+                                <button
+                                    type="button"
+                                    aria-label="Conversation options"
+                                    onClick={() => setShowChatMenu(v => !v)}
+                                    className="p-1 rounded hover:bg-white/[0.06] hover:text-white transition-colors"
+                                >
+                                    <MoreVertical className="w-4 h-4" />
+                                </button>
+                                {showChatMenu && (
+                                    <div className="absolute right-0 top-8 w-44 bg-[#18181b] border border-white/[0.1] rounded-xl shadow-2xl py-1 z-30 text-xs">
+                                        {!activeChat.isGroup && getOtherParticipant(activeChat.participants)?.username && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowChatMenu(false);
+                                                    router.push(`/profile/${getOtherParticipant(activeChat.participants).username}`);
+                                                }}
+                                                className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
+                                            >
+                                                <User className="w-3.5 h-3.5" /> View Profile
+                                            </button>
+                                        )}
+                                        {!activeChat.isGroup && (getOtherParticipant(activeChat.participants)?._id || getOtherParticipant(activeChat.participants)?.id) && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const targetId = getOtherParticipant(activeChat.participants)._id || getOtherParticipant(activeChat.participants).id;
+                                                        setShowChatMenu(false);
+                                                        try {
+                                                            const res = await apiClient.post("/interactions/mute", { userId: targetId });
+                                                            toast(res.data?.muted ? "User muted" : "User unmuted", "info");
+                                                        } catch {
+                                                            toast("Failed to toggle mute", "error");
+                                                        }
+                                                    }}
+                                                    className="w-full px-3 py-2 text-left text-zinc-200 hover:bg-white/[0.06] flex items-center gap-2"
+                                                >
+                                                    <VolumeX className="w-3.5 h-3.5" /> Mute / Unmute
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={async () => {
+                                                        const targetId = getOtherParticipant(activeChat.participants)._id || getOtherParticipant(activeChat.participants).id;
+                                                        setShowChatMenu(false);
+                                                        try {
+                                                            const res = await apiClient.post("/interactions/block", { userId: targetId });
+                                                            toast(res.data?.blocked ? "User blocked" : "User unblocked", "info");
+                                                            if (res.data?.blocked) setSelectedId(null);
+                                                        } catch {
+                                                            toast("Failed to toggle block", "error");
+                                                        }
+                                                    }}
+                                                    className="w-full px-3 py-2 text-left text-rose-400 hover:bg-rose-500/10 flex items-center gap-2"
+                                                >
+                                                    <Ban className="w-3.5 h-3.5" /> Block / Unblock
+                                                </button>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         </div>
 
@@ -411,11 +503,11 @@ function MessagesContent() {
                 )}
             </div>
             {showGroupModal && (
-                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+                <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true">
                     <form onSubmit={handleCreateGroup} className="w-full max-w-sm bg-zinc-900 border border-white/10 rounded-xl p-4 space-y-3">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-semibold text-white">New Group Chat</h3>
-                            <button type="button" onClick={() => setShowGroupModal(false)} className="text-zinc-400 hover:text-white">
+                            <button type="button" onClick={() => setShowGroupModal(false)} className="text-zinc-400 hover:text-white" aria-label="Close group modal">
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
@@ -425,13 +517,58 @@ function MessagesContent() {
                             placeholder="Group name"
                             className="w-full bg-zinc-950 border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
                         />
+                        {selectedMembers.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                                {selectedMembers.map((m) => {
+                                    const mid = String(m.id || m._id);
+                                    return (
+                                        <span key={mid} className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-white/10 text-[11px] text-white">
+                                            @{m.username || m.name}
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedMembers(prev => prev.filter(p => String(p.id || p._id) !== mid))}
+                                                className="text-zinc-400 hover:text-white"
+                                                aria-label={`Remove ${m.username}`}
+                                            >
+                                                <X className="w-3 h-3" />
+                                            </button>
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        )}
                         <input
-                            value={groupParticipants}
-                            onChange={(e) => setGroupParticipants(e.target.value)}
-                            placeholder="Participant user IDs (comma-separated)"
+                            value={memberSearchQuery}
+                            onChange={(e) => setMemberSearchQuery(e.target.value)}
+                            placeholder="Search creators by name or @username..."
                             className="w-full bg-zinc-950 border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
                         />
-                        <button type="submit" className="btn-primary w-full text-xs py-2">Create Group</button>
+                        {(searchingMembers || memberResults.length > 0) && (
+                            <div className="max-h-40 overflow-y-auto bg-zinc-950 border border-white/10 rounded-lg divide-y divide-white/[0.06]">
+                                {searchingMembers ? (
+                                    <div className="p-3 text-center text-[11px] text-zinc-500">Searching...</div>
+                                ) : memberResults.map((u) => {
+                                    const uid = String(u.id || u._id);
+                                    const chosen = selectedMembers.some(m => String(m.id || m._id) === uid);
+                                    return (
+                                        <button
+                                            key={uid}
+                                            type="button"
+                                            onClick={() => {
+                                                if (!chosen) setSelectedMembers(prev => [...prev, u]);
+                                            }}
+                                            className="w-full px-3 py-2 text-left text-xs flex items-center justify-between hover:bg-white/[0.04]"
+                                        >
+                                            <span className="text-white truncate">{u.name} <span className="text-zinc-500">@{u.username}</span></span>
+                                            <span className="text-[10px] text-emerald-400">{chosen ? "Added" : "+ Add"}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                        <button type="submit" disabled={!groupName.trim() || selectedMembers.length < 2} className="btn-primary w-full text-xs py-2 disabled:opacity-40">
+                            Create Group ({selectedMembers.length} selected)
+                        </button>
                     </form>
                 </div>
             )}
