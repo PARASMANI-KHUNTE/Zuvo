@@ -9,6 +9,7 @@ import { useSearchParams } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { useToast } from "@/context/ToastContext";
+import { safeImageSrc } from "@/lib/media";
 
 import { Suspense } from "react";
 
@@ -49,10 +50,9 @@ function MessagesContent() {
     }, [messages, isTyping]);
 
     const handleFetchSmartReplies = async () => {
-        const recent = messages.slice(-5).map((m: any) => m.content).filter(Boolean);
-        if (recent.length === 0) return;
+        if (!selectedId) return;
         try {
-            const res = await apiClient.post("/chat/ai/replies", { messages: recent });
+            const res = await apiClient.get(`/chat/messages/${selectedId}/smart-replies`);
             setSmartReplies(res.data?.data?.replies || []);
         } catch {
             // silent fallback
@@ -218,7 +218,7 @@ function MessagesContent() {
                                 >
                                     <div className="relative flex-shrink-0">
                                         <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                                            <Image src={other.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=user"} alt={other.name} fill unoptimized className="object-cover" />
+                                            <Image src={safeImageSrc(other.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=user")} alt={other.name} fill unoptimized className="object-cover" />
                                         </div>
                                     </div>
                                     <div className="flex-1 min-w-0">
@@ -256,7 +256,7 @@ function MessagesContent() {
                                     &larr;
                                 </button>
                                 <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                                    <Image src={getOtherParticipant(activeChat.participants).avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=user"} fill unoptimized className="object-cover" alt="Avatar" />
+                                    <Image src={safeImageSrc(getOtherParticipant(activeChat.participants).avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=user")} fill unoptimized className="object-cover" alt="Avatar" />
                                 </div>
                                 <div>
                                     <h2 className="font-semibold text-xs text-white">{activeChat.isGroup ? activeChat.groupName : getOtherParticipant(activeChat.participants).name}</h2>

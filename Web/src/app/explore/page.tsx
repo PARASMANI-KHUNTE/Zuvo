@@ -6,6 +6,7 @@ import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { safeImageSrc } from "@/lib/media";
 
 interface Trend {
     tag: string;
@@ -159,7 +160,7 @@ export default function ExplorePage() {
                                     <Link href={`/profile/${user.username}`} className="flex items-center gap-3 min-w-0 flex-1">
                                         <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative flex-shrink-0">
                                             <Image
-                                                src={user.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`}
+                                                src={safeImageSrc(user.avatar, `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`)}
                                                 fill
                                                 unoptimized
                                                 className="object-cover"

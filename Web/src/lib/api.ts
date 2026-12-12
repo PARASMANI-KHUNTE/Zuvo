@@ -19,6 +19,7 @@ const NO_REFRESH_PATHS = [
     "/auth/login",
     "/auth/register",
     "/auth/logout",
+    "/auth/change-password",
 ];
 
 let refreshPromise: Promise<string | null> | null = null;

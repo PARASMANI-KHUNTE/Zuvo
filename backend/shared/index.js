@@ -25,6 +25,7 @@ const security = require("./domain/security");
 const validator = require("./domain/validator");
 const softDelete = require("./domain/softDelete");
 const attachAuthorProfiles = require("./domain/postAuthors");
+const attachPostViewerState = require("./domain/postViewerState");
 const audit = require("./domain/audit");
 const versioning = require("./domain/versioning");
 const MigrationRunner = require("./domain/migrations");
@@ -61,6 +62,7 @@ module.exports = {
     validator,
     softDelete,
     attachAuthorProfiles,
+    attachPostViewerState,
     audit,
     versioning,
     MigrationRunner

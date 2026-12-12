@@ -6,6 +6,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api";
+import { safeImageSrc } from "@/lib/media";
 
 type NotificationType = "LIKE" | "FOLLOW" | "COMMENT" | "SYSTEM";
 
@@ -84,8 +85,10 @@ export default function NotificationsPage() {
 
     const markAllRead = async () => {
         try {
-            await apiClient.patch("/notifications/read-all");
+            const res = await apiClient.patch("/notifications/read-all");
             setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
+            const count = Number(res.data?.unreadCount ?? 0);
+            window.dispatchEvent(new CustomEvent("zuvo:unread-count", { detail: Number.isFinite(count) ? count : 0 }));
         } catch (err) {
             console.error("Failed to mark all as read", err);
         }
@@ -93,8 +96,14 @@ export default function NotificationsPage() {
 
     const markAsRead = async (id: string) => {
         try {
-            await apiClient.patch(`/notifications/${id}/read`);
-            setNotifications(prev => prev.map(n => n._id === id ? { ...n, isRead: true } : n));
+            const res = await apiClient.patch(`/notifications/${id}/read`);
+            setNotifications(prev => {
+                const next = prev.map(n => n._id === id ? { ...n, isRead: true } : n);
+                const fallbackUnread = next.filter(n => !n.isRead).length;
+                const count = Number(res.data?.unreadCount ?? fallbackUnread);
+                window.dispatchEvent(new CustomEvent("zuvo:unread-count", { detail: Number.isFinite(count) ? count : fallbackUnread }));
+                return next;
+            });
         } catch (err) {
             console.error("Failed to mark as read", err);
         }
@@ -229,7 +238,7 @@ export default function NotificationsPage() {
                                 <div className="flex items-center gap-3">
                                     <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative flex-shrink-0">
                                         <Image
-                                            src={req.user?.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=user"}
+                                            src={safeImageSrc(req.user?.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=user")}
                                             alt={req.user?.name || "User"}
                                             fill
                                             unoptimized
@@ -282,7 +291,7 @@ export default function NotificationsPage() {
                                     <div className="flex items-center gap-2 mb-1">
                                         <div className="w-6 h-6 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative flex-shrink-0">
                                             <Image
-                                                src={notif.actor?.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=user"}
+                                                src={safeImageSrc(notif.actor?.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=user")}
                                                 alt={notif.actor?.name || "User"}
                                                 fill
                                                 unoptimized

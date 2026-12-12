@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, models, HealthCheck, audit } = require("@zuvo/shared");
+const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, attachPostViewerState, models, HealthCheck, audit } = require("@zuvo/shared");
 const startService = require("./src/startup");
 const { filterVisibleFeedItems } = require("./src/filterFeedItems");
 const { buildRankCandidates, applyRankedOrder } = require("./src/utils/rankFeed");
@@ -77,7 +77,7 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
                 HiddenPost,
                 Relationship
             });
-            const paginated = items.slice(skip, skip + limit);
+            const paginated = await attachPostViewerState(items.slice(skip, skip + limit), userId);
             return res.status(200).json({
                 success: true,
                 count: paginated.length,
@@ -141,6 +141,7 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
 
         // One batched author lookup instead of one HTTP call per post
         const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
+        const postsWithViewer = await attachPostViewerState(postsWithAuthors, userId);
 
         res.status(200).json({
             success: true,
@@ -148,7 +149,7 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
             total,
             page,
             pages: Math.ceil(total / limit),
-            data: postsWithAuthors
+            data: postsWithViewer
         });
     } catch (err) {
         next(err);
@@ -321,15 +322,16 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
         }
         const paged = ordered.slice(skip, skip + limit);
         const postsWithAuthors = await attachAuthorProfiles(paged, internalServices);
+        const postsWithViewer = await attachPostViewerState(postsWithAuthors, userId);
 
         res.status(200).json({
             success: true,
-            count: postsWithAuthors.length,
+            count: postsWithViewer.length,
             total: ordered.length,
             page,
             limit,
             pages: Math.ceil(ordered.length / limit),
-            data: postsWithAuthors
+            data: postsWithViewer
         });
     } catch (err) {
         next(err);

@@ -63,10 +63,13 @@ export const useChat = (conversationId?: string) => {
         }
     }, [user, fetchConversations]);
 
-    // Join room when conversation changes
+    // Join room when conversation changes and leave on switch/unmount
     useEffect(() => {
         if (socket && isConnected && conversationId) {
             socket.emit("chat:join", conversationId);
+            return () => {
+                socket.emit("chat:leave", conversationId);
+            };
         }
     }, [socket, isConnected, conversationId]);
 
@@ -113,7 +116,8 @@ export const useChat = (conversationId?: string) => {
             fetchConversations();
         };
 
-        const handleTyping = ({ userId: typingUserId, isTyping: typingStatus }: { userId: string, isTyping: boolean }) => {
+        const handleTyping = ({ conversationId: incomingConvId, userId: typingUserId, isTyping: typingStatus }: { conversationId?: string, userId: string, isTyping: boolean }) => {
+            if (incomingConvId && incomingConvId !== conversationId) return;
             if (typingUserId !== (user?.id || user?._id)) {
                 setIsTyping(typingStatus);
             }
@@ -128,18 +132,25 @@ export const useChat = (conversationId?: string) => {
         };
     }, [socket, isConnected, conversationId, fetchConversations, user]);
 
-    const sendMessage = useCallback((content: string, attachments: any[] = []) => {
-        if (!socket || !conversationId || !user) return;
+    const sendMessage = useCallback(async (content: string, attachments: any[] = []) => {
+        if (!conversationId || !user) return;
         if (!content.trim() && attachments.length === 0) return;
 
         const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-        const myId = user.id || user._id;
+        const myId = user.id || user._id || "";
 
         const optimisticMsg: Message = {
             tempId,
-            senderId: myId!,
+            senderId: myId,
             receiverId: conversationId, // Fallback for legacy
             conversationId,
+            sender: {
+                _id: myId,
+                id: myId,
+                name: user.name || user.username || "Me",
+                username: user.username,
+                avatar: user.avatar || ""
+            },
             content,
             attachments,
             createdAt: new Date().toISOString(),
@@ -148,13 +159,27 @@ export const useChat = (conversationId?: string) => {
 
         setMessages((prev) => [...prev, optimisticMsg]);
 
-        socket.emit("chat:message", {
-            conversationId,
-            content,
-            attachments,
-            tempId
-        });
-    }, [socket, conversationId, user]);
+        if (socket && isConnected) {
+            socket.emit("chat:message", {
+                conversationId,
+                content,
+                attachments,
+                tempId
+            });
+            return;
+        }
+
+        // HTTP fallback when socket is unavailable
+        try {
+            const res = await apiClient.post("/chat/message", { conversationId, content, attachments });
+            const saved = res.data?.data;
+            if (saved) {
+                setMessages((prev) => prev.map(m => (m.tempId === tempId ? { ...saved, status: "delivered" } : m)));
+            }
+        } catch (err) {
+            console.error("Failed HTTP fallback send", err);
+        }
+    }, [socket, isConnected, conversationId, user]);
 
     const sendTyping = useCallback((typing: boolean) => {
         if (socket && conversationId) {

@@ -1,10 +1,11 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl, ActivityIndicator } from 'react-native';
+import { Alert, View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../utils/api';
 import { timeAgo } from '../utils/format';
+import { safeImageUri } from '../utils/media';
 
 type NotificationType = 'LIKE' | 'FOLLOW' | 'COMMENT' | 'SYSTEM' | string;
 
@@ -12,6 +13,7 @@ interface NotificationItem {
   _id: string;
   type: NotificationType;
   actor?: { id?: string; name?: string; username?: string; avatar?: string };
+  content?: string;
   message?: string;
   createdAt: string;
   isRead: boolean;
@@ -41,8 +43,8 @@ const buildMessage = (notif: NotificationItem) => {
     case 'LIKE': return `${name} liked your post.`;
     case 'FOLLOW': return `${name} started following you.`;
     case 'COMMENT': return `${name} commented on your post.`;
-    case 'SYSTEM': return notif.message || `${name} sent an alert.`;
-    default: return notif.message || `${name} sent you a notification.`;
+    case 'SYSTEM': return notif.content || notif.message || `${name} sent an alert.`;
+    default: return notif.content || notif.message || `${name} sent you a notification.`;
   }
 };
 
@@ -66,11 +68,14 @@ export default function NotificationsScreen() {
       if (res.status === 'fulfilled') {
         const data = res.value.data?.data;
         setNotifications(Array.isArray(data) ? data : []);
+        setError(null);
+      } else {
+        const reason: any = res.reason;
+        setError(reason?.response?.data?.message || 'Could not load notifications.');
       }
       if (reqRes.status === 'fulfilled') {
-        setFollowRequests(reqRes.value.data?.data || []);
+        setFollowRequests(Array.isArray(reqRes.value.data?.data) ? reqRes.value.data.data : []);
       }
-      setError(null);
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load notifications.');
     } finally {
@@ -118,8 +123,8 @@ export default function NotificationsScreen() {
         <Text style={styles.itemTime}>{timeAgo(item.createdAt)}</Text>
       </View>
 
-      {item.actor?.avatar ? (
-        <Image source={{ uri: item.actor.avatar }} style={styles.actorAvatar} />
+      {safeImageUri(item.actor?.avatar) ? (
+        <Image source={{ uri: safeImageUri(item.actor?.avatar)! }} style={styles.actorAvatar} />
       ) : !item.isRead ? (
         <View style={styles.unreadDot} />
       ) : null}
@@ -160,31 +165,43 @@ export default function NotificationsScreen() {
       {followRequests.length > 0 ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}>
           <Text style={{ color: '#94A3B8', fontSize: 12, fontWeight: '600' }}>Follow Requests ({followRequests.length})</Text>
-          {followRequests.map((reqItem: any) => (
-            <View key={reqItem._id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E293B', padding: 10, borderRadius: 10 }}>
-              <Text style={{ color: '#F8FAFC', fontSize: 13 }}>{reqItem.follower?.name || reqItem.follower?.username || 'User'}</Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity
-                  onPress={async () => {
-                    await api.put(`/api/v1/interactions/relationships/requests/${reqItem._id}/accept`).catch(() => {});
-                    setFollowRequests(prev => prev.filter(r => r._id !== reqItem._id));
-                  }}
-                  style={{ backgroundColor: '#065f46', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
-                >
-                  <Text style={{ color: '#fff', fontSize: 11 }}>Accept</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={async () => {
-                    await api.put(`/api/v1/interactions/relationships/requests/${reqItem._id}/reject`).catch(() => {});
-                    setFollowRequests(prev => prev.filter(r => r._id !== reqItem._id));
-                  }}
-                  style={{ backgroundColor: '#7f1d1d', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
-                >
-                  <Text style={{ color: '#fff', fontSize: 11 }}>Decline</Text>
-                </TouchableOpacity>
+          {followRequests.map((reqItem: any) => {
+            const reqId = reqItem.id || reqItem._id;
+            const reqUser = reqItem.user || reqItem.follower;
+            return (
+              <View key={reqId} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1E293B', padding: 10, borderRadius: 10 }}>
+                <Text style={{ color: '#F8FAFC', fontSize: 13 }}>{reqUser?.name || reqUser?.username || 'User'}</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      try {
+                        await api.put(`/api/v1/interactions/relationships/requests/${reqId}/accept`);
+                        setFollowRequests(prev => prev.filter(r => (r.id || r._id) !== reqId));
+                      } catch {
+                        Alert.alert('Error', 'Could not accept follow request.');
+                      }
+                    }}
+                    style={{ backgroundColor: '#065f46', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                  >
+                    <Text style={{ color: '#fff', fontSize: 11 }}>Accept</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      try {
+                        await api.put(`/api/v1/interactions/relationships/requests/${reqId}/reject`);
+                        setFollowRequests(prev => prev.filter(r => (r.id || r._id) !== reqId));
+                      } catch {
+                        Alert.alert('Error', 'Could not decline follow request.');
+                      }
+                    }}
+                    style={{ backgroundColor: '#7f1d1d', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 }}
+                  >
+                    <Text style={{ color: '#fff', fontSize: 11 }}>Decline</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
       ) : null}
 

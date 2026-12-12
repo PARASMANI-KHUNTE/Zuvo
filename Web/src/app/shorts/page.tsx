@@ -7,6 +7,7 @@ import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 import { useToast } from "@/context/ToastContext";
+import { safeImageSrc } from "@/lib/media";
 
 interface ShortVideo {
     _id: string;
@@ -247,7 +248,7 @@ export default function ShortsPage() {
                                 <div className="flex-1 pr-12 text-white">
                                     <Link href={`/profile/${short.author?.username}`} className="flex items-center gap-2 hover:opacity-80 transition-opacity mb-3">
                                         <Image
-                                            src={short.author?.avatar || fallbackAvatar(short.author?.username || "author")}
+                                            src={safeImageSrc(short.author?.avatar, fallbackAvatar(short.author?.username || "author"))}
                                             alt={short.author?.name || "Author"}
                                             width={40}
                                             height={40}

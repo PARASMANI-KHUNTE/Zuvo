@@ -135,7 +135,7 @@ export default function Home() {
                     key={post._id}
                     id={post._id}
                     author={post.author.username || "anonymous"}
-                    avatar={post.author.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${post.author._id}`}
+                    avatar={post.author?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${post.author?.id || post.author?._id}`}
                     title={post.title}
                     content={post.content}
                     image={post.image !== "no-photo.jpg" ? post.image : undefined}
@@ -145,9 +145,15 @@ export default function Home() {
                     })}
                     likes={post.likesCount}
                     comments={post.commentsCount}
+                    initialIsLiked={post.isLiked}
+                    initialIsSaved={post.isSaved}
                     tags={post.tags}
                     media={post.media}
-                    isOwnPost={isAuthenticated && user?._id === post.author._id}
+                    isOwnPost={
+                      isAuthenticated &&
+                      Boolean((user?.id || user?._id) && (post.author?.id || post.author?._id)) &&
+                      String(user?.id || user?._id) === String(post.author?.id || post.author?._id)
+                    }
                   />
                 ))}
                 <div className="flex justify-center pt-2 pb-6">

@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import apiClient from "@/lib/api";
+import { safeImageSrc } from "@/lib/media";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
 
@@ -77,7 +78,7 @@ const PostCard = React.memo(function PostCard({
 
         try {
             const res = await apiClient.post("/interactions/like", { postId: id, action: prevIsLiked ? "unlike" : "like" });
-            if (res.data.success) {
+            if (res.data.success && typeof res.data.data?.likes === "number") {
                 setLikes(res.data.data.likes);
             }
         } catch (err) {
@@ -111,8 +112,9 @@ const PostCard = React.memo(function PostCard({
         try {
             const res = await apiClient.post("/interactions/save", { postId: id });
             if (res.data.success) {
-                setIsSaved(res.data.data.isSaved);
-                toast(res.data.data.isSaved ? "Saved to bookmarks" : "Removed from bookmarks", "info");
+                const savedState = Boolean(res.data?.isSaved ?? res.data?.data?.isSaved);
+                setIsSaved(savedState);
+                toast(savedState ? "Saved to bookmarks" : "Removed from bookmarks", "info");
             }
         } catch (err) {
             toast("Failed to update bookmark", "error");
@@ -203,7 +205,16 @@ const PostCard = React.memo(function PostCard({
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-full bg-zinc-800 border border-white/10 overflow-hidden relative flex-shrink-0">
-                        {avatar && <Image src={avatar} alt={author} fill unoptimized className="object-cover" />}
+                        {(() => {
+                            const avatarUrl = safeImageSrc(avatar, "");
+                            return avatarUrl ? (
+                                <Image src={avatarUrl} alt={author} fill unoptimized className="object-cover" />
+                            ) : (
+                                <span className="w-full h-full flex items-center justify-center text-[11px] font-semibold text-zinc-300">
+                                    {(author?.[0] || "Z").toUpperCase()}
+                                </span>
+                            );
+                        })()}
                     </div>
                     <div>
                         <h4 className="font-medium text-xs text-white leading-tight">{author}</h4>

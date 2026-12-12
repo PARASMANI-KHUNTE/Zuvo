@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { jwtDecode } from 'jwt-decode';
-import { clearTokens, onSessionExpired, storeTokens, default as api } from '../utils/api';
+import { clearTokens, onSessionExpired, onTokenRefreshed, storeTokens, default as api } from '../utils/api';
 import { getAccessToken, getRefreshToken } from '../utils/tokenStorage';
 
 interface User {
@@ -16,6 +16,7 @@ interface User {
     location?: string;
     isPrivate?: boolean;
     hasSetUsername?: boolean;
+    accountStatus?: string;
 }
 
 /**
@@ -35,6 +36,7 @@ const normalizeUser = (raw: any, fallbackId = 'user_id'): User => ({
     location: raw?.location,
     isPrivate: raw?.isPrivate,
     hasSetUsername: raw?.hasSetUsername,
+    accountStatus: raw?.accountStatus,
 });
 
 interface AuthContextType {
@@ -62,6 +64,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return onSessionExpired(() => {
             setAccessToken(null);
             setUser(null);
+        });
+    }, []);
+
+    // Keep SocketContext synchronized when axios refreshes the access token.
+    useEffect(() => {
+        return onTokenRefreshed((token) => {
+            setAccessToken(token);
         });
     }, []);
 

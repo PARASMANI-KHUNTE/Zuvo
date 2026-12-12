@@ -9,6 +9,7 @@ import ComposeModal from "./ComposeModal";
 import Image from "next/image";
 import Link from "next/link";
 import { Home, Compass, Bell, User } from "lucide-react";
+import { safeImageSrc } from "@/lib/media";
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
     const { isAuthenticated, loading, user } = useAuth();
@@ -100,8 +101,8 @@ function MobileNav({ user, pathname }: { user: any; pathname: string | null }) {
                 className={`p-2 rounded-lg transition-colors ${pathname?.includes("/profile") ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
             >
                 <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                    {user?.avatar ? (
-                        <Image src={user.avatar} alt="me" fill unoptimized className="object-cover" />
+                    {safeImageSrc(user?.avatar, "") ? (
+                        <Image src={safeImageSrc(user?.avatar, "")} alt="me" fill unoptimized className="object-cover" />
                     ) : (
                         <User className="w-full h-full p-0.5 text-zinc-400" />
                     )}

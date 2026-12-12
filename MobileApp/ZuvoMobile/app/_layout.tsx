@@ -29,12 +29,13 @@ function RootLayoutNav() {
 
     const inAuthGroup = segments[0] === 'auth';
     const inOnboarding = inAuthGroup && (segments[1] as string) === 'onboarding';
+    const inVerifyEmail = inAuthGroup && (segments[1] as string) === 'verify-email';
 
     if (!user && !inAuthGroup && segments[0] !== undefined) {
       router.replace('/auth/login');
-    } else if (user && user.hasSetUsername === false && !inOnboarding) {
+    } else if (user && user.hasSetUsername === false && !inOnboarding && !inVerifyEmail) {
       router.replace('/auth/onboarding' as Href);
-    } else if (user && user.hasSetUsername !== false && inAuthGroup) {
+    } else if (user && user.hasSetUsername !== false && inAuthGroup && !inVerifyEmail) {
       router.replace('/(tabs)');
     }
   }, [user, isLoading, segments, router]);

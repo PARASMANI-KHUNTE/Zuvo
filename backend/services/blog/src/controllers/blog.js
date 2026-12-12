@@ -1,4 +1,4 @@
-const { asyncHandler, MessageBus, audit, internalServices, attachAuthorProfiles, models, logger } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, audit, internalServices, attachAuthorProfiles, attachPostViewerState, models, logger } = require("@zuvo/shared");
 const { findPostByIdOrSlug } = require("../utils/findPostByIdOrSlug");
 const Post = models.Post();
 
@@ -112,6 +112,8 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
 
     // One batched author lookup instead of one HTTP call per post
     const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
+    const requesterId = (req.user?._id || req.user?.id || "").toString();
+    const hydratedPosts = await attachPostViewerState(postsWithAuthors, requesterId);
 
     res.status(200).json({
         success: true,
@@ -119,7 +121,7 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
         total,
         page,
         pages: Math.ceil(total / limit),
-        data: postsWithAuthors
+        data: hydratedPosts
     });
 });
 
@@ -142,10 +144,11 @@ exports.getPost = asyncHandler(async (req, res, next) => {
     // DECOUPLING FIX: Manually compose author data
     const postWithAuthor = { ...post };
     postWithAuthor.author = await internalServices.getUserProfile(post.author);
+    const [hydratedPost] = await attachPostViewerState([postWithAuthor], requesterId);
 
     res.status(200).json({
         success: true,
-        data: postWithAuthor
+        data: hydratedPost
     });
 });
 

@@ -39,6 +39,12 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const normalizeAuthUser = (raw: User | null): User | null => {
+    if (!raw) return null;
+    const resolvedId = raw._id || raw.id;
+    return { ...raw, ...(resolvedId ? { id: resolvedId, _id: resolvedId } : {}) };
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -98,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                         headers: { "Cache-Control": "no-cache" }
                     });
                     if (meRes.data.success && meRes.data.data) {
-                        setUser(meRes.data.data);
+                        setUser(normalizeAuthUser(meRes.data.data));
                     } else {
                         setUser(null);
                         tokenRef.current = null;
@@ -129,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const login = (userData: User, token: string) => {
         tokenRef.current = token;
         setAccessToken(token);
-        setUser(userData);
+        setUser(normalizeAuthUser(userData));
     };
 
     const logout = async () => {
@@ -151,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             loading,
             isAuthenticated: !!user,
             accessToken,
-            setUser,
+            setUser: (next) => setUser(normalizeAuthUser(next)),
             login,
             logout,
             checkAuth

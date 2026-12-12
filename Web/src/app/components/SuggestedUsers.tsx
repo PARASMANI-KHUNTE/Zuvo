@@ -4,6 +4,7 @@ import { Users as UsersIcon, Loader2 } from "lucide-react";
 import apiClient from "@/lib/api";
 import Link from "next/link";
 import Image from "next/image";
+import { safeImageSrc } from "@/lib/media";
 
 export default function SuggestedUsers() {
     const [users, setUsers] = useState<any[]>([]);
@@ -48,7 +49,7 @@ export default function SuggestedUsers() {
                             <Link href={`/profile/${user.username}`} className="flex items-center gap-2.5 min-w-0 flex-1">
                                 <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/10 overflow-hidden relative flex-shrink-0">
                                     <Image
-                                        src={user.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`}
+                                        src={safeImageSrc(user.avatar, `https://api.dicebear.com/7.x/avataaars/svg?seed=${user.username}`)}
                                         fill
                                         unoptimized
                                         className="object-cover"

@@ -15,13 +15,14 @@ import {
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { excerpt, timeAgo } from '../utils/format';
+import { safeImageUri } from '../utils/media';
 
 interface Profile {
   id?: string;
@@ -40,10 +41,17 @@ interface Conversation {
   updatedAt?: string;
 }
 
+interface MessageAttachment {
+  url: string;
+  publicId?: string;
+  fileType?: string;
+}
+
 interface Message {
   _id: string;
   conversationId?: string;
   content?: string;
+  attachments?: MessageAttachment[];
   sender?: Profile | string;
   createdAt: string;
   pending?: boolean;
@@ -54,6 +62,8 @@ const senderIdOf = (sender?: Profile | string) =>
 
 export default function MessagesScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ user?: string | string[] }>();
+  const targetUserParam = Array.isArray(params.user) ? params.user[0] : params.user;
   const { user } = useAuth();
   const { socket } = useSocket();
   const currentUserId = user?.id;
@@ -77,6 +87,7 @@ export default function MessagesScreen() {
   const activeRef = useRef<Conversation | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
+  const openedTargetRef = useRef<string | null>(null);
 
   const fetchConversations = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -185,7 +196,7 @@ export default function MessagesScreen() {
     ));
   };
 
-  const openConversation = async (conversation: Conversation) => {
+  const openConversation = useCallback(async (conversation: Conversation) => {
     const previous = activeRef.current;
     if (socket && previous && previous._id !== conversation._id) {
       socket.emit('chat:leave', previous._id);
@@ -211,7 +222,22 @@ export default function MessagesScreen() {
     } finally {
       setMessagesLoading(false);
     }
-  };
+  }, [socket]);
+
+  React.useEffect(() => {
+    if (!targetUserParam || openedTargetRef.current === targetUserParam) return;
+    openedTargetRef.current = targetUserParam;
+    api.get(`/api/v1/chat/conversation/user/${encodeURIComponent(targetUserParam)}`)
+      .then((res) => {
+        const conv: Conversation | undefined = res.data?.data;
+        if (!conv?._id) return;
+        setConversations(prev => (prev.some(c => c._id === conv._id) ? prev : [conv, ...prev]));
+        openConversation(conv);
+      })
+      .catch((err: any) => {
+        setError(err?.response?.data?.message || 'Could not open direct message.');
+      });
+  }, [targetUserParam, openConversation]);
 
   const closeConversation = () => {
     stopTyping();
@@ -291,7 +317,7 @@ export default function MessagesScreen() {
   const avatarFor = (conversation: Conversation): string | null => {
     if (conversation.isGroup) return null;
     const other = conversation.participants.find(p => (p.id || p._id) !== currentUserId) || conversation.participants[0];
-    return other?.avatar || null;
+    return safeImageUri(other?.avatar) || null;
   };
 
   const renderConversation = ({ item }: { item: Conversation }) => {
@@ -327,7 +353,27 @@ export default function MessagesScreen() {
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, item.pending && styles.bubblePending]}>
           {!isMine && senderName ? <Text style={styles.bubbleSender}>{senderName}</Text> : null}
-          <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.content}</Text>
+          {Array.isArray(item.attachments) && item.attachments.length > 0 ? (
+            <View style={{ gap: 6, marginBottom: item.content ? 6 : 0 }}>
+              {item.attachments.map((att, idx) =>
+                att?.url ? (
+                  att.fileType === 'image' || !att.fileType ? (
+                    <Image
+                      key={att.publicId || `${item._id}-att-${idx}`}
+                      source={{ uri: att.url }}
+                      style={{ width: 200, height: 150, borderRadius: 10 }}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Text key={att.publicId || `${item._id}-att-${idx}`} style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>
+                      Attachment
+                    </Text>
+                  )
+                ) : null
+              )}
+            </View>
+          ) : null}
+          {item.content ? <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.content}</Text> : null}
           <Text style={[styles.bubbleTime, isMine && styles.bubbleTimeMine]}>
             {item.pending ? 'sending…' : timeAgo(item.createdAt)}
           </Text>
@@ -411,11 +457,16 @@ export default function MessagesScreen() {
                 const up = await api.post('/api/v1/media/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
                 const uploaded = up.data?.data;
                 if (uploaded?.url) {
-                  await api.post('/api/v1/chat/messages', {
+                  const sent = await api.post('/api/v1/chat/message', {
                     conversationId: active._id,
                     content: 'Sent an image',
                     attachments: [{ url: uploaded.url, publicId: uploaded.publicId, fileType: uploaded.resourceType || 'image' }],
                   });
+                  const created: Message | undefined = sent.data?.data;
+                  if (created) {
+                    setMessages(prev => (prev.some(m => m._id === created._id) ? prev : [...prev, created]));
+                    updateConversationPreview(active._id, created.content || 'Sent an image');
+                  }
                 }
               } catch {
                 Alert.alert('Upload Failed', 'Could not send image.');
@@ -427,12 +478,14 @@ export default function MessagesScreen() {
           </TouchableOpacity>
           <TouchableOpacity
             onPress={async () => {
-              const recent = messages.slice(-5).map(m => m.content).filter(Boolean);
-              if (recent.length === 0) return;
+              if (!active?._id) return;
               try {
-                const res = await api.post('/api/v1/chat/ai/replies', { messages: recent });
-                setSmartReplies(res.data?.data?.replies || []);
-              } catch {}
+                const res = await api.get(`/api/v1/chat/messages/${active._id}/smart-replies`);
+                const replies = res.data?.data?.replies ?? res.data?.replies ?? [];
+                setSmartReplies(Array.isArray(replies) ? replies : []);
+              } catch {
+                Alert.alert('Smart Replies Unavailable', 'Could not load suggested replies right now.');
+              }
             }}
             style={{ padding: 6 }}
           >

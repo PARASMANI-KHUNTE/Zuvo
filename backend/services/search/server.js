@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, HealthCheck, rateLimiter } = require("@zuvo/shared");
+const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, attachPostViewerState, HealthCheck, rateLimiter } = require("@zuvo/shared");
 const { mergeHybridResults } = require("./src/utils/hybridSearch");
 const { escapeRegex } = require("../../shared/utils/regex");
 const Post = models.Post();
@@ -71,7 +71,7 @@ app.use(express.json());
  * @route   GET /api/v1/search?q=query&type=posts|users|all&page=1&limit=10
  * @access  Public
  */
-app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
+app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res, next) => {
     try {
         const { q, type = "all", page = 1, limit = 10 } = req.query;
 
@@ -92,7 +92,12 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
             const cached = cacheKey ? await redisClient.get(cacheKey) : null;
             if (cached) {
                 logger.info(`Search cache hit for "${q}"`);
-                return res.status(200).json(JSON.parse(cached));
+                const parsed = JSON.parse(cached);
+                const viewerId = (req.user?._id || req.user?.id || "").toString();
+                if (viewerId && Array.isArray(parsed?.data?.posts)) {
+                    parsed.data.posts = await attachPostViewerState(parsed.data.posts, viewerId);
+                }
+                return res.status(200).json(parsed);
             }
         } catch (cacheErr) {
             logger.warn(`Search cache unavailable, falling through to DB: ${cacheErr.message}`);
@@ -203,6 +208,15 @@ app.get("/api/v1/search", rateLimiter(3600, 500), async (req, res, next) => {
             } catch (cacheErr) {
                 logger.warn(`Failed to cache search results: ${cacheErr.message}`);
             }
+        }
+
+        const viewerId = (req.user?._id || req.user?.id || "").toString();
+        if (viewerId && Array.isArray(results.posts) && results.posts.length > 0) {
+            const hydratedPosts = await attachPostViewerState(results.posts, viewerId);
+            return res.status(200).json({
+                ...payload,
+                data: { ...payload.data, posts: hydratedPosts }
+            });
         }
 
         res.status(200).json(payload);

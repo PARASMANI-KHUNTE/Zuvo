@@ -43,7 +43,9 @@ export default function EditPostPage() {
                     signal: abortController.signal
                 });
                 const post = res.data.data;
-                if (post.author?._id !== user?._id && post.author?.id !== user?.id) {
+                const currentUid = String(user?._id || user?.id || "");
+                const authorUid = String(post.author?._id || post.author?.id || "");
+                if (!currentUid || currentUid !== authorUid) {
                     toast("You can only edit your own posts", "error");
                     router.push(`/post/${postId}`);
                     return;

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import apiClient from "@/lib/api";
+import { safeImageSrc } from "@/lib/media";
 import { useAuth } from "@/context/AuthContext";
 import { useModals } from "@/context/ModalContext";
 
@@ -14,14 +15,8 @@ export default function Sidebar() {
     const { openModal } = useModals();
 
     const handleLogout = async () => {
-        try {
-            await apiClient.post("/auth/logout");
-        } catch (err) {
-            // ignore
-        } finally {
-            logout();
-            router.push("/");
-        }
+        await logout();
+        router.push("/");
     };
 
     return (
@@ -87,11 +82,14 @@ export default function Sidebar() {
                     <SidebarItem
                         icon={
                             <div className="w-4 h-4 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                                {user.avatar ? (
-                                    <Image src={user.avatar} alt="me" fill unoptimized className="object-cover" />
-                                ) : (
-                                    <User className="w-full h-full p-0.5 text-zinc-400" />
-                                )}
+                                {(() => {
+                                    const avatarUrl = safeImageSrc(user.avatar, "");
+                                    return avatarUrl ? (
+                                        <Image src={avatarUrl} alt="me" fill unoptimized className="object-cover" />
+                                    ) : (
+                                        <User className="w-full h-full p-0.5 text-zinc-400" />
+                                    );
+                                })()}
                             </div>
                         }
                         label="Profile"

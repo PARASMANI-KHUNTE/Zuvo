@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import Image from "next/image";
+import { safeImageSrc } from "@/lib/media";
 
 interface CreatePostProps {
     onSuccess?: () => void;
@@ -142,7 +143,7 @@ export default function CreatePost({ onSuccess }: CreatePostProps) {
         await submitWithStatus("published");
     };
 
-    const userAvatar = user?.avatar || "https://api.dicebear.com/7.x/avataaars/svg?seed=me";
+    const userAvatar = safeImageSrc(user?.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=me");
 
     return (
         <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] hover:border-white/[0.14] rounded-xl p-4 transition-all">

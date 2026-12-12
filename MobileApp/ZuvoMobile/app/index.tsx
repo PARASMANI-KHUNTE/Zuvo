@@ -17,7 +17,11 @@ export default function ZuvoSplashScreen() {
     useEffect(() => {
         if (!isLoading) {
             if (user) {
-                router.replace('/(tabs)' as Href);
+                if (user.hasSetUsername === false) {
+                    router.replace('/auth/onboarding' as Href);
+                } else {
+                    router.replace('/(tabs)' as Href);
+                }
             } else {
                 router.replace('/auth/login' as Href);
             }
