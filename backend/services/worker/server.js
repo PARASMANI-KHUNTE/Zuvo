@@ -685,15 +685,24 @@ const handleTask = async (task) => {
             try {
                 const Message = models.Message();
                 const Conversation = models.Conversation();
-                const newMessage = await Message.create({
+                const msgPayload = {
+                    ...(task._id && /^[0-9a-fA-F]{24}$/.test(String(task._id)) ? { _id: task._id } : {}),
                     conversationId: task.conversationId,
                     sender: task.sender,
                     content: task.content,
                     attachments: task.attachments
+                };
+                const newMessage = await Message.create(msgPayload).catch(err => {
+                    if (err.code === 11000 && task._id) {
+                        return Message.findById(task._id);
+                    }
+                    throw err;
                 });
-                await Conversation.findByIdAndUpdate(task.conversationId, {
-                    lastMessage: newMessage._id
-                });
+                if (newMessage) {
+                    await Conversation.findByIdAndUpdate(task.conversationId, {
+                        lastMessage: newMessage._id
+                    });
+                }
             } catch (err) {
                 logger.error("Failed to persist chat message in background", err);
                 throw err;

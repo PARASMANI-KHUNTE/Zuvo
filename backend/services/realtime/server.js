@@ -1,5 +1,6 @@
 const http = require("http");
 const express = require("express");
+const helmet = require("helmet");
 const compression = require("compression");
 const { Server } = require("socket.io");
 const { createAdapter } = require("@socket.io/redis-adapter");
@@ -10,11 +11,15 @@ const { ObjectId } = require("mongodb");
 dotenv.config();
 process.env.SERVICE_NAME = "realtime-service";
 
-const { redisClient, logger, connectRedis, MessageBus, initTracing, metrics, faultInjection, HealthCheck } = require("@zuvo/shared");
+const { redisClient, logger, connectRedis, MessageBus, initTracing, metrics, requestTrace, faultInjection, errorHandler, HealthCheck } = require("@zuvo/shared");
 
 initTracing("realtime-service");
 
 const app = express();
+app.use(helmet());
+app.use(requestTrace);
+app.use(metrics.metricsMiddleware("realtime-service"));
+app.use(faultInjection);
 const httpServer = http.createServer(app);
 
 // Standard health endpoints
@@ -40,6 +45,7 @@ const {
 const Notification = models.Notification();
 const User = models.User();
 const Conversation = models.Conversation();
+const Relationship = models.Relationship();
 const DEFAULT_NOTIFICATION_PREFERENCES = {
     email: true,
     push: true,
@@ -216,6 +222,7 @@ const markAllNotificationsRead = async (req, res) => {
 
 app.patch("/api/v1/notifications/read-all", authenticate, markAllNotificationsRead);
 app.put("/api/v1/notifications/read-all", authenticate, markAllNotificationsRead);
+app.use(errorHandler);
 
 const io = new Server(httpServer, {
     cors: {
@@ -320,28 +327,59 @@ const startServer = async () => {
 
         socket.on("chat:message", async (data) => {
             try {
-                const { conversationId, content, attachments } = data;
+                if (!data || typeof data !== "object") {
+                    return socket.emit("error", { message: "Invalid message payload" });
+                }
+                const { conversationId, content, attachments, tempId } = data;
+                const cleanContent = typeof content === "string" ? content.trim() : "";
+                const cleanAttachments = Array.isArray(attachments) ? attachments : [];
+                if (!cleanContent && cleanAttachments.length === 0) {
+                    return socket.emit("error", { message: "Message must have content or attachments" });
+                }
 
                 if (!(await canJoinConversation(Conversation, conversationId, userId))) {
                     return denyChatAccess(conversationId);
                 }
 
+                const convDoc = await Conversation.findById(conversationId).select("participants").lean();
+                const otherParticipants = (convDoc?.participants || []).filter(p => p.toString() !== userId.toString());
+                if (otherParticipants.length > 0) {
+                    const blockExists = await Relationship.exists({
+                        status: "blocked",
+                        $or: [
+                            { follower: userId, following: { $in: otherParticipants } },
+                            { follower: { $in: otherParticipants }, following: userId }
+                        ]
+                    });
+                    if (blockExists) {
+                        return socket.emit("error", { message: "Messaging is blocked between these users" });
+                    }
+                }
+
+                const senderProfile = await User.findById(userId).select("name username avatar").lean().catch(() => null);
+                const messageId = new ObjectId().toString();
                 const messageData = {
-                    _id: new ObjectId().toString(),
+                    _id: messageId,
+                    ...(tempId ? { tempId: String(tempId) } : {}),
                     conversationId,
-                    sender: userId,
-                    content,
-                    attachments,
+                    sender: senderProfile ? { _id: senderProfile._id, id: senderProfile._id, name: senderProfile.name, username: senderProfile.username, avatar: senderProfile.avatar } : userId,
+                    content: cleanContent,
+                    attachments: cleanAttachments,
                     createdAt: new Date().toISOString()
                 };
 
                 // 1. Emit to room for immediate feedback
                 io.to(`room:${conversationId}`).emit("chat:message", messageData);
 
-                // 2. Publish to MessageBus for persistence (Chat Service Worker)
+                // 2. Publish to MessageBus for persistence (Worker stores raw sender ObjectId)
                 await MessageBus.publish("zuvo_tasks", {
                     type: "SAVE_CHAT_MESSAGE",
-                    ...messageData
+                    _id: messageId,
+                    conversationId,
+                    sender: userId,
+                    content: cleanContent,
+                    attachments: cleanAttachments,
+                    createdAt: messageData.createdAt
                 });
             } catch (err) {
                 logger.error(`Error processing chat:message from user ${userId}`, err);
@@ -350,15 +388,21 @@ const startServer = async () => {
         });
 
         socket.on("chat:typing", (data) => {
-            const { conversationId, isTyping } = data;
-            // Only broadcast to rooms this socket was authorized to join.
-            if (!socket.rooms.has(`room:${conversationId}`)) return;
+            try {
+                if (!data || typeof data !== "object") return;
+                const { conversationId, isTyping } = data;
+                if (typeof conversationId !== "string" || !conversationId) return;
+                // Only broadcast to rooms this socket was authorized to join.
+                if (!socket.rooms.has(`room:${conversationId}`)) return;
 
-            socket.to(`room:${conversationId}`).emit("chat:typing", {
-                conversationId,
-                userId,
-                isTyping
-            });
+                socket.to(`room:${conversationId}`).emit("chat:typing", {
+                    conversationId,
+                    userId,
+                    isTyping: Boolean(isTyping)
+                });
+            } catch (err) {
+                logger.warn(`Invalid chat:typing payload from ${userId}: ${err.message}`);
+            }
         });
 
         socket.on("disconnect", (reason) => {
@@ -387,6 +431,17 @@ const startServer = async () => {
             });
         } catch (err) {
             logger.error("Failed to parse notification message", err);
+        }
+    });
+
+    await internalSub.subscribe("chat_messages", (raw) => {
+        try {
+            const msg = JSON.parse(raw);
+            if (msg?.conversationId) {
+                io.to(`room:${msg.conversationId}`).emit("chat:message", msg);
+            }
+        } catch (err) {
+            logger.error("Failed to parse chat_messages pubsub payload", err);
         }
     });
 

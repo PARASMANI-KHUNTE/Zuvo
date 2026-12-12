@@ -74,7 +74,8 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
                 items: rawItems,
                 userId,
                 Post,
-                HiddenPost
+                HiddenPost,
+                Relationship
             });
             const paginated = items.slice(skip, skip + limit);
             return res.status(200).json({
@@ -109,7 +110,7 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
 
         const blockedRows = await Relationship.find({
             $or: [
-                { follower: userId, status: { $in: ["blocked", "muted"] } },
+                { follower: userId, $or: [{ status: { $in: ["blocked", "muted"] } }, { muted: true }] },
                 { following: userId, status: "blocked" }
             ]
         }).select("follower following").lean();
@@ -223,8 +224,8 @@ app.put("/api/v1/feed/admin/config", authenticate, authorize("admin"), async (re
 app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
     try {
         const userId = req.user._id || req.user.id;
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
+        const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 10, 1), 50);
         const skip = (page - 1) * limit;
 
         let followingIds = [];
@@ -260,8 +261,17 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
             }
         }
 
-        const hiddenRecords = await HiddenPost.find({ user: userId }).select("post").lean();
+        const [hiddenRecords, blockedRows] = await Promise.all([
+            HiddenPost.find({ user: userId }).select("post").lean(),
+            Relationship.find({
+                $or: [
+                    { follower: userId, $or: [{ status: { $in: ["blocked", "muted"] } }, { muted: true }] },
+                    { following: userId, status: "blocked" }
+                ]
+            }).select("follower following").lean()
+        ]);
         const hiddenPostIds = hiddenRecords.map(h => h.post.toString());
+        const blockedAuthors = blockedRows.map(r => (r.follower.toString() === userId.toString() ? r.following : r.follower));
 
         const filter = {
             status: "published",
@@ -270,6 +280,9 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
         };
         if (hiddenPostIds.length > 0) {
             filter._id = { $nin: hiddenPostIds };
+        }
+        if (blockedAuthors.length > 0) {
+            filter.author = { $nin: blockedAuthors };
         }
         if (feedConfig.suppressedTags.length > 0) {
             filter.tags = { $nin: feedConfig.suppressedTags };
@@ -281,7 +294,17 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
             .select("title slug author tags content media createdAt likesCount commentsCount status")
             .lean();
 
-        const candidates = buildRankCandidates(candidatesRaw, followingIds);
+        const dwellByPost = {};
+        if (redisClient?.isOpen && candidatesRaw.length > 0) {
+            await Promise.all(
+                candidatesRaw.map(async (p) => {
+                    const vals = await redisClient.hGetAll(`post:dwell:${p._id}`).catch(() => null);
+                    if (vals?.totalMs) dwellByPost[p._id.toString()] = Number(vals.totalMs) || 0;
+                })
+            );
+        }
+
+        const candidates = buildRankCandidates(candidatesRaw, followingIds, dwellByPost);
         const rankedScores = await internalServices.callAiMl(
             "/internal/ml/rank",
             { userInterests, candidates, weights: feedConfig.weights },

@@ -6,25 +6,52 @@ const itemId = (item) => {
 };
 
 /**
- * Remove cached posts the user has hidden or that were deleted after fan-out.
- * Cached feed lists are long-lived, so visibility must be checked on read.
+ * Remove cached posts the user has hidden, or that were deleted / hidden by
+ * moderation after fan-out, or authored by blocked/muted accounts.
  */
-const filterVisibleFeedItems = async ({ items, userId, Post, HiddenPost }) => {
+const filterVisibleFeedItems = async ({ items, userId, Post, HiddenPost, Relationship = null }) => {
     if (!items || items.length === 0) return [];
 
     const ids = items.map(itemId).filter(id => id && OBJECT_ID_PATTERN.test(id));
 
-    const [hidden, deleted] = await Promise.all([
+    const queries = [
         HiddenPost.find({ user: userId, post: { $in: ids } }).select("post").lean(),
-        Post.find({ _id: { $in: ids }, isDeleted: true }).select("_id").lean()
-    ]);
+        Post.find({
+            _id: { $in: ids },
+            $or: [
+                { isDeleted: true },
+                { status: { $ne: "published" } },
+                { moderationStatus: "flagged_hidden" }
+            ]
+        }).select("_id").lean()
+    ];
+    if (Relationship && userId) {
+        queries.push(
+            Relationship.find({
+                $or: [
+                    { follower: userId, $or: [{ status: { $in: ["blocked", "muted"] } }, { muted: true }] },
+                    { following: userId, status: "blocked" }
+                ]
+            }).select("follower following").lean()
+        );
+    }
 
-    const blocked = new Set([
-        ...hidden.map(record => record.post.toString()),
-        ...deleted.map(post => post._id.toString())
-    ]);
+    const [hidden, invalidPosts, relRows = []] = await Promise.all(queries);
 
-    return items.filter(item => !blocked.has(itemId(item)));
+    const blockedPosts = new Set([
+        ...(hidden || []).map(record => record.post.toString()),
+        ...(invalidPosts || []).map(post => post._id.toString())
+    ]);
+    const blockedAuthors = new Set(
+        (relRows || []).map(r => (r.follower.toString() === userId.toString() ? r.following : r.follower).toString())
+    );
+
+    return items.filter(item => {
+        if (blockedPosts.has(itemId(item))) return false;
+        const authorId = item?.author?._id || item?.author?.id || item?.author;
+        if (authorId && blockedAuthors.has(authorId.toString())) return false;
+        return true;
+    });
 };
 
 module.exports = { filterVisibleFeedItems };

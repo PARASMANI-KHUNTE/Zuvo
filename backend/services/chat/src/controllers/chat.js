@@ -1,4 +1,4 @@
-const { asyncHandler, models, internalServices } = require("@zuvo/shared");
+const { asyncHandler, models, internalServices, redisClient } = require("@zuvo/shared");
 const Conversation = models.Conversation();
 const Message = models.Message();
 const Relationship = models.Relationship();
@@ -110,17 +110,32 @@ exports.getMessages = asyncHandler(async (req, res) => {
  * @route   POST /api/v1/chat/groups
  */
 exports.createGroup = asyncHandler(async (req, res) => {
-    const { name, participants } = req.body;
+    const { name, participants } = req.body || {};
+    const actorId = (req.user.id || req.user._id).toString();
+    const cleanIds = Array.isArray(participants)
+        ? [...new Set(participants.map(String).filter(id => /^[0-9a-fA-F]{24}$/.test(id) && id !== actorId))]
+        : [];
 
-    if (!name || !participants || participants.length < 2) {
-        return res.status(400).json({ success: false, message: "Group name and at least 2 participants are required" });
+    if (!name || !String(name).trim() || cleanIds.length < 2) {
+        return res.status(400).json({ success: false, message: "Group name and at least 2 valid participants are required" });
+    }
+
+    const blockExists = await Relationship.exists({
+        status: "blocked",
+        $or: [
+            { follower: actorId, following: { $in: cleanIds } },
+            { follower: { $in: cleanIds }, following: actorId }
+        ]
+    });
+    if (blockExists) {
+        return res.status(403).json({ success: false, message: "Cannot add blocked users to a group" });
     }
 
     const conversation = await Conversation.create({
-        participants: [...participants, req.user.id || req.user._id],
+        participants: [...cleanIds, actorId],
         isGroup: true,
-        groupName: name,
-        groupAdmin: req.user.id || req.user._id
+        groupName: String(name).trim(),
+        groupAdmin: actorId
     });
 
     res.status(201).json({ success: true, data: conversation });
@@ -132,15 +147,30 @@ exports.createGroup = asyncHandler(async (req, res) => {
  */
 exports.getOrCreateConversation = asyncHandler(async (req, res) => {
     const recipientId = req.params.userId;
-    const currentUserId = req.user.id || req.user._id;
+    const currentUserId = (req.user.id || req.user._id).toString();
 
-    if (recipientId.toString() === currentUserId.toString()) {
+    if (!/^[0-9a-fA-F]{24}$/.test(String(recipientId))) {
+        return res.status(400).json({ success: false, message: "Invalid recipient id" });
+    }
+
+    if (recipientId.toString() === currentUserId) {
         return res.status(400).json({ success: false, message: "Cannot start a conversation with yourself" });
+    }
+
+    const blockExists = await Relationship.exists({
+        status: "blocked",
+        $or: [
+            { follower: currentUserId, following: recipientId },
+            { follower: recipientId, following: currentUserId }
+        ]
+    });
+    if (blockExists) {
+        return res.status(403).json({ success: false, message: "Messaging is blocked between these users" });
     }
 
     // Verify recipient exists
     const recipientProfile = await internalServices.getUserProfile(recipientId);
-    if (!recipientProfile || recipientProfile.name === "Unknown User") {
+    if (!recipientProfile || recipientProfile.isFallback || recipientProfile.name === "Unknown User") {
         return res.status(404).json({ success: false, message: "Recipient not found" });
     }
 
@@ -150,22 +180,18 @@ exports.getOrCreateConversation = asyncHandler(async (req, res) => {
     }).select('participants isGroup groupName groupAdmin createdAt updatedAt').lean();
 
     if (!conversation) {
-        conversation = await Conversation.create({
+        conversation = (await Conversation.create({
             participants: [currentUserId, recipientId],
             isGroup: false
-        });
-        const convObj = conversation.toObject();
-        convObj.participants = await Promise.all(
-            conversation.participants.map(pId => internalServices.getUserProfile(pId))
-        );
-        return res.status(200).json({ success: true, data: convObj });
+        })).toObject();
     }
 
-    // Enrich participants for the frontend
+    // Enrich participants via batch lookup
     const convObj = { ...conversation };
-    convObj.participants = await Promise.all(
-        conversation.participants.map(pId => internalServices.getUserProfile(pId))
-    );
+    const fetched = await internalServices.getUsersProfiles(convObj.participants.map(String)).catch(() => []);
+    const list = Array.isArray(fetched) ? fetched : [];
+    const profileMap = new Map(list.map(u => [(u._id || u.id).toString(), u]));
+    convObj.participants = convObj.participants.map(pId => profileMap.get(pId.toString()) || { _id: pId, name: "Unknown User" });
 
     res.status(200).json({ success: true, data: convObj });
 });
@@ -240,7 +266,17 @@ exports.sendMessage = asyncHandler(async (req, res) => {
         lastMessage: message._id
     });
 
-    res.status(201).json({ success: true, data: message });
+    const senderProfile = await internalServices.getUserProfile(currentUserId).catch(() => null);
+    const enrichedMessage = {
+        ...message.toObject(),
+        sender: senderProfile && !senderProfile.isFallback ? senderProfile : { _id: currentUserId }
+    };
+
+    if (redisClient?.isOpen) {
+        redisClient.publish("chat_messages", JSON.stringify(enrichedMessage)).catch(() => null);
+    }
+
+    res.status(201).json({ success: true, data: enrichedMessage });
 });
 
 // @route   GET /api/v1/chat/messages/:conversationId/smart-replies
