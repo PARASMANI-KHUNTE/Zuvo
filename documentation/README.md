@@ -13,6 +13,7 @@ Welcome to the official documentation for the Zuvo Microservices Ecosystem.
 - **[Operational Runbooks](./RUNBOOKS.md)**: Incident response procedures for DLQ, circuit breakers, moderation, and DB outages.
 - **[Progress Report](./PROGRESS_REPORT.md)**: Current status and summary of work completed so far.
 - **[Test Plan](./TEST_PLAN.md)**: Full test strategy, case inventory, environments, CI gates, and phased execution plan.
+- **[Technology Stack](./TECH_STACK.md)**: Every technology with what/why/how, service dependency matrix, configuration reference, flows, and tech debt.
 
 ## 🛠️ Infrastructure Overview
 - **Gateway (Port 5000)**: Entry point for all services.

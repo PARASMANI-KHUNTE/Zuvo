@@ -277,5 +277,17 @@ Zuvo/
 
 ---
 
+## 📚 Documentation
+
+- **[API Reference](documentation/API_REFERENCE.md)** — REST endpoints and payloads
+- **[Real-time Events](documentation/REALTIME_EVENTS.md)** — WebSocket event catalog
+- **[Backend Workflow](documentation/BACKEND_WORKFLOW.md)** — data flow and service logic
+- **[Technology Stack](documentation/TECH_STACK.md)** — what/why/how for every technology
+- **[Test Plan](documentation/TEST_PLAN.md)** — strategy, cases, CI gates, phased execution
+- **[Deployment Guide](documentation/DEPLOYMENT_GUIDE.md)** — production deployment
+- **[Runbooks](documentation/RUNBOOKS.md)** — DLQ, breakers, moderation, DB outages
+
+---
+
 ## 📄 License
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
