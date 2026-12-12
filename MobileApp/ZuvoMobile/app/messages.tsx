@@ -82,7 +82,9 @@ export default function MessagesScreen() {
   const [smartReplies, setSmartReplies] = useState<string[]>([]);
   const [groupModal, setGroupModal] = useState(false);
   const [groupName, setGroupName] = useState('');
-  const [groupMembers, setGroupMembers] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberResults, setMemberResults] = useState<Profile[]>([]);
+  const [selectedMembers, setSelectedMembers] = useState<Profile[]>([]);
 
   const activeRef = useRef<Conversation | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,6 +114,24 @@ export default function MessagesScreen() {
   React.useEffect(() => {
     activeRef.current = active;
   }, [active]);
+
+  React.useEffect(() => {
+    if (!groupModal) return;
+    const q = memberSearch.trim();
+    if (q.length < 2) {
+      setMemberResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      api.get(`/api/v1/search?q=${encodeURIComponent(q)}&type=users&limit=8`)
+        .then((res) => {
+          const list = res.data?.data?.users || [];
+          setMemberResults(list.filter((u: Profile) => (u.id || u._id) !== currentUserId));
+        })
+        .catch(() => setMemberResults([]));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [groupModal, memberSearch, currentUserId]);
 
   React.useEffect(() => () => {
     if (typingTimer.current) {
@@ -400,7 +420,45 @@ export default function MessagesScreen() {
               {typingUser ? 'typing…' : active.isGroup ? 'Group' : 'Direct message'}
             </Text>
           </View>
-          <View style={styles.headerBtn} />
+          {!active.isGroup ? (
+            <TouchableOpacity
+              style={styles.headerBtn}
+              onPress={() => {
+                const other = active.participants.find(p => (p.id || p._id) !== currentUserId) || active.participants[0];
+                const targetId = other?.id || other?._id;
+                if (!targetId) return;
+                Alert.alert('Chat Options', titleFor(active), [
+                  { text: 'Cancel', style: 'cancel' },
+                  ...(other?.username ? [{
+                    text: 'View Profile',
+                    onPress: () => router.push(`/profile/${other.username}` as any),
+                  }] : []),
+                  {
+                    text: 'Mute / Unmute',
+                    onPress: async () => {
+                      const res = await api.post('/api/v1/interactions/mute', { userId: targetId }).catch(() => null);
+                      if (res) Alert.alert('Updated', res.data?.muted ? 'User muted.' : 'User unmuted.');
+                    },
+                  },
+                  {
+                    text: 'Block / Unblock',
+                    style: 'destructive' as const,
+                    onPress: async () => {
+                      const res = await api.post('/api/v1/interactions/block', { userId: targetId }).catch(() => null);
+                      if (res?.data?.blocked) {
+                        closeConversation();
+                        fetchConversations(true);
+                      }
+                    },
+                  },
+                ]);
+              }}
+            >
+              <Ionicons name="ellipsis-vertical" size={18} color="#F8FAFC" />
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.headerBtn} />
+          )}
         </View>
 
         {messagesLoading ? (
@@ -540,39 +598,79 @@ export default function MessagesScreen() {
               value={groupName}
               onChangeText={setGroupName}
             />
+            {selectedMembers.length > 0 && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {selectedMembers.map((m) => {
+                  const mid = m.id || m._id || '';
+                  return (
+                    <TouchableOpacity
+                      key={mid}
+                      onPress={() => setSelectedMembers(prev => prev.filter(p => (p.id || p._id) !== mid))}
+                      style={{ backgroundColor: '#334155', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}
+                    >
+                      <Text style={{ color: '#F8FAFC', fontSize: 12 }}>@{m.username || m.name} ✕</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
             <TextInput
               style={styles.composerInput}
-              placeholder="Participant IDs (comma-separated)"
+              placeholder="Search users by name or @username..."
               placeholderTextColor="#64748B"
-              value={groupMembers}
-              onChangeText={setGroupMembers}
+              value={memberSearch}
+              onChangeText={setMemberSearch}
+              autoCapitalize="none"
             />
+            {memberResults.length > 0 && (
+              <View style={{ maxHeight: 150, backgroundColor: '#0F172A', borderRadius: 10, padding: 6, gap: 4 }}>
+                {memberResults.map((u) => {
+                  const uid = u.id || u._id || '';
+                  const alreadyAdded = selectedMembers.some(m => (m.id || m._id) === uid);
+                  return (
+                    <TouchableOpacity
+                      key={uid}
+                      onPress={() => {
+                        if (!alreadyAdded) setSelectedMembers(prev => [...prev, u]);
+                      }}
+                      style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, paddingHorizontal: 8 }}
+                    >
+                      <Text style={{ color: '#F8FAFC', fontSize: 13 }}>{u.name || u.username} @{u.username}</Text>
+                      <Text style={{ color: '#10B981', fontSize: 12 }}>{alreadyAdded ? 'Added' : '+ Add'}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
             <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
               <TouchableOpacity onPress={() => setGroupModal(false)} style={{ padding: 10 }}>
                 <Text style={{ color: '#94A3B8' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={async () => {
-                  const ids = groupMembers.split(',').map(s => s.trim()).filter(Boolean);
+                  const ids = selectedMembers.map(m => m.id || m._id).filter(Boolean) as string[];
                   if (!groupName.trim() || ids.length < 2) {
-                    Alert.alert('Invalid Group', 'Enter a group name and at least 2 user IDs.');
+                    Alert.alert('Invalid Group', 'Enter a group name and select at least 2 participants.');
                     return;
                   }
                   try {
                     const res = await api.post('/api/v1/chat/groups', { name: groupName.trim(), participants: ids });
-                    if (res.data?.data) {
-                      setConversations(prev => [res.data.data, ...prev]);
+                    await fetchConversations(true);
+                    if (res.data?.data?._id) {
+                      openConversation(res.data.data);
                     }
                     setGroupModal(false);
                     setGroupName('');
-                    setGroupMembers('');
+                    setMemberSearch('');
+                    setMemberResults([]);
+                    setSelectedMembers([]);
                   } catch {
                     Alert.alert('Error', 'Could not create group.');
                   }
                 }}
                 style={{ backgroundColor: '#3B82F6', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 }}
               >
-                <Text style={{ color: '#fff', fontWeight: '600' }}>Create</Text>
+                <Text style={{ color: '#fff', fontWeight: '600' }}>Create ({selectedMembers.length})</Text>
               </TouchableOpacity>
             </View>
           </View>

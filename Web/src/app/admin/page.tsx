@@ -41,6 +41,14 @@ export default function AdminDashboardPage() {
     // Users
     const [users, setUsers] = useState<any[]>([]);
     const [userQuery, setUserQuery] = useState("");
+    const [auditPage, setAuditPage] = useState(1);
+    const [auditPages, setAuditPages] = useState(1);
+    const [modPage, setModPage] = useState(1);
+    const [modPages, setModPages] = useState(1);
+    const [repPage, setRepPage] = useState(1);
+    const [repPages, setRepPages] = useState(1);
+    const [userPage, setUserPage] = useState(1);
+    const [userPages, setUserPages] = useState(1);
 
     // Feed Config
     const [weights, setWeights] = useState({ interest: 2.5, affinity: 2.0, dwell: 1.5, engagement: 1.2, freshness: 3.0 });
@@ -56,20 +64,24 @@ export default function AdminDashboardPage() {
             if (activeTab === "overview" || activeTab === "analytics") {
                 const [anaRes, auditRes] = await Promise.all([
                     apiClient.get("/admin/analytics", { baseURL: GATEWAY_ROOT }),
-                    apiClient.get("/admin/audit-logs?limit=20", { baseURL: GATEWAY_ROOT }),
+                    apiClient.get(`/admin/audit-logs?page=${auditPage}&limit=20`, { baseURL: GATEWAY_ROOT }),
                 ]);
                 setAnalytics(anaRes.data?.data || null);
                 setAuditLogs(auditRes.data?.data || []);
+                setAuditPages(Number(auditRes.data?.pages || 1));
             } else if (activeTab === "moderation") {
                 const [modRes, repRes] = await Promise.all([
-                    apiClient.get("/blogs/moderation/queue?limit=30"),
-                    apiClient.get("/interactions/admin/reports?limit=30"),
+                    apiClient.get(`/blogs/moderation/queue?page=${modPage}&limit=20`),
+                    apiClient.get(`/interactions/admin/reports?page=${repPage}&limit=20`),
                 ]);
                 setModQueue(modRes.data?.data || []);
+                setModPages(Number(modRes.data?.pages || 1));
                 setReports(repRes.data?.data || []);
+                setRepPages(Number(repRes.data?.pages || 1));
             } else if (activeTab === "users") {
-                const res = await apiClient.get(`/auth/admin/users?q=${encodeURIComponent(userQuery)}&limit=30`);
+                const res = await apiClient.get(`/auth/admin/users?q=${encodeURIComponent(userQuery)}&page=${userPage}&limit=20`);
                 setUsers(res.data?.data || []);
+                setUserPages(Number(res.data?.pages || 1));
             } else if (activeTab === "feed") {
                 const res = await apiClient.get("/feed/admin/config");
                 const cfg = res.data?.data;
@@ -87,7 +99,7 @@ export default function AdminDashboardPage() {
         } finally {
             setBusy(false);
         }
-    }, [userQuery, toast]);
+    }, [userQuery, toast, auditPage, modPage, repPage, userPage]);
 
     useEffect(() => {
         if (!authLoading && user?.role === "admin") {
@@ -255,6 +267,27 @@ export default function AdminDashboardPage() {
                                 ))
                             )}
                         </div>
+                        {auditPages > 1 && (
+                            <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/[0.06] text-xs">
+                                <button
+                                    type="button"
+                                    disabled={auditPage <= 1 || busy}
+                                    onClick={() => setAuditPage(p => Math.max(1, p - 1))}
+                                    className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40"
+                                >
+                                    Previous
+                                </button>
+                                <span className="text-zinc-400">Page {auditPage} of {auditPages}</span>
+                                <button
+                                    type="button"
+                                    disabled={auditPage >= auditPages || busy}
+                                    onClick={() => setAuditPage(p => p + 1)}
+                                    className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40"
+                                >
+                                    Next
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -284,6 +317,13 @@ export default function AdminDashboardPage() {
                                 </div>
                             ))}
                         </div>
+                        {modPages > 1 && (
+                            <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/[0.06] text-xs">
+                                <button type="button" disabled={modPage <= 1 || busy} onClick={() => setModPage(p => Math.max(1, p - 1))} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40">Previous</button>
+                                <span className="text-zinc-400">Page {modPage} of {modPages}</span>
+                                <button type="button" disabled={modPage >= modPages || busy} onClick={() => setModPage(p => p + 1)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40">Next</button>
+                            </div>
+                        )}
                     </div>
 
                     <div className="bg-zinc-900/50 border border-white/[0.08] rounded-xl p-4">
@@ -305,6 +345,13 @@ export default function AdminDashboardPage() {
                                 </div>
                             ))}
                         </div>
+                        {repPages > 1 && (
+                            <div className="flex items-center justify-between pt-3 mt-3 border-t border-white/[0.06] text-xs">
+                                <button type="button" disabled={repPage <= 1 || busy} onClick={() => setRepPage(p => Math.max(1, p - 1))} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40">Previous</button>
+                                <span className="text-zinc-400">Page {repPage} of {repPages}</span>
+                                <button type="button" disabled={repPage >= repPages || busy} onClick={() => setRepPage(p => p + 1)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40">Next</button>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
@@ -321,7 +368,7 @@ export default function AdminDashboardPage() {
                                 className="bg-transparent text-xs text-white outline-none w-full"
                             />
                         </div>
-                        <button onClick={() => loadTabData("users")} className="btn-primary text-xs px-4 py-1.5">Search</button>
+                        <button onClick={() => { setUserPage(1); loadTabData("users"); }} className="btn-primary text-xs px-4 py-1.5">Search</button>
                     </div>
                     <div className="space-y-2">
                         {users.map(u => (
@@ -346,6 +393,13 @@ export default function AdminDashboardPage() {
                             </div>
                         ))}
                     </div>
+                    {userPages > 1 && (
+                        <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs">
+                            <button type="button" disabled={userPage <= 1 || busy} onClick={() => setUserPage(p => Math.max(1, p - 1))} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40">Previous</button>
+                            <span className="text-zinc-400">Page {userPage} of {userPages}</span>
+                            <button type="button" disabled={userPage >= userPages || busy} onClick={() => setUserPage(p => p + 1)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 disabled:opacity-40">Next</button>
+                        </div>
+                    )}
                 </div>
             )}
 

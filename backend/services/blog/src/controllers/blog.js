@@ -112,7 +112,6 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
 
     // One batched author lookup instead of one HTTP call per post
     const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
-    const requesterId = (req.user?._id || req.user?.id || "").toString();
     const hydratedPosts = await attachPostViewerState(postsWithAuthors, requesterId);
 
     res.status(200).json({

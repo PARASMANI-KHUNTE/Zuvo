@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
+  Linking,
   Modal,
   RefreshControl,
   ScrollView,
@@ -11,7 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import api from '../../utils/api';
@@ -19,6 +21,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { excerpt, timeAgo } from '../../utils/format';
 import { safeImageUri } from '../../utils/media';
+import { ReportModal } from '../../components/ReportModal';
 
 interface ProfileUser {
   _id?: string;
@@ -47,8 +50,19 @@ export default function UserProfileScreen() {
   const { user: currentUser } = useAuth();
 
   const [profile, setProfile] = useState<ProfileUser | null>(null);
-  const [stats, setStats] = useState({ followersCount: 0, followingCount: 0, isFollowing: false });
+  const [stats, setStats] = useState<any>({
+    followersCount: 0,
+    followingCount: 0,
+    isFollowing: false,
+    followStatus: 'none',
+    isBlocked: false,
+    isMuted: false,
+  });
   const [posts, setPosts] = useState<any[]>([]);
+  const [likedPosts, setLikedPosts] = useState<any[]>([]);
+  const [drafts, setDrafts] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState<'posts' | 'media' | 'likes' | 'drafts'>('posts');
+  const [reportOpen, setReportOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [followLoading, setFollowLoading] = useState(false);
@@ -56,6 +70,12 @@ export default function UserProfileScreen() {
   const [listModal, setListModal] = useState<'followers' | 'following' | null>(null);
   const [listUsers, setListUsers] = useState<RelUser[]>([]);
   const [listLoading, setListLoading] = useState(false);
+
+  const isOwnProfile = Boolean(
+    currentUser?.username &&
+    profile?.username &&
+    currentUser.username.toLowerCase() === profile.username.toLowerCase()
+  );
 
   const loadProfile = useCallback(async (isRefresh = false) => {
     if (!username) return;
@@ -68,16 +88,30 @@ export default function UserProfileScreen() {
       setProfile(p || null);
 
       const userId = p?._id || p?.id;
+      const isSelf = Boolean(currentUser?.id && userId && String(currentUser.id) === String(userId));
       if (userId) {
-        const [relRes, postsRes] = await Promise.allSettled([
+        const calls: Promise<any>[] = [
           api.get(`/api/v1/interactions/relationships/${userId}`),
           api.get(`/api/v1/blogs?author=${userId}`),
-        ]);
-        if (relRes.status === 'fulfilled' && relRes.value.data?.data) {
-          setStats(relRes.value.data.data);
+          api.get(`/api/v1/interactions/liked-posts/${userId}`),
+        ];
+        if (isSelf) {
+          calls.push(api.get('/api/v1/blogs?author=me&status=draft&limit=50'));
         }
-        if (postsRes.status === 'fulfilled') {
+        const [relRes, postsRes, likedRes, draftsRes] = await Promise.allSettled(calls);
+        if (relRes?.status === 'fulfilled' && relRes.value.data?.data) {
+          setStats((prev: any) => ({ ...prev, ...relRes.value.data.data }));
+        }
+        if (postsRes?.status === 'fulfilled') {
           setPosts(postsRes.value.data?.data || []);
+        }
+        if (likedRes?.status === 'fulfilled') {
+          setLikedPosts(likedRes.value.data?.data || []);
+        }
+        if (draftsRes && draftsRes.status === 'fulfilled') {
+          setDrafts(draftsRes.value.data?.data || []);
+        } else if (!isSelf) {
+          setDrafts([]);
         }
       }
     } catch {
@@ -86,11 +120,13 @@ export default function UserProfileScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [username]);
+  }, [username, currentUser?.id]);
 
-  useEffect(() => {
-    loadProfile();
-  }, [loadProfile]);
+  useFocusEffect(
+    useCallback(() => {
+      loadProfile();
+    }, [loadProfile])
+  );
 
   const handleFollow = async () => {
     const userId = profile?._id || profile?.id;
@@ -99,10 +135,12 @@ export default function UserProfileScreen() {
     try {
       const res = await api.post('/api/v1/interactions/follow', { userId });
       if (res.data?.success) {
-        const nowFollowing = res.data.status === 'following';
-        setStats((prev) => ({
+        const nextStatus = res.data.status || 'none';
+        const nowFollowing = nextStatus === 'following';
+        setStats((prev: any) => ({
           ...prev,
           isFollowing: nowFollowing,
+          followStatus: nextStatus,
           followersCount:
             nowFollowing && !prev.isFollowing
               ? prev.followersCount + 1
@@ -113,6 +151,66 @@ export default function UserProfileScreen() {
       }
     } finally {
       setFollowLoading(false);
+    }
+  };
+
+  const openSafetyMenu = () => {
+    const userId = profile?._id || profile?.id;
+    if (!userId) return;
+    Alert.alert(`@${profile?.username || 'user'}`, 'Safety Actions', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: stats.isMuted ? 'Unmute User' : 'Mute User',
+        onPress: async () => {
+          const res = await api.post('/api/v1/interactions/mute', { userId }).catch(() => null);
+          if (res) {
+            setStats((prev: any) => ({ ...prev, isMuted: Boolean(res.data?.muted) }));
+          }
+        },
+      },
+      {
+        text: stats.isBlocked ? 'Unblock User' : 'Block User',
+        style: 'destructive',
+        onPress: async () => {
+          const res = await api.post('/api/v1/interactions/block', { userId }).catch(() => null);
+          if (res) {
+            const blocked = Boolean(res.data?.blocked);
+            setStats((prev: any) => ({
+              ...prev,
+              isBlocked: blocked,
+              isFollowing: blocked ? false : prev.isFollowing,
+              followStatus: blocked ? 'none' : prev.followStatus,
+            }));
+          }
+        },
+      },
+      {
+        text: 'Report User',
+        style: 'destructive',
+        onPress: () => setReportOpen(true),
+      },
+    ]);
+  };
+
+  const handlePublishDraft = async (draft: any) => {
+    try {
+      const res = await api.put(`/api/v1/blogs/${draft._id}`, { status: 'published' });
+      if (res.data?.success) {
+        setDrafts((prev) => prev.filter((d) => d._id !== draft._id));
+        setPosts((prev) => [res.data.data, ...prev]);
+        Alert.alert('Published', 'Your draft is now public.');
+      }
+    } catch {
+      Alert.alert('Error', 'Could not publish draft.');
+    }
+  };
+
+  const handleDeleteDraft = async (draftId: string) => {
+    try {
+      await api.delete(`/api/v1/blogs/${draftId}`);
+      setDrafts((prev) => prev.filter((d) => d._id !== draftId));
+    } catch {
+      Alert.alert('Error', 'Could not delete draft.');
     }
   };
 
@@ -130,11 +228,6 @@ export default function UserProfileScreen() {
       setListLoading(false);
     }
   };
-
-  const isOwnProfile =
-    currentUser?.username &&
-    profile?.username &&
-    currentUser.username.toLowerCase() === profile.username.toLowerCase();
 
   if (loading) {
     return (
@@ -192,7 +285,7 @@ export default function UserProfileScreen() {
                 <Text style={styles.outlineBtnText}>Edit Profile</Text>
               </TouchableOpacity>
             ) : (
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                 <TouchableOpacity
                   style={styles.outlineBtn}
                   onPress={() => router.push(`/messages?user=${profile._id || profile.id}` as Href)}
@@ -200,12 +293,15 @@ export default function UserProfileScreen() {
                   <Text style={styles.outlineBtnText}>Message</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.primaryBtn, stats.isFollowing && styles.outlineBtn]}
+                  style={[styles.primaryBtn, (stats.isFollowing || stats.followStatus === 'requested') && styles.outlineBtn]}
                   onPress={handleFollow}
                   disabled={followLoading}>
-                  <Text style={[styles.primaryBtnText, stats.isFollowing && styles.outlineBtnText]}>
-                    {stats.isFollowing ? 'Following' : 'Follow'}
+                  <Text style={[styles.primaryBtnText, (stats.isFollowing || stats.followStatus === 'requested') && styles.outlineBtnText]}>
+                    {stats.isFollowing ? 'Following' : stats.followStatus === 'requested' ? 'Requested' : 'Follow'}
                   </Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.outlineBtn, { paddingHorizontal: 10 }]} onPress={openSafetyMenu}>
+                  <Ionicons name="ellipsis-horizontal" size={18} color={ZuvoTheme.primary} />
                 </TouchableOpacity>
               </View>
             )}
@@ -223,10 +319,17 @@ export default function UserProfileScreen() {
               </View>
             ) : null}
             {profile.website ? (
-              <View style={styles.metaItem}>
+              <TouchableOpacity
+                style={styles.metaItem}
+                onPress={() => {
+                  const raw = String(profile.website || '').trim();
+                  const targetUrl = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+                  Linking.openURL(targetUrl).catch(() => {});
+                }}
+              >
                 <Ionicons name="link-outline" size={14} color={ZuvoTheme.secondary} />
-                <Text style={styles.metaText}>{profile.website}</Text>
-              </View>
+                <Text style={[styles.metaText, { textDecorationLine: 'underline' }]}>{profile.website}</Text>
+              </TouchableOpacity>
             ) : null}
           </View>
 
@@ -245,22 +348,143 @@ export default function UserProfileScreen() {
             </View>
           </View>
 
-          <Text style={styles.sectionTitle}>Posts</Text>
-          {posts.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptySub}>No posts published yet.</Text>
-            </View>
-          ) : (
-            posts.map((post) => (
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+            {(isOwnProfile ? (['posts', 'media', 'likes', 'drafts'] as const) : (['posts', 'media', 'likes'] as const)).map((t) => (
               <TouchableOpacity
-                key={post._id}
-                style={styles.postCard}
-                onPress={() => router.push(`/post/${post._id}` as Href)}>
-                {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
-                {post.content ? <Text style={styles.postExcerpt}>{excerpt(post.content, 120)}</Text> : null}
-                <Text style={styles.postTime}>{timeAgo(post.createdAt)}</Text>
+                key={t}
+                onPress={() => setActiveTab(t)}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 7,
+                  borderRadius: 16,
+                  backgroundColor: activeTab === t ? ZuvoTheme.primary : ZuvoTheme.surface,
+                  borderWidth: 1,
+                  borderColor: ZuvoTheme.border,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: activeTab === t ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary }}>
+                  {t === 'drafts' ? `Drafts (${drafts.length})` : t.toUpperCase()}
+                </Text>
               </TouchableOpacity>
-            ))
+            ))}
+          </View>
+
+          {activeTab === 'posts' && (
+            posts.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptySub}>No posts published yet.</Text>
+              </View>
+            ) : (
+              posts.map((post) => (
+                <TouchableOpacity
+                  key={post._id}
+                  style={styles.postCard}
+                  onPress={() => router.push(`/post/${post._id}` as Href)}>
+                  {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
+                  {post.content ? <Text style={styles.postExcerpt}>{excerpt(post.content, 120)}</Text> : null}
+                  <Text style={styles.postTime}>{timeAgo(post.createdAt)}</Text>
+                </TouchableOpacity>
+              ))
+            )
+          )}
+
+          {activeTab === 'media' && (() => {
+            const mediaPosts = posts.filter((p) => Array.isArray(p.media) && p.media.length > 0);
+            if (mediaPosts.length === 0) {
+              return (
+                <View style={styles.emptyBox}>
+                  <Text style={styles.emptySub}>No media posts yet.</Text>
+                </View>
+              );
+            }
+            return (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {mediaPosts.map((post) => {
+                  const first = post.media[0];
+                  return (
+                    <TouchableOpacity
+                      key={post._id}
+                      onPress={() => router.push(`/post/${post._id}` as Href)}
+                      style={{
+                        width: '48%',
+                        aspectRatio: 1,
+                        borderRadius: 14,
+                        overflow: 'hidden',
+                        backgroundColor: ZuvoTheme.surface,
+                        borderWidth: 1,
+                        borderColor: ZuvoTheme.border,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                      }}
+                    >
+                      {first?.type === 'image' && first?.url ? (
+                        <Image source={{ uri: first.url }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                      ) : (
+                        <View style={{ alignItems: 'center', gap: 4, padding: 8 }}>
+                          <Ionicons name={first?.type === 'video' ? 'videocam-outline' : 'document-outline'} size={26} color={ZuvoTheme.primary} />
+                          <Text style={{ color: ZuvoTheme.secondary, fontSize: 11 }} numberOfLines={1}>{post.title || first?.type}</Text>
+                        </View>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            );
+          })()}
+
+          {activeTab === 'likes' && (
+            likedPosts.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptySub}>No liked posts yet.</Text>
+              </View>
+            ) : (
+              likedPosts.map((post) => (
+                <TouchableOpacity
+                  key={post._id}
+                  style={styles.postCard}
+                  onPress={() => router.push(`/post/${post._id}` as Href)}>
+                  {post.title ? <Text style={styles.postTitle}>{post.title}</Text> : null}
+                  {post.content ? <Text style={styles.postExcerpt}>{excerpt(post.content, 120)}</Text> : null}
+                  <Text style={styles.postTime}>{timeAgo(post.createdAt)}</Text>
+                </TouchableOpacity>
+              ))
+            )
+          )}
+
+          {activeTab === 'drafts' && isOwnProfile && (
+            drafts.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptySub}>No saved drafts yet.</Text>
+              </View>
+            ) : (
+              drafts.map((draft) => (
+                <View key={draft._id} style={styles.postCard}>
+                  <Text style={{ color: '#F59E0B', fontSize: 11, fontWeight: '700', marginBottom: 4 }}>DRAFT</Text>
+                  <Text style={styles.postTitle}>{draft.title}</Text>
+                  {draft.content ? <Text style={styles.postExcerpt}>{excerpt(draft.content, 110)}</Text> : null}
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+                    <TouchableOpacity
+                      style={[styles.outlineBtn, { paddingVertical: 6, paddingHorizontal: 12 }]}
+                      onPress={() => router.push(`/post/edit/${draft._id}` as Href)}
+                    >
+                      <Text style={[styles.outlineBtnText, { fontSize: 12 }]}>Edit</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { paddingVertical: 6, paddingHorizontal: 12 }]}
+                      onPress={() => handlePublishDraft(draft)}
+                    >
+                      <Text style={[styles.primaryBtnText, { fontSize: 12 }]}>Publish</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.outlineBtn, { paddingVertical: 6, paddingHorizontal: 12, marginLeft: 'auto' }]}
+                      onPress={() => handleDeleteDraft(draft._id)}
+                    >
+                      <Text style={{ color: ZuvoTheme.danger, fontSize: 12, fontWeight: '600' }}>Delete</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))
+            )
           )}
         </View>
       </ScrollView>
@@ -291,10 +515,14 @@ export default function UserProfileScreen() {
                       setListModal(null);
                       if (item.username) router.push(`/profile/${item.username}` as Href);
                     }}>
-                    <View style={styles.listAvatar}>
-                      <Text style={styles.listAvatarText}>
-                        {(item.name || item.username || 'Z').charAt(0).toUpperCase()}
-                      </Text>
+                    <View style={[styles.listAvatar, { overflow: 'hidden' }]}>
+                      {safeImageUri(item.avatar) ? (
+                        <Image source={{ uri: safeImageUri(item.avatar)! }} style={{ width: '100%', height: '100%' }} />
+                      ) : (
+                        <Text style={styles.listAvatarText}>
+                          {(item.name || item.username || 'Z').charAt(0).toUpperCase()}
+                        </Text>
+                      )}
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.listName}>{item.name || item.username}</Text>
@@ -307,6 +535,13 @@ export default function UserProfileScreen() {
           </View>
         </View>
       </Modal>
+
+      <ReportModal
+        visible={reportOpen}
+        targetType="user"
+        targetId={(profile?._id || profile?.id || null) as string | null}
+        onClose={() => setReportOpen(false)}
+      />
     </View>
   );
 }

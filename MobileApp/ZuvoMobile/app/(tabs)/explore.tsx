@@ -1,10 +1,11 @@
 import React from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Alert } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Alert, Image } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useRouter, Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { ZuvoTheme } from '@/constants/theme';
+import { safeImageUri } from '../../utils/media';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -30,12 +31,16 @@ export default function ProfileScreen() {
 
   const settingsItems = [
     { id: '0', title: 'View Public Profile', icon: 'person-circle-outline', onPress: () => user?.username ? router.push(`/profile/${user.username}` as Href) : router.push('/settings' as Href) },
+    { id: 'saved', title: 'Saved Posts', icon: 'bookmark-outline', onPress: () => router.push('/saved' as Href) },
+    ...(user?.role === 'admin' ? [{ id: 'admin', title: 'Admin Console', icon: 'shield-outline', onPress: () => router.push('/admin' as Href) }] : []),
     { id: '1', title: 'Account Settings', icon: 'person-outline', onPress: () => router.push('/settings' as Href) },
     { id: '2', title: 'Privacy & Security', icon: 'shield-checkmark-outline', onPress: () => router.push('/settings' as Href) },
     { id: '3', title: 'Notifications', icon: 'notifications-outline', onPress: () => router.push('/notifications' as Href) },
     { id: '4', title: 'Messages', icon: 'chatbubbles-outline', onPress: () => router.push('/messages' as Href) },
     { id: '5', title: 'About Zuvo', icon: 'information-circle-outline', onPress: () => Alert.alert('Zuvo Mobile', 'Version 1.0.0') },
   ];
+
+  const avatarUri = safeImageUri(user?.avatar);
 
   return (
     <View style={styles.container}>
@@ -45,11 +50,16 @@ export default function ProfileScreen() {
         {/* Profile Header */}
         <View style={styles.header}>
           <View style={styles.avatarPlaceholder}>
-            <Text style={styles.avatarText}>
-              {user?.name?.charAt(0).toUpperCase() || 'Z'}
-            </Text>
+            {avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} />
+            ) : (
+              <Text style={styles.avatarText}>
+                {user?.name?.charAt(0).toUpperCase() || 'Z'}
+              </Text>
+            )}
           </View>
           <Text style={styles.nameText}>{user?.name || 'Zuvo User'}</Text>
+          {user?.username ? <Text style={styles.handleText}>@{user.username}</Text> : null}
           <Text style={styles.emailText}>{user?.email || 'user@zuvo.com'}</Text>
 
           <TouchableOpacity
@@ -108,6 +118,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
+    overflow: 'hidden',
+  },
+  handleText: {
+    fontSize: 14,
+    color: ZuvoTheme.secondary,
+    marginBottom: 2,
+    fontWeight: '600',
   },
   avatarText: {
     fontSize: 40,

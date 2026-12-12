@@ -1,18 +1,18 @@
 "use client";
-import React from "react";
-import { usePathname } from "next/navigation";
+import React, { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import Navbar from "./Navbar";
 import Sidebar from "./Sidebar";
-import { ModalProvider } from "@/context/ModalContext";
+import { ModalProvider, useModals } from "@/context/ModalContext";
 import ComposeModal from "./ComposeModal";
 import Image from "next/image";
 import Link from "next/link";
-import { Home, Compass, Bell, User } from "lucide-react";
+import { Home, Compass, Bell, User, Search, Plus, MoreHorizontal, Bookmark, MessageSquare, Settings, Shield, LogOut, X } from "lucide-react";
 import { safeImageSrc } from "@/lib/media";
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
-    const { isAuthenticated, loading, user } = useAuth();
+    const { isAuthenticated, loading, user, logout } = useAuth();
     const pathname = usePathname();
 
     const isAuthPage = pathname?.startsWith("/auth");
@@ -24,7 +24,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 
             {/* Mobile Bottom Nav */}
             {!isAuthPage && !loading && isAuthenticated && !isShortsPage && (
-                <MobileNav user={user} pathname={pathname} />
+                <MobileNav user={user} pathname={pathname} onLogout={logout} />
             )}
 
             {isAuthPage || isShortsPage ? (
@@ -66,48 +66,157 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 }
 
 // Inline Mobile Bottom Nav Component
-function MobileNav({ user, pathname }: { user: any; pathname: string | null }) {
+function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string | null; onLogout: () => void }) {
+    const { openModal } = useModals();
+    const router = useRouter();
+    const [moreOpen, setMoreOpen] = useState(false);
+
+    const handleLogout = async () => {
+        setMoreOpen(false);
+        await onLogout();
+        router.push("/");
+    };
+
     return (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#09090b]/90 backdrop-blur-xl border-t border-white/[0.08] px-4 py-2 flex items-center justify-around pb-[max(0.6rem,env(safe-area-inset-bottom))]">
-            <Link
-                href="/"
-                className={`p-2 rounded-lg transition-colors ${pathname === "/" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
-            >
-                <Home className="w-5 h-5" />
-            </Link>
-            <Link
-                href="/explore"
-                className={`p-2 rounded-lg transition-colors ${pathname === "/explore" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
-            >
-                <Compass className="w-5 h-5" />
-            </Link>
-            <Link
-                href="/shorts"
-                className={`p-2 rounded-lg transition-colors ${pathname === "/shorts" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
-            >
-                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="m10 8 6 4-6 4V8Z" />
-                    <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
-                </svg>
-            </Link>
-            <Link
-                href="/notifications"
-                className={`p-2 rounded-lg transition-colors ${pathname === "/notifications" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
-            >
-                <Bell className="w-5 h-5" />
-            </Link>
-            <Link
-                href={`/profile/${user?.username || ""}`}
-                className={`p-2 rounded-lg transition-colors ${pathname?.includes("/profile") ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
-            >
-                <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                    {safeImageSrc(user?.avatar, "") ? (
-                        <Image src={safeImageSrc(user?.avatar, "")} alt="me" fill unoptimized className="object-cover" />
-                    ) : (
-                        <User className="w-full h-full p-0.5 text-zinc-400" />
-                    )}
+        <>
+            {moreOpen && (
+                <div
+                    className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end"
+                    onClick={() => setMoreOpen(false)}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Mobile navigation menu"
+                >
+                    <div
+                        className="w-full bg-[#111113] border-t border-white/[0.1] rounded-t-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between pb-2 border-b border-white/[0.06]">
+                            <span className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">More</span>
+                            <button
+                                type="button"
+                                onClick={() => setMoreOpen(false)}
+                                aria-label="Close navigation menu"
+                                className="p-1 text-zinc-400 hover:text-white"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <Link
+                                href="/messages"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <MessageSquare className="w-4 h-4 text-zinc-400" /> Messages
+                            </Link>
+                            <Link
+                                href="/saved"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Bookmark className="w-4 h-4 text-zinc-400" /> Saved
+                            </Link>
+                            <Link
+                                href="/shorts"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-zinc-400">
+                                    <path d="m10 8 6 4-6 4V8Z" />
+                                    <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
+                                </svg> Shorts
+                            </Link>
+                            <Link
+                                href="/settings"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Settings className="w-4 h-4 text-zinc-400" /> Settings
+                            </Link>
+                            {user?.username && (
+                                <Link
+                                    href={`/profile/${user.username}`}
+                                    onClick={() => setMoreOpen(false)}
+                                    className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                                >
+                                    <User className="w-4 h-4 text-zinc-400" /> Profile
+                                </Link>
+                            )}
+                            {user?.role === "admin" && (
+                                <Link
+                                    href="/admin"
+                                    onClick={() => setMoreOpen(false)}
+                                    className="flex items-center gap-2.5 p-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-xs text-emerald-300"
+                                >
+                                    <Shield className="w-4 h-4" /> Admin Console
+                                </Link>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handleLogout}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-xs text-rose-400 text-left col-span-2"
+                            >
+                                <LogOut className="w-4 h-4" /> Logout
+                            </button>
+                        </div>
+                    </div>
                 </div>
-            </Link>
-        </div>
+            )}
+
+            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#09090b]/90 backdrop-blur-xl border-t border-white/[0.08] px-3 py-2 flex items-center justify-around pb-[max(0.6rem,env(safe-area-inset-bottom))]">
+                <Link
+                    href="/"
+                    aria-label="Home"
+                    className={`p-2 rounded-lg transition-colors ${pathname === "/" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
+                >
+                    <Home className="w-5 h-5" />
+                </Link>
+                <Link
+                    href="/explore"
+                    aria-label="Explore"
+                    className={`p-2 rounded-lg transition-colors ${pathname === "/explore" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
+                >
+                    <Compass className="w-5 h-5" />
+                </Link>
+                <Link
+                    href="/search"
+                    aria-label="Search"
+                    className={`p-2 rounded-lg transition-colors ${pathname === "/search" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
+                >
+                    <Search className="w-5 h-5" />
+                </Link>
+                <button
+                    type="button"
+                    onClick={() => openModal("compose")}
+                    aria-label="New post"
+                    className="p-2 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 transition-colors"
+                >
+                    <Plus className="w-5 h-5" />
+                </button>
+                <Link
+                    href="/notifications"
+                    aria-label="Notifications"
+                    className={`p-2 rounded-lg transition-colors ${pathname === "/notifications" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
+                >
+                    <Bell className="w-5 h-5" />
+                </Link>
+                <button
+                    type="button"
+                    onClick={() => setMoreOpen(true)}
+                    aria-label="More navigation links"
+                    className={`p-2 rounded-lg transition-colors flex items-center gap-1 ${moreOpen ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
+                >
+                    {safeImageSrc(user?.avatar, "") ? (
+                        <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
+                            <Image src={safeImageSrc(user?.avatar, "")} alt="menu" fill unoptimized className="object-cover" />
+                        </div>
+                    ) : (
+                        <MoreHorizontal className="w-5 h-5" />
+                    )}
+                </button>
+            </div>
+        </>
     );
 }

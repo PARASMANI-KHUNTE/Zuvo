@@ -16,6 +16,7 @@ interface User {
     avatar?: string;
     bio?: string;
     isFollowing: boolean;
+    followStatus?: "following" | "requested" | "none" | string;
 }
 
 interface UserListModalProps {
@@ -33,6 +34,7 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
     const [followingIds, setFollowingIds] = useState<Set<string>>(new Set());
+    const [requestedIds, setRequestedIds] = useState<Set<string>>(new Set());
 
     useEffect(() => {
         if (isOpen) {
@@ -49,10 +51,15 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
             setUsers(res.data.data);
             // Track following state locally for instant UI updates
             const following = new Set<string>();
+            const requested = new Set<string>();
             res.data.data.forEach((u: User) => {
-                if (u.isFollowing) following.add(u.id || u._id || "");
+                const uid = u.id || u._id || "";
+                if (!uid) return;
+                if (u.followStatus === "requested") requested.add(uid);
+                else if (u.isFollowing || u.followStatus === "following") following.add(uid);
             });
             setFollowingIds(following);
+            setRequestedIds(requested);
         } catch (err: any) {
             if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') return;
             console.error(`Failed to fetch ${type}`, err);
@@ -67,28 +74,39 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
         if (!targetId || targetId === currentUser?.id || targetId === currentUser?._id) return;
 
         const isCurrentlyFollowing = followingIds.has(targetId);
+        const isCurrentlyRequested = requestedIds.has(targetId);
+        const wasActive = isCurrentlyFollowing || isCurrentlyRequested;
 
-        // Optimistic UI update for the list
         setFollowingIds(prev => {
             const next = new Set(prev);
             if (isCurrentlyFollowing) next.delete(targetId);
-            else next.add(targetId);
+            return next;
+        });
+        setRequestedIds(prev => {
+            const next = new Set(prev);
+            if (isCurrentlyRequested) next.delete(targetId);
             return next;
         });
 
         try {
             const res = await apiClient.post("/interactions/follow", { userId: targetId });
             if (res.data.success) {
-                const isFollowedOrRequested = res.data.status === "following" || res.data.status === "requested";
+                const status = res.data.status;
                 setFollowingIds(prev => {
                     const next = new Set(prev);
-                    if (isFollowedOrRequested) next.add(targetId);
+                    if (status === "following") next.add(targetId);
                     else next.delete(targetId);
                     return next;
                 });
-                const label = res.data.status === "requested"
+                setRequestedIds(prev => {
+                    const next = new Set(prev);
+                    if (status === "requested") next.add(targetId);
+                    else next.delete(targetId);
+                    return next;
+                });
+                const label = status === "requested"
                     ? `Requested ${targetUser.username}`
-                    : res.data.status === "following"
+                    : status === "following"
                         ? `Followed ${targetUser.username}`
                         : `Unfollowed ${targetUser.username}`;
                 toast(label, "success");
@@ -96,13 +114,19 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
         } catch (err) {
             console.error("Follow toggle failed", err);
             toast("Action failed. Please try again.", "error");
-            // Rollback optimistic update
             setFollowingIds(prev => {
                 const next = new Set(prev);
                 if (isCurrentlyFollowing) next.add(targetId);
                 else next.delete(targetId);
                 return next;
             });
+            setRequestedIds(prev => {
+                const next = new Set(prev);
+                if (isCurrentlyRequested) next.add(targetId);
+                else next.delete(targetId);
+                return next;
+            });
+            void wasActive;
         }
     };
 
@@ -165,6 +189,7 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
                                     const uid = u.id || u._id || "";
                                     const isSelf = uid === currentUser?.id || uid === currentUser?._id;
                                     const isFollowing = followingIds.has(uid);
+                                    const isRequested = requestedIds.has(uid);
 
                                     return (
                                         <div key={uid} className="flex items-center justify-between p-3 rounded-2xl hover:bg-white/5 transition-colors group">
@@ -181,13 +206,19 @@ export default function UserListModal({ isOpen, onClose, title, userId, type }: 
                                             {!isSelf && (
                                                 <button
                                                     onClick={() => handleToggleFollow(u)}
-                                                    className={`p-2 rounded-xl transition-all active:scale-95 ${isFollowing
-                                                            ? "bg-slate-800 text-slate-400 hover:text-white"
+                                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium transition-all active:scale-95 flex items-center gap-1 ${isFollowing || isRequested
+                                                            ? "bg-slate-800 text-slate-300 hover:text-white"
                                                             : "bg-primary/10 text-primary hover:bg-primary/20"
                                                         }`}
-                                                    title={isFollowing ? "Unfollow" : "Follow"}
+                                                    title={isFollowing ? "Unfollow" : isRequested ? "Cancel Request" : "Follow"}
                                                 >
-                                                    {isFollowing ? <UserMinus className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
+                                                    {isFollowing ? (
+                                                        <><UserMinus className="w-3.5 h-3.5" /> Unfollow</>
+                                                    ) : isRequested ? (
+                                                        <span>Requested</span>
+                                                    ) : (
+                                                        <><UserPlus className="w-3.5 h-3.5" /> Follow</>
+                                                    )}
                                                 </button>
                                             )}
                                         </div>

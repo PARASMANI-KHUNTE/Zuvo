@@ -90,24 +90,22 @@ export default function Home() {
 
         {/* Feed Mode Tabs */}
         <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2">
-          <button
-            type="button"
-            onClick={() => setFeedMode("latest")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              feedMode === "latest" ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            Latest
-          </button>
-          <button
-            type="button"
-            onClick={() => setFeedMode("for-you")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-              feedMode === "for-you" ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            For You
-          </button>
+          {([
+            { id: "latest", label: "Latest" },
+            { id: "following", label: "Following" },
+            { id: "for-you", label: "For You" },
+          ] as Array<{ id: FeedMode; label: string }>).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFeedMode(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                feedMode === tab.id ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
         {/* Timeline Feed */}

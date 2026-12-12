@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,6 +16,7 @@ import { StatusBar } from 'expo-status-bar';
 import api from '../../utils/api';
 import { ZuvoTheme } from '@/constants/theme';
 import { excerpt, timeAgo } from '../../utils/format';
+import { safeImageUri } from '../../utils/media';
 
 type SearchTab = 'posts' | 'users';
 
@@ -29,7 +31,7 @@ export default function SearchScreen() {
   const [trending, setTrending] = useState<any[]>([]);
   const [suggestedUsers, setSuggestedUsers] = useState<any[]>([]);
   const [discoveryLoading, setDiscoveryLoading] = useState(true);
-  const [followedMap, setFollowedMap] = useState<Record<string, boolean>>({});
+  const [followStatusMap, setFollowStatusMap] = useState<Record<string, 'following' | 'requested' | 'none'>>({});
 
   const loadDiscovery = useCallback(async () => {
     setDiscoveryLoading(true);
@@ -93,9 +95,10 @@ export default function SearchScreen() {
     try {
       const res = await api.post('/api/v1/interactions/follow', { userId });
       if (res.data?.success) {
-        setFollowedMap((prev) => ({
+        const nextStatus = (res.data.status || 'none') as 'following' | 'requested' | 'none';
+        setFollowStatusMap((prev) => ({
           ...prev,
-          [userId]: res.data.status === 'following',
+          [userId]: nextStatus,
         }));
       }
     } catch {
@@ -162,26 +165,32 @@ export default function SearchScreen() {
             results.map((item, idx) => {
               if (searchType === 'users') {
                 const uid = item._id || item.id;
-                const isFollowing = Boolean(followedMap[uid] ?? item.isFollowing);
+                const status = followStatusMap[uid] ?? item.followStatus ?? (item.isFollowing ? 'following' : 'none');
+                const isActive = status === 'following' || status === 'requested';
+                const avatarUri = safeImageUri(item.avatar);
                 return (
                   <TouchableOpacity
                     key={uid || idx}
                     style={styles.userRow}
                     onPress={() => item.username && router.push(`/profile/${item.username}` as Href)}>
                     <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>
-                        {(item.name || item.username || 'Z').charAt(0).toUpperCase()}
-                      </Text>
+                      {avatarUri ? (
+                        <Image source={{ uri: avatarUri }} style={{ width: 42, height: 42, borderRadius: 21 }} />
+                      ) : (
+                        <Text style={styles.avatarText}>
+                          {(item.name || item.username || 'Z').charAt(0).toUpperCase()}
+                        </Text>
+                      )}
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.userName}>{item.name || item.username}</Text>
                       {item.username ? <Text style={styles.userHandle}>@{item.username}</Text> : null}
                     </View>
                     <TouchableOpacity
-                      style={[styles.followBtn, isFollowing && styles.followingBtn]}
+                      style={[styles.followBtn, isActive && styles.followingBtn]}
                       onPress={() => handleFollow(uid)}>
-                      <Text style={[styles.followBtnText, isFollowing && styles.followingBtnText]}>
-                        {isFollowing ? 'Following' : 'Follow'}
+                      <Text style={[styles.followBtnText, isActive && styles.followingBtnText]}>
+                        {status === 'following' ? 'Following' : status === 'requested' ? 'Requested' : 'Follow'}
                       </Text>
                     </TouchableOpacity>
                   </TouchableOpacity>
@@ -234,26 +243,32 @@ export default function SearchScreen() {
             ) : (
               suggestedUsers.map((u, idx) => {
                 const uid = u._id || u.id;
-                const isFollowing = Boolean(followedMap[uid] ?? u.isFollowing);
+                const status = followStatusMap[uid] ?? u.followStatus ?? (u.isFollowing ? 'following' : 'none');
+                const isActive = status === 'following' || status === 'requested';
+                const avatarUri = safeImageUri(u.avatar);
                 return (
                   <TouchableOpacity
                     key={uid || idx}
                     style={styles.userRow}
                     onPress={() => u.username && router.push(`/profile/${u.username}` as Href)}>
                     <View style={styles.avatar}>
-                      <Text style={styles.avatarText}>
-                        {(u.name || u.username || 'Z').charAt(0).toUpperCase()}
-                      </Text>
+                      {avatarUri ? (
+                        <Image source={{ uri: avatarUri }} style={{ width: 42, height: 42, borderRadius: 21 }} />
+                      ) : (
+                        <Text style={styles.avatarText}>
+                          {(u.name || u.username || 'Z').charAt(0).toUpperCase()}
+                        </Text>
+                      )}
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.userName}>{u.name || u.username}</Text>
                       {u.username ? <Text style={styles.userHandle}>@{u.username}</Text> : null}
                     </View>
                     <TouchableOpacity
-                      style={[styles.followBtn, isFollowing && styles.followingBtn]}
+                      style={[styles.followBtn, isActive && styles.followingBtn]}
                       onPress={() => handleFollow(uid)}>
-                      <Text style={[styles.followBtnText, isFollowing && styles.followingBtnText]}>
-                        {isFollowing ? 'Following' : 'Follow'}
+                      <Text style={[styles.followBtnText, isActive && styles.followingBtnText]}>
+                        {status === 'following' ? 'Following' : status === 'requested' ? 'Requested' : 'Follow'}
                       </Text>
                     </TouchableOpacity>
                   </TouchableOpacity>

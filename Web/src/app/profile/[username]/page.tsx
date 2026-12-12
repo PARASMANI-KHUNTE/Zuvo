@@ -2,12 +2,14 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
-import { Calendar, MapPin, Link as LinkIcon, MessageCircle, UserPlus, UserMinus, Loader2 } from "lucide-react";
+import { Calendar, MapPin, Link as LinkIcon, MessageCircle, UserPlus, UserMinus, Loader2, Ban, VolumeX, Volume2, Flag, Edit3, Trash2, FileText } from "lucide-react";
 import { motion } from "framer-motion";
 import PostCard from "@/app/components/PostCard";
 import UserListModal from "@/app/components/UserListModal";
+import ReportModal from "@/app/components/ReportModal";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import { format } from "date-fns";
 import { safeImageSrc } from "@/lib/media";
 
@@ -15,9 +17,19 @@ export default function ProfilePage() {
     const { username } = useParams();
     const router = useRouter();
     const { user: currentUser } = useAuth();
+    const { toast } = useToast();
     const [user, setUser] = useState<any>(null);
-    const [stats, setStats] = useState({ followersCount: 0, followingCount: 0, isFollowing: false });
+    const [stats, setStats] = useState<any>({
+        followersCount: 0,
+        followingCount: 0,
+        isFollowing: false,
+        followStatus: "none",
+        isBlocked: false,
+        isMuted: false,
+    });
     const [posts, setPosts] = useState<any[]>([]);
+    const [drafts, setDrafts] = useState<any[]>([]);
+    const [reportOpen, setReportOpen] = useState(false);
     const [loading, setLoading] = useState(true);
     const [following, setFollowing] = useState(false);
     const [activeTab, setActiveTab] = useState("posts");
@@ -42,18 +54,30 @@ export default function ProfilePage() {
 
                 const userId = profileUser._id || profileUser.id;
 
+                const viewerId = currentUser?._id || currentUser?.id;
+                const isOwn = Boolean(viewerId && userId && String(viewerId) === String(userId));
+
                 // 2. Fetch Relationships and Posts independently
-                const [relRes, postsRes] = await Promise.allSettled([
+                const requests: Promise<any>[] = [
                     apiClient.get(`/interactions/relationships/${userId}`, {
                         signal: abortController.signal
                     }),
                     apiClient.get(`/blogs?author=${userId}`, {
                         signal: abortController.signal
                     })
-                ]);
+                ];
+                if (isOwn) {
+                    requests.push(
+                        apiClient.get(`/blogs?author=me&status=draft&limit=50`, {
+                            signal: abortController.signal
+                        })
+                    );
+                }
+                const results = await Promise.allSettled(requests);
+                const [relRes, postsRes, draftsRes] = results;
 
                 if (relRes.status === "fulfilled") {
-                    setStats(relRes.value.data.data);
+                    setStats((prev: any) => ({ ...prev, ...(relRes.value.data.data || {}) }));
                 } else {
                     console.error("Failed to fetch relationships", relRes.reason);
                 }
@@ -62,6 +86,12 @@ export default function ProfilePage() {
                     setPosts(postsRes.value.data.data || []);
                 } else {
                     console.error("Failed to fetch posts", postsRes.reason);
+                }
+
+                if (draftsRes && draftsRes.status === "fulfilled") {
+                    setDrafts(draftsRes.value.data.data || []);
+                } else if (!isOwn) {
+                    setDrafts([]);
                 }
 
             } catch (err: any) {
@@ -75,7 +105,7 @@ export default function ProfilePage() {
         if (username) fetchProfile();
 
         return () => abortController.abort();
-    }, [username]);
+    }, [username, currentUser?._id, currentUser?.id]);
 
     const handleFollow = async () => {
         if (!user || following) return;
@@ -83,15 +113,17 @@ export default function ProfilePage() {
         try {
             const res = await apiClient.post("/interactions/follow", { userId: user._id || user.id });
             if (res.data.success) {
-                const nowFollowing = res.data.status === "following";
+                const nextStatus = res.data.status || "none";
+                const nowFollowing = nextStatus === "following";
                 const wasFollowing = stats.isFollowing;
-                setStats(prev => ({
+                setStats((prev: any) => ({
                     ...prev,
                     isFollowing: nowFollowing,
+                    followStatus: nextStatus,
                     followersCount: nowFollowing && !wasFollowing
                         ? prev.followersCount + 1
                         : !nowFollowing && wasFollowing
-                            ? prev.followersCount - 1
+                            ? Math.max(0, prev.followersCount - 1)
                             : prev.followersCount
                 }));
             }
@@ -99,6 +131,60 @@ export default function ProfilePage() {
             console.error("Follow failed", err);
         } finally {
             setFollowing(false);
+        }
+    };
+
+    const handleToggleMute = async () => {
+        const uid = user?._id || user?.id;
+        if (!uid) return;
+        try {
+            const res = await apiClient.post("/interactions/mute", { userId: uid });
+            const muted = Boolean(res.data?.muted);
+            setStats((prev: any) => ({ ...prev, isMuted: muted }));
+            toast(muted ? `@${user.username} muted` : `@${user.username} unmuted`, "info");
+        } catch {
+            toast("Could not update mute state", "error");
+        }
+    };
+
+    const handleToggleBlock = async () => {
+        const uid = user?._id || user?.id;
+        if (!uid) return;
+        try {
+            const res = await apiClient.post("/interactions/block", { userId: uid });
+            const blocked = Boolean(res.data?.blocked);
+            setStats((prev: any) => ({
+                ...prev,
+                isBlocked: blocked,
+                isFollowing: blocked ? false : prev.isFollowing,
+                followStatus: blocked ? "none" : prev.followStatus,
+            }));
+            toast(blocked ? `@${user.username} blocked` : `@${user.username} unblocked`, "info");
+        } catch {
+            toast("Could not update block state", "error");
+        }
+    };
+
+    const handlePublishDraft = async (draft: any) => {
+        try {
+            const res = await apiClient.put(`/blogs/${draft._id}`, { status: "published" });
+            if (res.data?.success) {
+                setDrafts(prev => prev.filter(d => d._id !== draft._id));
+                setPosts(prev => [res.data.data, ...prev]);
+                toast("Draft published!", "success");
+            }
+        } catch {
+            toast("Failed to publish draft", "error");
+        }
+    };
+
+    const handleDeleteDraft = async (draftId: string) => {
+        try {
+            await apiClient.delete(`/blogs/${draftId}`);
+            setDrafts(prev => prev.filter(d => d._id !== draftId));
+            toast("Draft deleted", "info");
+        } catch {
+            toast("Failed to delete draft", "error");
         }
     };
 
@@ -155,7 +241,7 @@ export default function ProfilePage() {
                             Edit Profile
                         </button>
                     ) : (
-                        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+                        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                             <button
                                 onClick={() => router.push(`/messages?user=${user._id || user.id}`)}
                                 className="btn-secondary !text-xs !py-1.5 !px-3.5 flex items-center gap-1.5"
@@ -165,9 +251,44 @@ export default function ProfilePage() {
                             <button
                                 onClick={handleFollow}
                                 disabled={following}
-                                className={`${stats.isFollowing ? "btn-secondary" : "btn-primary"} !text-xs !py-1.5 !px-4 flex items-center gap-1.5`}
+                                className={`${stats.isFollowing || stats.followStatus === "requested" ? "btn-secondary" : "btn-primary"} !text-xs !py-1.5 !px-4 flex items-center gap-1.5`}
                             >
-                                {following ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : (stats.isFollowing ? <><UserMinus className="w-3.5 h-3.5" /> Unfollow</> : <><UserPlus className="w-3.5 h-3.5" /> Follow</>)}
+                                {following ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : stats.isFollowing ? (
+                                    <><UserMinus className="w-3.5 h-3.5" /> Unfollow</>
+                                ) : stats.followStatus === "requested" ? (
+                                    <span>Requested</span>
+                                ) : (
+                                    <><UserPlus className="w-3.5 h-3.5" /> Follow</>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleToggleMute}
+                                title={stats.isMuted ? "Unmute user" : "Mute user"}
+                                aria-label={stats.isMuted ? "Unmute user" : "Mute user"}
+                                className="btn-secondary !p-2"
+                            >
+                                {stats.isMuted ? <Volume2 className="w-3.5 h-3.5 text-amber-400" /> : <VolumeX className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleToggleBlock}
+                                title={stats.isBlocked ? "Unblock user" : "Block user"}
+                                aria-label={stats.isBlocked ? "Unblock user" : "Block user"}
+                                className={`btn-secondary !p-2 ${stats.isBlocked ? "text-rose-400" : ""}`}
+                            >
+                                <Ban className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setReportOpen(true)}
+                                title="Report user"
+                                aria-label="Report user"
+                                className="btn-secondary !p-2"
+                            >
+                                <Flag className="w-3.5 h-3.5" />
                             </button>
                         </div>
                     )}
@@ -218,13 +339,16 @@ export default function ProfilePage() {
                     {/* Main Content Areas */}
                     <div className="md:col-span-2 space-y-4">
                         <div className="flex items-center gap-2 border-b border-white/[0.08] pb-1 overflow-x-auto no-scrollbar">
-                            {["posts", "media", "likes"].map(tab => (
+                            {(((currentUser?._id || currentUser?.id) === (user?._id || user?.id))
+                                ? ["posts", "media", "likes", "drafts"]
+                                : ["posts", "media", "likes"]
+                            ).map(tab => (
                                 <button
                                     key={tab}
                                     onClick={() => setActiveTab(tab)}
                                     className={`px-4 py-2 text-xs font-semibold capitalize transition-all relative ${activeTab === tab ? "text-white" : "text-zinc-500 hover:text-zinc-300"}`}
                                 >
-                                    {tab}
+                                    {tab === "drafts" ? `Drafts (${drafts.length})` : tab}
                                     {activeTab === tab && <motion.div layoutId="tab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-white" />}
                                 </button>
                             ))}
@@ -233,7 +357,26 @@ export default function ProfilePage() {
                         <div className="space-y-3.5">
                             {activeTab === "posts" && (
                                 posts.length > 0 ? (
-                                    posts.map(post => <PostCard key={post.id || post._id} {...post} author={user.name} avatar={user.avatar} id={post.id || post._id} likes={post.likesCount || 0} comments={post.commentsCount || 0} initialIsLiked={post.isLiked} initialIsSaved={post.isSaved} timestamp={format(new Date(post.createdAt), "MMM d")} />)
+                                    posts.map(post => {
+                                        const isOwn = Boolean((currentUser?._id || currentUser?.id) && (user?._id || user?.id) && String(currentUser?._id || currentUser?.id) === String(user?._id || user?.id));
+                                        const pid = post.id || post._id;
+                                        return (
+                                            <PostCard
+                                                key={pid}
+                                                {...post}
+                                                author={user.name}
+                                                avatar={user.avatar}
+                                                id={pid}
+                                                likes={post.likesCount || 0}
+                                                comments={post.commentsCount || 0}
+                                                initialIsLiked={post.isLiked}
+                                                initialIsSaved={post.isSaved}
+                                                isOwnPost={isOwn}
+                                                onDelete={(deletedId) => setPosts(prev => prev.filter(p => (p._id || p.id) !== deletedId))}
+                                                timestamp={format(new Date(post.createdAt), "MMM d")}
+                                            />
+                                        );
+                                    })
                                 ) : (
                                     <div className="bg-[#111113]/80 border border-white/[0.08] rounded-xl p-10 text-center space-y-1.5">
                                         <p className="text-zinc-300 text-xs font-medium">No posts yet</p>
@@ -265,6 +408,54 @@ export default function ProfilePage() {
                             {activeTab === "likes" && (
                                 <LikedPostsTab userId={user._id || user.id} />
                             )}
+                            {activeTab === "drafts" && (
+                                <div className="space-y-3">
+                                    {drafts.length > 0 ? drafts.map(draft => (
+                                        <div key={draft._id} className="bg-[#111113]/80 border border-white/[0.08] rounded-xl p-4 space-y-2.5">
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="min-w-0">
+                                                    <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded mb-1">
+                                                        <FileText className="w-3 h-3" /> Draft
+                                                    </div>
+                                                    <h3 className="text-sm font-semibold text-white truncate">{draft.title}</h3>
+                                                    <p className="text-xs text-zinc-400 line-clamp-2 mt-1">{draft.content}</p>
+                                                </div>
+                                                <span className="text-[11px] text-zinc-500 flex-shrink-0">
+                                                    {draft.createdAt ? format(new Date(draft.createdAt), "MMM d") : ""}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2 pt-2 border-t border-white/[0.06]">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => router.push(`/post/${draft._id}/edit`)}
+                                                    className="btn-secondary !text-xs !py-1 !px-3 flex items-center gap-1"
+                                                >
+                                                    <Edit3 className="w-3 h-3" /> Edit
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePublishDraft(draft)}
+                                                    className="btn-primary !text-xs !py-1 !px-3"
+                                                >
+                                                    Publish Now
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteDraft(draft._id)}
+                                                    className="btn-secondary !text-xs !py-1 !px-3 text-rose-400 ml-auto flex items-center gap-1"
+                                                >
+                                                    <Trash2 className="w-3 h-3" /> Delete
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )) : (
+                                        <div className="bg-[#111113]/80 border border-white/[0.08] rounded-xl p-10 text-center space-y-1">
+                                            <p className="text-zinc-300 text-xs font-medium">No saved drafts</p>
+                                            <p className="text-zinc-500 text-[11px]">Posts you save as drafts will appear here.</p>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -284,6 +475,13 @@ export default function ProfilePage() {
                 title={listModal.title}
                 userId={user._id || user.id}
                 type={listModal.type}
+            />
+
+            <ReportModal
+                open={reportOpen}
+                targetType="user"
+                targetId={user._id || user.id || null}
+                onClose={() => setReportOpen(false)}
             />
         </div>
     );

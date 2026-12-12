@@ -1,17 +1,19 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, View, Text, StyleSheet, FlatList, TouchableOpacity, Image, RefreshControl, ActivityIndicator } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../utils/api';
+import { useAuth } from '../context/AuthContext';
 import { timeAgo } from '../utils/format';
 import { safeImageUri } from '../utils/media';
 
-type NotificationType = 'LIKE' | 'FOLLOW' | 'COMMENT' | 'SYSTEM' | string;
+type NotificationType = 'LIKE' | 'FOLLOW' | 'FOLLOW_REQUEST' | 'FOLLOW_ACCEPTED' | 'COMMENT' | 'SYSTEM' | string;
 
 interface NotificationItem {
   _id: string;
   type: NotificationType;
+  targetId?: string;
   actor?: { id?: string; name?: string; username?: string; avatar?: string };
   content?: string;
   message?: string;
@@ -50,39 +52,71 @@ const buildMessage = (notif: NotificationItem) => {
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [filterType, setFilterType] = useState<'ALL' | 'LIKE' | 'FOLLOW' | 'COMMENT'>('ALL');
   const [followRequests, setFollowRequests] = useState<any[]>([]);
+  const [followMap, setFollowMap] = useState<Record<string, 'following' | 'requested' | 'none'>>({});
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchNotifications = useCallback(async (isRefresh = false) => {
+  const fetchNotifications = useCallback(async (isRefresh = false, pageNum = 1) => {
     if (isRefresh) setRefreshing(true);
+    else if (pageNum > 1) setLoadingMore(true);
     else setLoading(true);
+
     try {
-      const [res, reqRes] = await Promise.allSettled([
-        api.get('/api/v1/notifications'),
-        api.get('/api/v1/interactions/relationships/requests'),
-      ]);
+      const myId = user?.id;
+      const calls: Promise<any>[] = [
+        api.get(`/api/v1/notifications?page=${pageNum}&limit=20`),
+      ];
+      if (pageNum === 1) {
+        calls.push(api.get('/api/v1/interactions/relationships/requests'));
+        if (myId) {
+          calls.push(api.get(`/api/v1/interactions/relationships/${myId}/following?limit=1000`));
+        }
+      }
+
+      const settled = await Promise.allSettled(calls);
+      const res = settled[0];
+      const reqRes = settled[1];
+      const followingRes = settled[2];
+
       if (res.status === 'fulfilled') {
         const data = res.value.data?.data;
-        setNotifications(Array.isArray(data) ? data : []);
+        const incoming: NotificationItem[] = Array.isArray(data) ? data : [];
+        setNotifications(prev => (pageNum === 1 ? incoming : [...prev, ...incoming]));
+        setPage(pageNum);
+        setHasMore(Boolean(res.value.data?.pagination?.hasMore));
         setError(null);
       } else {
         const reason: any = res.reason;
         setError(reason?.response?.data?.message || 'Could not load notifications.');
       }
-      if (reqRes.status === 'fulfilled') {
+      if (reqRes && reqRes.status === 'fulfilled') {
         setFollowRequests(Array.isArray(reqRes.value.data?.data) ? reqRes.value.data.data : []);
+      }
+      if (followingRes && followingRes.status === 'fulfilled') {
+        const rows = followingRes.value.data?.data || [];
+        const map: Record<string, 'following' | 'requested' | 'none'> = {};
+        for (const r of rows) {
+          const uid = r.id || r._id;
+          if (uid) map[String(uid)] = 'following';
+        }
+        setFollowMap(prev => ({ ...map, ...prev }));
       }
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load notifications.');
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setLoadingMore(false);
     }
-  }, []);
+  }, [user?.id]);
 
   React.useEffect(() => {
     fetchNotifications();
@@ -108,28 +142,71 @@ export default function NotificationsScreen() {
     }
   };
 
-  const renderItem = ({ item }: { item: NotificationItem }) => (
-    <TouchableOpacity
-      style={[styles.item, !item.isRead && styles.itemUnread]}
-      onPress={() => !item.isRead && markAsRead(item._id)}
-      activeOpacity={0.7}
-    >
-      <View style={[styles.iconBubble, { backgroundColor: `${typeColor(item.type)}20` }]}>
-        <Ionicons name={typeIcon(item.type) as any} size={18} color={typeColor(item.type)} />
-      </View>
+  const handleNotificationPress = (item: NotificationItem) => {
+    if (!item.isRead) {
+      markAsRead(item._id);
+    }
+    if ((item.type === 'LIKE' || item.type === 'COMMENT') && item.targetId) {
+      router.push(`/post/${item.targetId}` as Href);
+    } else if (item.actor?.username) {
+      router.push(`/profile/${item.actor.username}` as Href);
+    }
+  };
 
-      <View style={styles.itemBody}>
-        <Text style={styles.itemText}>{buildMessage(item)}</Text>
-        <Text style={styles.itemTime}>{timeAgo(item.createdAt)}</Text>
-      </View>
+  const handleFollowBack = async (actorId: string) => {
+    if (!actorId || (followMap[actorId] && followMap[actorId] !== 'none')) return;
+    setFollowMap(prev => ({ ...prev, [actorId]: 'following' }));
+    try {
+      const res = await api.post('/api/v1/interactions/follow', { userId: actorId });
+      const status = (res.data?.status || 'following') as 'following' | 'requested' | 'none';
+      setFollowMap(prev => ({ ...prev, [actorId]: status }));
+    } catch {
+      setFollowMap(prev => ({ ...prev, [actorId]: 'none' }));
+      Alert.alert('Error', 'Could not follow user.');
+    }
+  };
 
-      {safeImageUri(item.actor?.avatar) ? (
-        <Image source={{ uri: safeImageUri(item.actor?.avatar)! }} style={styles.actorAvatar} />
-      ) : !item.isRead ? (
-        <View style={styles.unreadDot} />
-      ) : null}
-    </TouchableOpacity>
-  );
+  const renderItem = ({ item }: { item: NotificationItem }) => {
+    const actorId = item.actor?.id ? String(item.actor.id) : '';
+    const followState = actorId ? followMap[actorId] : undefined;
+    return (
+      <TouchableOpacity
+        style={[styles.item, !item.isRead && styles.itemUnread]}
+        onPress={() => handleNotificationPress(item)}
+        activeOpacity={0.7}
+      >
+        <View style={[styles.iconBubble, { backgroundColor: `${typeColor(item.type)}20` }]}>
+          <Ionicons name={typeIcon(item.type) as any} size={18} color={typeColor(item.type)} />
+        </View>
+
+        <View style={styles.itemBody}>
+          <Text style={styles.itemText}>{buildMessage(item)}</Text>
+          <Text style={styles.itemTime}>{timeAgo(item.createdAt)}</Text>
+        </View>
+
+        {item.type === 'FOLLOW' && actorId ? (
+          <TouchableOpacity
+            onPress={() => handleFollowBack(actorId)}
+            disabled={Boolean(followState && followState !== 'none')}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+              backgroundColor: followState && followState !== 'none' ? '#334155' : '#3B82F6',
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '600' }}>
+              {followState === 'following' ? 'Following' : followState === 'requested' ? 'Requested' : 'Follow Back'}
+            </Text>
+          </TouchableOpacity>
+        ) : safeImageUri(item.actor?.avatar) ? (
+          <Image source={{ uri: safeImageUri(item.actor?.avatar)! }} style={styles.actorAvatar} />
+        ) : !item.isRead ? (
+          <View style={styles.unreadDot} />
+        ) : null}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -224,7 +301,22 @@ export default function NotificationsScreen() {
           renderItem={renderItem}
           contentContainerStyle={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => fetchNotifications(true)} tintColor="#3B82F6" colors={['#3B82F6']} />
+            <RefreshControl refreshing={refreshing} onRefresh={() => fetchNotifications(true, 1)} tintColor="#3B82F6" colors={['#3B82F6']} />
+          }
+          ListFooterComponent={
+            hasMore ? (
+              <TouchableOpacity
+                onPress={() => !loadingMore && fetchNotifications(false, page + 1)}
+                disabled={loadingMore}
+                style={{ alignSelf: 'center', marginTop: 8, marginBottom: 24, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 12, backgroundColor: '#1E293B' }}
+              >
+                {loadingMore ? (
+                  <ActivityIndicator size="small" color="#3B82F6" />
+                ) : (
+                  <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '600' }}>Load More</Text>
+                )}
+              </TouchableOpacity>
+            ) : null
           }
           ListEmptyComponent={
             <View style={styles.center}>

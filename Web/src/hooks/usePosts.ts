@@ -25,7 +25,7 @@ export interface Post {
 
 const PAGE_SIZE = 10;
 
-export type FeedMode = "latest" | "for-you";
+export type FeedMode = "latest" | "for-you" | "following";
 
 export function usePosts(mode: FeedMode = "latest") {
     const [posts, setPosts] = useState<Post[]>([]);
@@ -45,7 +45,9 @@ export function usePosts(mode: FeedMode = "latest") {
 
             const endpoint = mode === "for-you"
                 ? `/feed/for-you?page=${pageNum}&limit=${PAGE_SIZE}`
-                : `/blogs?page=${pageNum}&limit=${PAGE_SIZE}`;
+                : mode === "following"
+                    ? `/feed?page=${pageNum}&limit=${PAGE_SIZE}`
+                    : `/blogs?page=${pageNum}&limit=${PAGE_SIZE}`;
             const response = await apiClient.get(endpoint);
             if (response.data.success) {
                 const incoming: Post[] = response.data.data || [];
@@ -118,6 +120,14 @@ export function usePosts(mode: FeedMode = "latest") {
 
     useEffect(() => {
         fetchPosts(1);
+    }, [fetchPosts]);
+
+    useEffect(() => {
+        const handleCreated = () => {
+            fetchPosts(1);
+        };
+        window.addEventListener("zuvo:post-created", handleCreated);
+        return () => window.removeEventListener("zuvo:post-created", handleCreated);
     }, [fetchPosts]);
 
     return {

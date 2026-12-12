@@ -1,4 +1,4 @@
-const { asyncHandler, MessageBus, audit, internalServices, models, redisClient, logger } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, audit, internalServices, models, redisClient, logger, attachViewerFollowStatus } = require("@zuvo/shared");
 const { acceptedRelationshipFilter } = require("../utils/followQueries");
 const Comment = models.Comment();
 const Relationship = models.Relationship();
@@ -385,7 +385,7 @@ exports.getRelationships = asyncHandler(async (req, res, next) => {
     const [followersCount, followingCount, relationship] = await Promise.all([
         Relationship.countDocuments({ following: userId, status: "following" }),
         Relationship.countDocuments({ follower: userId, status: "following" }),
-        currentUserId ? Relationship.findOne({ follower: currentUserId, following: userId }).select('status').lean() : Promise.resolve(null)
+        currentUserId ? Relationship.findOne({ follower: currentUserId, following: userId }).select('status muted').lean() : Promise.resolve(null)
     ]);
 
     res.status(200).json({
@@ -394,7 +394,9 @@ exports.getRelationships = asyncHandler(async (req, res, next) => {
             followersCount,
             followingCount,
             isFollowing: relationship?.status === "following",
-            followStatus: relationship?.status || "none"
+            followStatus: relationship?.status || "none",
+            isBlocked: relationship?.status === "blocked",
+            isMuted: Boolean(relationship?.muted || relationship?.status === "muted")
         }
     });
 });
@@ -692,22 +694,8 @@ exports.getFollowers = asyncHandler(async (req, res, next) => {
     const followerIds = relationships.map(r => r.follower);
     const profiles = await internalServices.getUsersProfiles(followerIds);
 
-    // Filter out profiles with 'Unknown User' if desired, or keep as is.
-    // We'll also check if the current user is following these people
     const currentUserId = req.user?.id || req.user?._id;
-    let followingSet = new Set();
-    if (currentUserId && profiles.length > 0) {
-        const profileIds = profiles.map(p => p._id || p.id);
-        const existingRelationships = await Relationship.find({
-            ...acceptedRelationshipFilter("follower", currentUserId),
-            following: { $in: profileIds }
-        }).select('following').lean();
-        followingSet = new Set(existingRelationships.map(r => r.following.toString()));
-    }
-    const enrichedProfiles = profiles.map(profile => {
-        const profileId = (profile._id || profile.id).toString();
-        return { ...profile, isFollowing: followingSet.has(profileId) };
-    });
+    const enrichedProfiles = await attachViewerFollowStatus(profiles, currentUserId);
 
     res.status(200).json({
         success: true,
@@ -738,19 +726,7 @@ exports.getFollowing = asyncHandler(async (req, res, next) => {
     const profiles = await internalServices.getUsersProfiles(followingIds);
 
     const currentUserId = req.user?.id || req.user?._id;
-    let followingSet = new Set();
-    if (currentUserId && profiles.length > 0) {
-        const profileIds = profiles.map(p => p._id || p.id);
-        const existingRelationships = await Relationship.find({
-            ...acceptedRelationshipFilter("follower", currentUserId),
-            following: { $in: profileIds }
-        }).select('following').lean();
-        followingSet = new Set(existingRelationships.map(r => r.following.toString()));
-    }
-    const enrichedProfiles = profiles.map(profile => {
-        const profileId = (profile._id || profile.id).toString();
-        return { ...profile, isFollowing: followingSet.has(profileId) };
-    });
+    const enrichedProfiles = await attachViewerFollowStatus(profiles, currentUserId);
 
     res.status(200).json({
         success: true,
@@ -854,12 +830,24 @@ exports.getBlockedUsers = asyncHandler(async (req, res) => {
         follower: currentUserId,
         $or: [{ status: { $in: ["blocked", "muted"] } }, { muted: true }]
     }).select("following status muted createdAt").lean();
+
+    const targetIds = rows.map(r => r.following?.toString()).filter(Boolean);
+    const profiles = targetIds.length > 0
+        ? await internalServices.getUsersProfiles(targetIds).catch(() => [])
+        : [];
+    const profileMap = new Map(
+        (Array.isArray(profiles) ? profiles : [])
+            .filter(Boolean)
+            .map(p => [(p._id || p.id)?.toString(), p])
+    );
+
     res.status(200).json({
         success: true,
         count: rows.length,
         data: rows.map(r => ({
             ...r,
-            muted: Boolean(r.muted || r.status === "muted")
+            muted: Boolean(r.muted || r.status === "muted"),
+            user: profileMap.get(r.following?.toString()) || null
         }))
     });
 });

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Linking,
   ScrollView,
   Share,
   StyleSheet,
@@ -12,14 +13,16 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import api from '../../utils/api';
 import { useAuth } from '../../context/AuthContext';
 import { timeAgo } from '../../utils/format';
 import { trackBehaviourEvent } from '../../utils/behaviour';
 import { safeImageUri } from '../../utils/media';
 import Markdown from '../../components/markdown';
+import { ReportModal } from '../../components/ReportModal';
 
 interface PostAuthor {
   id?: string;
@@ -67,6 +70,8 @@ export default function PostDetailScreen() {
   const [comments, setComments] = useState<any[]>([]);
   const [commentText, setCommentText] = useState('');
   const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
+  const [isMutedAuthor, setIsMutedAuthor] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{ type: 'post' | 'comment' | 'user'; id: string } | null>(null);
 
   const handleSummarize = async () => {
     if (!post?._id || aiLoading) return;
@@ -125,9 +130,11 @@ export default function PostDetailScreen() {
     }
   }, [postId]);
 
-  useEffect(() => {
-    fetchPost();
-  }, [fetchPost]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchPost();
+    }, [fetchPost])
+  );
 
   useEffect(() => {
     if (!post?._id) return;
@@ -141,9 +148,51 @@ export default function PostDetailScreen() {
   }, [post?._id]);
 
   const authorName = post?.author?.name || post?.author?.username || 'Zuvo user';
-  const images = (post?.media || []).filter((item) => item?.type === 'image' && item?.url);
+  const mediaItems = (post?.media || []).filter((item) => Boolean(item?.url));
   const authorId = post?.author?._id || post?.author?.id;
   const isAuthor = Boolean(user?.id && authorId && user.id === authorId);
+
+  const handleDeletePost = () => {
+    if (!post?._id) return;
+    Alert.alert('Delete Post', 'This action cannot be undone. Delete this post?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await api.delete(`/api/v1/blogs/${post._id}`);
+            router.back();
+          } catch {
+            Alert.alert('Error', 'Could not delete post.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleMuteAuthor = async () => {
+    if (!authorId) return;
+    try {
+      const res = await api.post('/api/v1/interactions/mute', { userId: authorId });
+      const muted = Boolean(res.data?.muted);
+      setIsMutedAuthor(muted);
+      Alert.alert('Updated', muted ? 'Author muted.' : 'Author unmuted.');
+    } catch {
+      Alert.alert('Error', 'Could not update mute state.');
+    }
+  };
+
+  const handleBlockAuthor = async () => {
+    if (!authorId) return;
+    try {
+      await api.post('/api/v1/interactions/block', { userId: authorId });
+      Alert.alert('Blocked', 'You will no longer see posts from this user.');
+      router.back();
+    } catch {
+      Alert.alert('Error', 'Could not block user.');
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -155,10 +204,30 @@ export default function PostDetailScreen() {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Post</Text>
         {isAuthor && post?._id ? (
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TouchableOpacity
+              style={styles.headerBtn}
+              onPress={() => router.push(`/post/edit/${post._id}` as Href)}>
+              <Ionicons name="create-outline" size={20} color="#F8FAFC" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.headerBtn}
+              onPress={handleDeletePost}>
+              <Ionicons name="trash-outline" size={20} color="#F43F5E" />
+            </TouchableOpacity>
+          </View>
+        ) : post?._id ? (
           <TouchableOpacity
             style={styles.headerBtn}
-            onPress={() => router.push(`/post/edit/${post._id}` as Href)}>
-            <Ionicons name="create-outline" size={20} color="#F8FAFC" />
+            onPress={() => {
+              Alert.alert('Safety & Options', authorName, [
+                { text: 'Cancel', style: 'cancel' },
+                { text: isMutedAuthor ? 'Unmute Author' : 'Mute Author', onPress: handleMuteAuthor },
+                { text: 'Report Post', style: 'destructive', onPress: () => setReportTarget({ type: 'post', id: post._id }) },
+                { text: 'Block Author', style: 'destructive', onPress: handleBlockAuthor },
+              ]);
+            }}>
+            <Ionicons name="ellipsis-horizontal" size={20} color="#F8FAFC" />
           </TouchableOpacity>
         ) : (
           <View style={styles.headerBtn} />
@@ -184,7 +253,11 @@ export default function PostDetailScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
         >
-          <View style={styles.authorRow}>
+          <TouchableOpacity
+            style={styles.authorRow}
+            activeOpacity={0.75}
+            onPress={() => post.author?.username && router.push(`/profile/${post.author.username}` as Href)}
+          >
             <View style={styles.avatar}>
               {safeImageUri(post.author?.avatar) ? (
                 <Image source={{ uri: safeImageUri(post.author?.avatar)! }} style={styles.avatarImage} />
@@ -196,7 +269,7 @@ export default function PostDetailScreen() {
               <Text style={styles.authorName}>{authorName}</Text>
               <Text style={styles.postTime}>{timeAgo(post.createdAt)}</Text>
             </View>
-          </View>
+          </TouchableOpacity>
 
           {post.title ? <Text style={styles.title}>{post.title}</Text> : null}
 
@@ -208,14 +281,48 @@ export default function PostDetailScreen() {
             </View>
           ) : null}
 
-          {images.map((media, index) => (
-            <Image
-              key={`${media.url}-${index}`}
-              source={{ uri: media.url as string }}
-              style={styles.image}
-              resizeMode="cover"
-            />
-          ))}
+          {mediaItems.map((media, index) => {
+            if (!media.url) return null;
+            if (media.type === 'video') {
+              return <VideoMediaCard key={`${media.url}-${index}`} url={media.url} />;
+            }
+            if (media.type === 'audio' || media.type === 'document') {
+              return (
+                <TouchableOpacity
+                  key={`${media.url}-${index}`}
+                  onPress={() => Linking.openURL(media.url!).catch(() => Alert.alert('Error', 'Cannot open attachment URL.'))}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: 14,
+                    borderRadius: 14,
+                    backgroundColor: '#1E293B',
+                    marginBottom: 14,
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.08)',
+                  }}
+                >
+                  <Ionicons name={media.type === 'audio' ? 'musical-notes-outline' : 'document-text-outline'} size={22} color="#60A5FA" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#F8FAFC', fontSize: 13, fontWeight: '600' }}>
+                      {media.type === 'audio' ? 'Audio Attachment' : 'Document Attachment'}
+                    </Text>
+                    <Text style={{ color: '#94A3B8', fontSize: 11 }} numberOfLines={1}>Tap to open</Text>
+                  </View>
+                  <Ionicons name="open-outline" size={18} color="#94A3B8" />
+                </TouchableOpacity>
+              );
+            }
+            return (
+              <Image
+                key={`${media.url}-${index}`}
+                source={{ uri: media.url }}
+                style={styles.image}
+                resizeMode="cover"
+              />
+            );
+          })}
 
           <Markdown content={post.content} />
 
@@ -318,18 +425,7 @@ export default function PostDetailScreen() {
                   {
                     text: 'Report Post',
                     style: 'destructive',
-                    onPress: async () => {
-                      try {
-                        await api.post('/api/v1/interactions/report', {
-                          targetType: 'post',
-                          targetId: post._id,
-                          reason: 'other',
-                        });
-                        Alert.alert('Reported', 'Thank you. Moderators will review this post.');
-                      } catch {
-                        Alert.alert('Error', 'Could not submit report.');
-                      }
-                    },
+                    onPress: () => setReportTarget({ type: 'post', id: post._id }),
                   },
                 ]);
               }}
@@ -370,32 +466,18 @@ export default function PostDetailScreen() {
               </TouchableOpacity>
             </View>
             {comments.map((c: any) => (
-              <View key={c._id} style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#1E293B', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '600' }}>{c.user?.name || c.user?.username || 'User'}</Text>
-                  <Text style={{ color: '#CBD5E1', fontSize: 13 }}>{c.content}</Text>
-                </View>
-                <TouchableOpacity
-                  onPress={async () => {
-                    const action = c.isLiked ? 'unlike' : 'like';
-                    try {
-                      const res = await api.post('/api/v1/interactions/comments/like', { commentId: c._id, action });
-                      const serverLikes = res.data?.data?.likes;
-                      setComments(prev => prev.map(item => item._id === c._id ? {
-                        ...item,
-                        isLiked: !c.isLiked,
-                        likesCount: typeof serverLikes === 'number'
-                          ? serverLikes
-                          : Math.max(0, (item.likesCount || 0) + (action === 'like' ? 1 : -1)),
-                      } : item));
-                    } catch {
-                      Alert.alert('Error', 'Could not update comment like.');
-                    }
-                  }}
-                >
-                  <Text style={{ color: c.isLiked ? '#F43F5E' : '#94A3B8', fontSize: 12 }}>♥ {c.likesCount || 0}</Text>
-                </TouchableOpacity>
-              </View>
+              <CommentThreadItem
+                key={c._id}
+                comment={c}
+                postId={post._id}
+                currentUserId={user?.id}
+                onDelete={(cid) => setComments(prev => prev.filter(item => item._id !== cid))}
+                onUpdate={(cid, nextText) => setComments(prev => prev.map(item => item._id === cid ? { ...item, content: nextText, isEdited: true } : item))}
+                onReport={(cid) => setReportTarget({ type: 'comment', id: cid })}
+                onLikeUpdate={(cid, isLikedNow, nextLikes) =>
+                  setComments(prev => prev.map(item => item._id === cid ? { ...item, isLiked: isLikedNow, likesCount: nextLikes } : item))
+                }
+              />
             ))}
           </View>
 
@@ -411,6 +493,204 @@ export default function PostDetailScreen() {
           ) : null}
         </ScrollView>
       ) : null}
+
+      <ReportModal
+        visible={Boolean(reportTarget)}
+        targetType={reportTarget?.type || 'post'}
+        targetId={reportTarget?.id || null}
+        onClose={() => setReportTarget(null)}
+      />
+    </View>
+  );
+}
+
+function VideoMediaCard({ url }: { url: string }) {
+  const player = useVideoPlayer(url, (p) => {
+    p.loop = false;
+  });
+  return (
+    <View style={{ width: '100%', height: 240, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000', marginBottom: 16 }}>
+      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls />
+    </View>
+  );
+}
+
+function CommentThreadItem({
+  comment,
+  postId,
+  currentUserId,
+  onDelete,
+  onUpdate,
+  onReport,
+  onLikeUpdate,
+}: {
+  comment: any;
+  postId: string;
+  currentUserId?: string;
+  onDelete: (id: string) => void;
+  onUpdate: (id: string, content: string) => void;
+  onReport: (id: string) => void;
+  onLikeUpdate: (id: string, isLiked: boolean, likesCount: number) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [editText, setEditText] = useState(comment.content || '');
+  const [replyOpen, setReplyOpen] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replies, setReplies] = useState<any[]>([]);
+  const [showReplies, setShowReplies] = useState(false);
+  const [loadingReplies, setLoadingReplies] = useState(false);
+
+  const authorId = comment.user?._id || comment.user?.id || (typeof comment.user === 'string' ? comment.user : '');
+  const isOwner = Boolean(currentUserId && authorId && String(currentUserId) === String(authorId));
+
+  const toggleReplies = async () => {
+    if (!showReplies && replies.length === 0) {
+      setLoadingReplies(true);
+      try {
+        const res = await api.get(`/api/v1/interactions/comments/replies/${comment._id}`);
+        setReplies(Array.isArray(res.data?.data) ? res.data.data : []);
+      } catch {}
+      setLoadingReplies(false);
+    }
+    setShowReplies((v) => !v);
+  };
+
+  const submitReply = async () => {
+    if (!replyText.trim()) return;
+    try {
+      const res = await api.post('/api/v1/interactions/comments', {
+        postId,
+        content: replyText.trim(),
+        parentCommentId: comment._id,
+      });
+      if (res.data?.data) {
+        setReplies((prev) => [...prev, res.data.data]);
+      }
+      setReplyText('');
+      setReplyOpen(false);
+      setShowReplies(true);
+    } catch {
+      Alert.alert('Error', 'Could not post reply.');
+    }
+  };
+
+  const saveEdit = async () => {
+    if (!editText.trim()) return;
+    try {
+      await api.put(`/api/v1/interactions/comments/${comment._id}`, { content: editText.trim() });
+      onUpdate(comment._id, editText.trim());
+      setEditing(false);
+    } catch {
+      Alert.alert('Error', 'Could not edit comment.');
+    }
+  };
+
+  const removeComment = async () => {
+    try {
+      await api.delete(`/api/v1/interactions/comments/${comment._id}`);
+      onDelete(comment._id);
+    } catch {
+      Alert.alert('Error', 'Could not delete comment.');
+    }
+  };
+
+  return (
+    <View style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#1E293B', gap: 6 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={{ color: '#F8FAFC', fontSize: 12, fontWeight: '600' }}>
+          {comment.user?.name || comment.user?.username || 'User'}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {isOwner ? (
+            <>
+              <TouchableOpacity onPress={() => { setEditText(comment.content || ''); setEditing((v) => !v); }}>
+                <Ionicons name="create-outline" size={14} color="#94A3B8" />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={removeComment}>
+                <Ionicons name="trash-outline" size={14} color="#F43F5E" />
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity onPress={() => onReport(comment._id)}>
+              <Ionicons name="flag-outline" size={14} color="#94A3B8" />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            onPress={async () => {
+              const action = comment.isLiked ? 'unlike' : 'like';
+              try {
+                const res = await api.post('/api/v1/interactions/comments/like', { commentId: comment._id, action });
+                const serverLikes = res.data?.data?.likes;
+                onLikeUpdate(
+                  comment._id,
+                  !comment.isLiked,
+                  typeof serverLikes === 'number'
+                    ? serverLikes
+                    : Math.max(0, (comment.likesCount || 0) + (action === 'like' ? 1 : -1))
+                );
+              } catch {
+                Alert.alert('Error', 'Could not update comment like.');
+              }
+            }}
+          >
+            <Text style={{ color: comment.isLiked ? '#F43F5E' : '#94A3B8', fontSize: 12 }}>
+              ♥ {comment.likesCount || 0}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {editing ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <TextInput
+            style={[styles.qaInput, { flex: 1, height: 36 }]}
+            value={editText}
+            onChangeText={setEditText}
+          />
+          <TouchableOpacity style={styles.aiBtn} onPress={saveEdit}>
+            <Text style={styles.aiBtnText}>Save</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <Text style={{ color: '#CBD5E1', fontSize: 13 }}>
+          {comment.content}{comment.isEdited ? ' (edited)' : ''}
+        </Text>
+      )}
+
+      <View style={{ flexDirection: 'row', gap: 14 }}>
+        <TouchableOpacity onPress={() => setReplyOpen((v) => !v)}>
+          <Text style={{ color: '#94A3B8', fontSize: 11, fontWeight: '600' }}>Reply</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={toggleReplies}>
+          <Text style={{ color: '#60A5FA', fontSize: 11, fontWeight: '600' }}>
+            {loadingReplies ? 'Loading...' : showReplies ? 'Hide Replies' : 'View Replies'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {replyOpen && (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', paddingLeft: 12 }}>
+          <TextInput
+            style={[styles.qaInput, { flex: 1, height: 36 }]}
+            placeholder="Write a reply..."
+            placeholderTextColor="#64748B"
+            value={replyText}
+            onChangeText={setReplyText}
+          />
+          <TouchableOpacity style={styles.aiBtn} onPress={submitReply}>
+            <Text style={styles.aiBtnText}>Send</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {showReplies && replies.map((r: any) => (
+        <View key={r._id} style={{ paddingLeft: 14, borderLeftWidth: 1, borderLeftColor: '#334155', marginTop: 4 }}>
+          <Text style={{ color: '#F8FAFC', fontSize: 11, fontWeight: '600' }}>
+            {r.user?.name || r.user?.username || 'User'}
+          </Text>
+          <Text style={{ color: '#CBD5E1', fontSize: 12 }}>{r.content}</Text>
+        </View>
+      ))}
     </View>
   );
 }
