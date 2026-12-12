@@ -1,3 +1,4 @@
+const path = require("path");
 const swaggerJsDoc = require("swagger-jsdoc");
 
 const swaggerOptions = {
@@ -88,9 +89,9 @@ const swaggerOptions = {
         }
     },
     apis: [
-        "./server.js",
-        "../services/*/src/routes/*.js",
-        "../services/*/server.js"
+        path.resolve(__dirname, "../../server.js"),
+        path.resolve(__dirname, "../../../services/*/src/routes/*.js"),
+        path.resolve(__dirname, "../../../services/*/server.js")
     ]
 };
 

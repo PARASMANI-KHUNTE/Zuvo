@@ -13,6 +13,7 @@ RUN npm install
 # Copy source code
 COPY gateway ./gateway
 COPY shared ./shared
+COPY services ./services
 
 EXPOSE 5000
 

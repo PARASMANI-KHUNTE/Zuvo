@@ -24,10 +24,14 @@ const contractValidator = (req, res, next) => {
 
     // 2. Validate request body if schema exists
     if (operation.requestBody && operation.requestBody.content) {
-        const schema = operation.requestBody.content["application/json"].schema;
+        const schema = operation.requestBody.content["application/json"]?.schema;
         if (schema) {
-            const validator = new OpenAPIRequestValidator({ schema });
-            const errors = validator.validateRequest(req); // This checks body, query, headers based on schema
+            const validator = new OpenAPIRequestValidator({
+                requestBody: operation.requestBody,
+                parameters: operation.parameters || [],
+                schemas: swaggerDocs.components?.schemas || {}
+            });
+            const errors = validator.validateRequest(req);
 
             if (errors) {
                 return res.status(400).json({

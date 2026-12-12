@@ -64,7 +64,7 @@ const metricsMiddleware = (serviceName) => (req, res, next) => {
 };
 
 
-const { requireMetricsAuth } = require("./metricsAuth");
+const requireMetricsAuth = require("./metricsAuth");
 
 const mountMetrics = (app) => {
     app.get("/metrics", requireMetricsAuth, async (_req, res) => {

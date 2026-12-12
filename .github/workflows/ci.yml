@@ -66,3 +66,22 @@ jobs:
         run: |
           cd MobileApp/ZuvoMobile
           npx tsc --noEmit
+
+  ai-ml-test:
+    name: AI/ML Service Tests (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install AI/ML Dependencies
+        run: |
+          cd backend/services/ai-ml
+          pip install -r requirements.txt
+          pip install pytest httpx
+      - name: Run AI/ML Tests
+        run: |
+          cd backend/services/ai-ml
+          python -m pytest -q
