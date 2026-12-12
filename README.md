@@ -36,7 +36,7 @@ Verify circuit breakers, authentication, and service isolation contracts:
 cd backend
 npm test
 ```
-*Result: 87 automated unit, security, and resilience tests across 17 suites.*
+*Result: 90+ automated unit, security, and resilience test cases across 28 test files — see [`documentation/TEST_PLAN.md`](documentation/TEST_PLAN.md) for the full strategy.*
 
 ### 4. Interactive Endpoints
 - **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs)
@@ -67,7 +67,7 @@ graph TD
         Gateway -->|Admin / Telemetry| WorkerSvc[Worker Service :8010]
     end
 
-    BlogSvc & FeedSvc & SearchSvc & ChatSvc & WorkerSvc -->|Internal HTTP| AiMlSvc[AI/ML Service :8009]
+    BlogSvc & FeedSvc & SearchSvc & ChatSvc & WorkerSvc -->|Internal HTTP| AiMlSvc[AI/ML Service :8008]
     AiMlSvc --> Qdrant[(Qdrant Vector DB :6333)]
     AuthSvc & BlogSvc & ChatSvc & MediaSvc --> Mongo[(MongoDB Cluster)]
     FeedSvc & ChatSvc & RealtimeSvc & WorkerSvc --> Redis[(Redis Cache & Streams)]
@@ -89,6 +89,108 @@ graph TD
 9. **Search Service (`services/search`)**: Hybrid full-text/regex + Qdrant semantic search with versioned Redis caching.
 10. **Worker Service (`services/worker`)**: Redis Streams consumer (`zuvo_tasks` / `zuvo_tasks:dlq`) for feed fan-out, notifications, search cache invalidation, AI enrichment, moderation, behaviour aggregation, GDPR scrubbing, and `/admin/*` ops APIs.
 11. **AI/ML Service (`services/ai-ml`)**: Python FastAPI service backed by Qdrant for embeddings, semantic search, related posts, writing assist, TL;DR/Q&A, smart chat replies, feed ranking, auth fraud scoring, and text/media moderation.
+
+### Shared Infrastructure Kernel (`@zuvo/shared`)
+All services import one governance layer instead of duplicating logic:
+
+- **`domain/`** — Mongoose models (`User`, `Post`, `Comment`, `Like`, `Relationship`, `SavedPost`, `Conversation`, `Message`, `Notification`, `Report`, `HiddenPost`), auth/RBAC helpers, validation, rate limiting, audit logging, soft delete, API versioning, and post-author hydration.
+- **`infra/`** — Opossum circuit breakers (`internalServices.js`), Redis Streams message bus, OpenTelemetry tracing, Prometheus metrics (+ `METRICS_SECRET` guard), health/readiness probes, Winston JSON logging, secrets loading, and a fault-injection harness used by tests.
+
+---
+
+## 🎨 Design System
+
+Zuvo is **dark-first and monochrome** on both clients. Web and Mobile share the same token language, so a component ported from one client to the other keeps its visual identity.
+
+| Layer | Web (`Web/`) | Mobile (`MobileApp/ZuvoMobile/`) |
+|---|---|---|
+| Framework | Next.js 14 App Router, React 18, TypeScript | Expo SDK 54, React Native 0.81, React 19 |
+| Styling | Tailwind + CSS variables (`globals.css`) | React Native StyleSheet + shared tokens (`constants/theme.ts`) |
+| Motion | Framer Motion | Reanimated 4 + native haptics |
+| Blur/glass | `backdrop-filter` (`.glass-panel`) | `expo-blur` surfaces |
+| Icons | `lucide-react` | `@expo/vector-icons` / `expo-symbols` |
+| Data/API | `axios` + `socket.io-client` | `axios` + `socket.io-client` |
+| Token storage | HttpOnly refresh cookie | `expo-secure-store` |
+| Media | Native `<img>`/`<video>` + markdown | `expo-image`, `expo-video`, `expo-image-picker` |
+| Navigation | Sidebar + navbar, responsive breakpoints | Bottom tabs + stack routes, modal compose |
+
+**Core tokens (identical across clients):**
+
+| Role | Value |
+|---|---|
+| Background | `#09090B` (mobile `#0A0A0B`) |
+| Surface / subtle / elevated | `#111113` / `#18181B` / `#1F1F23` |
+| Primary / foreground | `#FFFFFF` / `#09090B` |
+| Secondary / muted | `#A1A1AA` / `#71717A` |
+| Border | `rgba(255,255,255,0.08)`–`0.14` |
+| Radius / motion | Pills and `1rem` panels; 150–200 ms micro-transitions |
+
+> **Note:** `documentation/PRODUCT_SPEC.md` still describes the original "Neon Dark / deep purple" direction. The shipped UI is the monochrome zinc system above; the spec is being reconciled.
+
+---
+
+## 🔄 Core Workflows
+
+### 1. Request lifecycle
+`Client → Gateway (Helmet, CORS, rate limit, request ID, contract validation) → service (auth, validation, audit) → MongoDB / Redis → response`.
+Internal service-to-service calls run through circuit breakers and propagate the same trace context.
+
+### 2. Authentication & sessions
+Register → email verification → login → **short-lived access JWT + rotating refresh token in an HttpOnly cookie** → silent refresh → logout / revoke. Google OAuth uses an allowlisted redirect URI. Password reset is OTP-based with brute-force throttling. RBAC distinguishes `user` and `admin`.
+
+### 3. Post creation → fan-out (async)
+1. Blog Service persists the post (draft or published) and publishes `POST_CREATE` to Redis Streams (`zuvo_tasks`).
+2. Worker consumes the task and runs `SEARCH_INDEX`, `FEED_FANOUT` (post IDs pushed to follower feed caches), `AI_POST_ENRICH` (embeddings + tags), `MODERATE_CONTENT`, and media processing.
+3. Failed tasks retry with backoff and land in `zuvo_dlq` for replay.
+
+### 4. Interaction → realtime notification
+Interactions Service updates Redis counters and MongoDB relationships → publishes `NOTIFICATION` → Worker forwards to the Redis pub/sub channel → Realtime Service emits the Socket.io event to the recipient's room.
+
+### 5. Feed read
+`/api/v1/feed` serves the cached chronological graph; `/api/v1/feed/for-you` calls the AI/ML ranker; admin ranking overrides are stored via `/api/v1/feed/admin/config`. Caches invalidate on new posts, follows, and hidden content.
+
+### 6. Chat
+1:1 and group conversations persist over HTTP or WebSocket (`SAVE_CHAT_MESSAGE` fallback), with Redis unread counters, membership/block checks, typing indicators, and smart-reply suggestions from AI/ML.
+
+### 7. Media pipeline
+Streamed upload → Cloudinary → optional FFmpeg HLS transcode → AI alt-text/caption → `media` served through download/stream endpoints.
+
+### 8. AI/ML pipeline
+Content is embedded into Qdrant for hybrid search, related posts, TL;DR, article Q&A (RAG), writing assist, smart replies, ranking, fraud scoring, and moderation. If the service is down, callers degrade gracefully via circuit-breaker fallbacks.
+
+### 9. Admin & operations
+`/admin` exposes DLQ listing/replay/purge, behaviour analytics, audit logs, user management, report/moderation queues, feed ranking controls, and GDPR user deletion.
+
+---
+
+## ✨ Feature Inventory
+
+| Area | Capabilities | Web | Mobile |
+|---|---|---|---|
+| Auth & identity | Email/password, Google OAuth, email verification, OTP reset, onboarding, refresh rotation, session management, RBAC | ✅ | ✅ |
+| Posts | Markdown, drafts, edit, soft delete, tags + suggestions, media previews, AI writing assist, markdown preview, TL;DR, article Q&A | ✅ | ✅ |
+| Feeds | Chronological home, AI "For You", explore, trending, suggested users, infinite scroll, skeletons | ✅ | ✅ |
+| Social | Optimistic likes, bookmarks/saved, threaded comments (edit/delete), follow/requests, follower lists, share links | ✅ | ✅ |
+| Safety | Block, mute, report (post/comment/user), hidden posts, moderation queue | ✅ | ✅ |
+| Chat | 1:1 + groups, history, typing indicators, unread badges, smart replies | ✅ | ✅ |
+| Notifications | Realtime + persisted, filters, unread count, mark-all-read, pagination | ✅ | ✅ |
+| Search | Posts/users/tags, hybrid semantic search, related posts, trending, suggestions | ✅ | ✅ |
+| Shorts | Vertical video feed with like/share | ✅ | ✅ |
+| Profiles & settings | Avatar/banner, bio/name/location/website, follower stats, account settings | ✅ | ✅ |
+| Admin | Dashboard, user management, DLQ replay/purge, analytics, audit logs, moderation queue, feed config | ✅ | ✅ |
+| Platform extras | SEO/SSR and web error boundaries / native haptics, secure storage, image picker, native video | ✅ | ✅ |
+
+---
+
+## 🧭 What Makes Zuvo Different
+
+1. **Distributed-systems engineering, not CRUD.** Gateway-only ingress, 10 services, Redis Streams with consumer groups + DLQ, circuit breakers with cached fallbacks, and fault-injection tests that assert breaker transitions.
+2. **AI/ML is a first-class service.** A dedicated FastAPI + Qdrant tier powers ranking, hybrid search, RAG Q&A, smart replies, moderation, and fraud scoring — wired into the worker pipeline, not bolted on in the frontend.
+3. **Resilience is verified.** Breaker `CLOSED → OPEN → HALF_OPEN` behavior, fallback payloads, and DLQ recovery are covered by automated tests.
+4. **One shared kernel, ten services.** Models, validation, rate limiting, audit, soft delete, and versioning cannot drift per service.
+5. **Safety and compliance built in.** Block/mute/report, human review queue, audit logs, fraud detection, and GDPR deletion.
+6. **Observability-first.** Metrics on every service, end-to-end Jaeger traces, request IDs on every hop, and admin-operable DLQ/analytics.
+7. **True web + mobile parity.** Same API, same feature set (including Shorts, admin, saved, and AI writing), and one shared design-token language.
 
 ---
 
@@ -139,6 +241,8 @@ npm test
 - `Circuit Breaker OPEN`: Verifies that consecutive simulated connection drops trigger fail-fast behavior.
 - `Fallback Execution`: Verifies that cached fallbacks return cleanly when upstream endpoints fail.
 - `RBAC Authorization`: Verifies that JWT tokens and role guards (admin vs author) correctly permit or block requests.
+
+For the full case inventory (functional, security, resilience, performance, parity, accessibility, and compliance), environments, CI gates, exit criteria, and the phased execution plan, see **[`documentation/TEST_PLAN.md`](documentation/TEST_PLAN.md)**.
 
 ---
 

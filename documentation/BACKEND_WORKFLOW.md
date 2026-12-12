@@ -52,5 +52,5 @@ When a user likes a post or follows someone:
 - **Metrics & Alerts**: Every service exposes `/metrics` (authenticated via `METRICS_SECRET` in production) scraped by Prometheus with alert rules in `backend/prometheus-alerts.yml`.
 
 ## 🤖 AI/ML & Moderation Pipeline
-- **AI/ML Service (`:8009`)**: FastAPI service backed by Qdrant (`:6333`) for semantic search, related posts, writing assist, TL;DR summaries, Q&A, smart chat replies, feed ranking (`/internal/ml/rank`), auth fraud scoring, and text/media moderation.
+- **AI/ML Service (`:8008`)**: FastAPI service backed by Qdrant (`:6333`) for semantic search, related posts, writing assist, TL;DR summaries, Q&A, smart chat replies, feed ranking (`/internal/ml/rank`), auth fraud scoring, and text/media moderation.
 - **Worker Streams (`zuvo_tasks`)**: Processes `FEED_FANOUT`, `NOTIFICATION`, `SEARCH_INDEX`, `AI_POST_ENRICH`, `MODERATE_CONTENT`, `BEHAVIOUR_BATCH`, `EMAIL_SEND`, and `GDPR_USER_DELETE` with DLQ fallback (`zuvo_dlq`).
