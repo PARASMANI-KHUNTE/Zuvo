@@ -1,4 +1,4 @@
-const POST_FIELDS = 'title slug author tags content media createdAt likesCount commentsCount status';
+const POST_FIELDS = 'title slug author tags content media createdAt likesCount commentsCount status moderationStatus moderationScore aiSummary aiTags';
 
 /**
  * Resolve a public post identifier as an ObjectId first, then as a slug.

@@ -95,19 +95,24 @@ const registerAdminRoutes = (app, {
             const topTags = {};
             const dwellTotals = [];
             if (redisClient?.isOpen) {
-                const interestKeys = await redisClient.keys("user:interests:*").catch(() => []);
-                for (const key of interestKeys.slice(0, 50)) {
+                let checkedInterests = 0;
+                for await (const key of redisClient.scanIterator({ MATCH: "user:interests:*", COUNT: 50 })) {
                     const tags = await redisClient.zRangeWithScores(key, 0, 9, { REV: true }).catch(() => []);
                     for (const { value, score } of tags) {
                         topTags[value] = (topTags[value] || 0) + Number(score || 0);
                     }
+                    checkedInterests += 1;
+                    if (checkedInterests >= 50) break;
                 }
-                const dwellKeys = await redisClient.keys("post:dwell:*").catch(() => []);
-                for (const key of dwellKeys.slice(0, 30)) {
-                    const val = await redisClient.get(key).catch(() => null);
-                    if (val !== null) {
-                        dwellTotals.push({ postId: key.replace("post:dwell:", ""), dwellMs: Number(val) || 0 });
+                let checkedDwell = 0;
+                for await (const key of redisClient.scanIterator({ MATCH: "post:dwell:*", COUNT: 50 })) {
+                    const vals = await redisClient.hGetAll(key).catch(() => null);
+                    const totalMs = Number(vals?.totalMs) || 0;
+                    if (totalMs > 0) {
+                        dwellTotals.push({ postId: key.replace("post:dwell:", ""), dwellMs: totalMs, views: Number(vals?.views) || 0 });
                     }
+                    checkedDwell += 1;
+                    if (checkedDwell >= 30) break;
                 }
             }
 

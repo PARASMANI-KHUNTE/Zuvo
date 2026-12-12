@@ -35,10 +35,11 @@ app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(passport.initialize());
 
-// Rate Limiting
+// Rate Limiting (exempt service-to-service /internal routes)
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
     max: 100, // limit each IP to 100 requests per windowMs
+    skip: (req) => req.originalUrl.toLowerCase().includes("/internal"),
     message: "Too many requests from this IP, please try again after 15 minutes"
 });
 app.use("/api", limiter);

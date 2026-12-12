@@ -25,7 +25,7 @@ const {
 } = require("../controllers/auth");
 const passport = require("passport");
 const { createState, isAllowedMobileRedirectUri } = require("../utils/oauthState");
-const { registerSchema, loginSchema } = require("../validations/auth");
+const { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema, updateProfileSchema } = require("../validations/auth");
 const { authenticate, authorize, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
 
 /**
@@ -135,7 +135,7 @@ router.get("/verify-email", verifyEmail);
  *     tags: [Auth]
  *     summary: Send password reset OTP
  */
-router.post("/forgot-password", rateLimiter(900, 5), forgotPassword);
+router.post("/forgot-password", rateLimiter(900, 5), validator(forgotPasswordSchema), forgotPassword);
 
 /**
  * @openapi
@@ -144,7 +144,7 @@ router.post("/forgot-password", rateLimiter(900, 5), forgotPassword);
  *     tags: [Auth]
  *     summary: Reset password with OTP
  */
-router.post("/reset-password", rateLimiter(900, 10), resetPassword);
+router.post("/reset-password", rateLimiter(900, 10), validator(resetPasswordSchema), resetPassword);
 
 /**
  * @openapi
@@ -177,9 +177,9 @@ router.post("/refresh-token", rateLimiter(900, 60), refreshToken);
  *         description: Current user data
  */
 router.get("/me", authenticate, rateLimiter(3600, 500), getMe);
-router.put("/profile", authenticate, rateLimiter(3600, 500), updateProfile);
+router.put("/profile", authenticate, rateLimiter(3600, 500), validator(updateProfileSchema), updateProfile);
 router.delete("/profile", authenticate, rateLimiter(3600, 500), deleteAccount);
-router.put("/change-password", authenticate, rateLimiter(3600, 500), changePassword);
+router.put("/change-password", authenticate, rateLimiter(3600, 500), validator(changePasswordSchema), changePassword);
 router.get("/profile/:username", rateLimiter(3600, 500), getPublicProfile);
 
 router.get("/check-username/:username", rateLimiter(60, 60), checkUsername);

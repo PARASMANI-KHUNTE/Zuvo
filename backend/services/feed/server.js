@@ -184,16 +184,21 @@ app.get("/api/v1/feed/admin/config", authenticate, authorize("admin"), async (re
     }
 });
 
+const safeWeight = (val, fallback) => {
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.min(Math.max(n, 0), 20) : fallback;
+};
+
 app.put("/api/v1/feed/admin/config", authenticate, authorize("admin"), async (req, res, next) => {
     try {
         const { weights = {}, pinnedPostIds = [], suppressedTags = [] } = req.body || {};
         const nextConfig = {
             weights: {
-                interest: Number(weights.interest ?? DEFAULT_FEED_CONFIG.weights.interest),
-                affinity: Number(weights.affinity ?? DEFAULT_FEED_CONFIG.weights.affinity),
-                dwell: Number(weights.dwell ?? DEFAULT_FEED_CONFIG.weights.dwell),
-                engagement: Number(weights.engagement ?? DEFAULT_FEED_CONFIG.weights.engagement),
-                freshness: Number(weights.freshness ?? DEFAULT_FEED_CONFIG.weights.freshness)
+                interest: safeWeight(weights.interest, DEFAULT_FEED_CONFIG.weights.interest),
+                affinity: safeWeight(weights.affinity, DEFAULT_FEED_CONFIG.weights.affinity),
+                dwell: safeWeight(weights.dwell, DEFAULT_FEED_CONFIG.weights.dwell),
+                engagement: safeWeight(weights.engagement, DEFAULT_FEED_CONFIG.weights.engagement),
+                freshness: safeWeight(weights.freshness, DEFAULT_FEED_CONFIG.weights.freshness)
             },
             pinnedPostIds: Array.isArray(pinnedPostIds) ? pinnedPostIds.map(String).slice(0, 20) : [],
             suppressedTags: Array.isArray(suppressedTags) ? suppressedTags.map(t => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 50) : []

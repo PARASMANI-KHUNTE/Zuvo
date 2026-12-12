@@ -14,14 +14,15 @@ exports.createPost = asyncHandler(async (req, res, next) => {
         }
     }
 
+    const actorId = req.user?._id || req.user?.id;
     // Add author from authenticated user
-    createPayload.author = req.user?._id || req.user?.id;
+    createPayload.author = actorId;
 
     const post = await Post.create(createPayload);
 
     // Audit Log
     await audit.logAudit({
-        userId: req.user._id,
+        userId: actorId,
         action: "POST_CREATE",
         resource: "Post",
         resourceId: post._id,
@@ -32,19 +33,19 @@ exports.createPost = asyncHandler(async (req, res, next) => {
     });
 
     // Background Tasks
-    await MessageBus.publish("zuvo_tasks", {
-        type: "FEED_FANOUT",
-        postId: post._id,
-        authorId: req.user._id
-    });
-
-    await MessageBus.publish("zuvo_tasks", {
-        type: "SEARCH_INDEX",
-        postId: post._id,
-        title: post.title
-    });
-
     if (post.status === "published") {
+        await MessageBus.publish("zuvo_tasks", {
+            type: "FEED_FANOUT",
+            postId: post._id,
+            authorId: actorId
+        });
+
+        await MessageBus.publish("zuvo_tasks", {
+            type: "SEARCH_INDEX",
+            postId: post._id,
+            title: post.title
+        });
+
         await MessageBus.publish("zuvo_tasks", {
             type: "AI_POST_ENRICH",
             postId: post._id
@@ -69,14 +70,27 @@ exports.createPost = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/blogs
 // @access  Public
 exports.getPosts = asyncHandler(async (req, res, next) => {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 10, 1), 50);
     const skip = (page - 1) * limit;
 
-    // Support filtering by author
-    const filter = { status: "published", isDeleted: { $ne: true }, moderationStatus: { $ne: "flagged_hidden" } };
-    if (req.query.author) {
-        filter.author = req.query.author;
+    const requesterId = (req.user?._id || req.user?.id || "").toString();
+    const rawAuthor = req.query.author === "me" && requesterId ? requesterId : req.query.author;
+    const requestedStatus = String(req.query.status || "published").toLowerCase();
+
+    const filter = { isDeleted: { $ne: true }, moderationStatus: { $ne: "flagged_hidden" } };
+    if (rawAuthor) {
+        if (!/^[0-9a-fA-F]{24}$/.test(String(rawAuthor))) {
+            return res.status(400).json({ success: false, message: "Invalid author id" });
+        }
+        filter.author = String(rawAuthor);
+    }
+
+    if (requestedStatus === "draft" && requesterId && filter.author === requesterId) {
+        filter.status = "draft";
+        delete filter.moderationStatus;
+    } else {
+        filter.status = "published";
     }
 
     // Support filtering by media type: type=image|video|audio|document or type=text (no media)
@@ -113,8 +127,15 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
 // @access  Public
 exports.getPost = asyncHandler(async (req, res, next) => {
     const post = await findPostByIdOrSlug(Post, req.params.id);
+    const requesterId = (req.user?._id || req.user?.id || "").toString();
+    const isAdmin = req.user?.role === "admin";
+    const isOwner = Boolean(requesterId && post?.author?.toString() === requesterId);
 
-    if (!post || post.moderationStatus === "flagged_hidden" || post.status !== "published") {
+    if (
+        !post ||
+        (post.moderationStatus === "flagged_hidden" && !isAdmin) ||
+        (post.status !== "published" && !isOwner && !isAdmin)
+    ) {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
 
@@ -132,35 +153,33 @@ exports.getPost = asyncHandler(async (req, res, next) => {
 // @route   PUT /api/v1/blogs/:id
 // @access  Private
 exports.updatePost = asyncHandler(async (req, res, next) => {
-    let post = await Post.findById(req.params.id).lean();
+    const actorId = (req.user._id || req.user.id).toString();
+    let post = await Post.findById(req.params.id);
 
     if (!post) {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
 
     // Make sure user is post author
-    if (post.author.toString() !== req.user._id.toString() && req.user.role !== "admin") {
+    if (post.author.toString() !== actorId && req.user.role !== "admin") {
         return res.status(403).json({ success: false, message: "Not authorized to update this post" });
     }
 
-    const oldData = { ...post };
+    const oldData = post.toObject();
+    const wasPublished = post.status === "published";
 
     const allowedFields = ["title", "content", "tags", "media", "status"];
-    const updates = {};
     for (const field of allowedFields) {
         if (req.body[field] !== undefined) {
-            updates[field] = req.body[field];
+            post[field] = req.body[field];
         }
     }
 
-    post = await Post.findByIdAndUpdate(req.params.id, updates, {
-        new: true,
-        runValidators: true
-    });
+    await post.save();
 
     // Audit Log
     await audit.logAudit({
-        userId: req.user._id,
+        userId: actorId,
         action: "POST_UPDATE",
         resource: "Post",
         resourceId: post._id,
@@ -171,6 +190,35 @@ exports.updatePost = asyncHandler(async (req, res, next) => {
         requestId: req.requestId
     });
 
+    if (post.status === "published") {
+        await MessageBus.publish("zuvo_tasks", {
+            type: "SEARCH_INDEX",
+            postId: post._id,
+            title: post.title
+        }).catch(() => null);
+
+        await MessageBus.publish("zuvo_tasks", {
+            type: "AI_POST_ENRICH",
+            postId: post._id
+        }).catch(() => null);
+
+        if (!wasPublished) {
+            await MessageBus.publish("zuvo_tasks", {
+                type: "FEED_FANOUT",
+                postId: post._id,
+                authorId: post.author
+            }).catch(() => null);
+        }
+    }
+
+    await MessageBus.publish("zuvo_tasks", {
+        type: "MODERATE_CONTENT",
+        contentType: "post",
+        targetId: post._id,
+        text: `${post.title || ""}\n${post.content || ""}`,
+        media: post.media || []
+    }).catch(() => null);
+
     res.status(200).json({
         success: true,
         data: post
@@ -180,6 +228,7 @@ exports.updatePost = asyncHandler(async (req, res, next) => {
 // @route   DELETE /api/v1/blogs/:id
 // @access  Private
 exports.deletePost = asyncHandler(async (req, res, next) => {
+    const actorId = (req.user._id || req.user.id).toString();
     const post = await Post.findById(req.params.id);
 
     if (!post) {
@@ -187,7 +236,7 @@ exports.deletePost = asyncHandler(async (req, res, next) => {
     }
 
     // Make sure user is post author
-    if (post.author.toString() !== req.user._id.toString() && req.user.role !== "admin") {
+    if (post.author.toString() !== actorId && req.user.role !== "admin") {
         return res.status(403).json({ success: false, message: "Not authorized to delete this post" });
     }
 
@@ -196,7 +245,7 @@ exports.deletePost = asyncHandler(async (req, res, next) => {
 
     // Audit Log
     await audit.logAudit({
-        userId: req.user._id,
+        userId: actorId,
         action: "POST_DELETE",
         resource: "Post",
         resourceId: post._id,
@@ -204,6 +253,11 @@ exports.deletePost = asyncHandler(async (req, res, next) => {
         userAgent: req.get("user-agent"),
         requestId: req.requestId
     });
+
+    await MessageBus.publish("zuvo_tasks", {
+        type: "SEARCH_INDEX",
+        postId: post._id
+    }).catch(() => null);
 
     res.status(200).json({
         success: true,
@@ -239,7 +293,7 @@ exports.aiWritingAssist = asyncHandler(async (req, res) => {
 // @access  Public
 exports.aiSummarizePost = asyncHandler(async (req, res) => {
     const post = await findPostByIdOrSlug(Post, req.params.id);
-    if (!post) {
+    if (!post || post.status !== "published" || post.moderationStatus === "flagged_hidden") {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
     if (post.aiSummary) {
@@ -276,7 +330,7 @@ exports.aiArticleQA = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: "Question is required" });
     }
     const post = await findPostByIdOrSlug(Post, req.params.id);
-    if (!post) {
+    if (!post || post.status !== "published" || post.moderationStatus === "flagged_hidden") {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
     const fallback = {
@@ -329,11 +383,11 @@ exports.reviewModeratedPost = asyncHandler(async (req, res) => {
     if (!["approved", "flagged_hidden"].includes(decision)) {
         return res.status(400).json({ success: false, message: "Decision must be approved or flagged_hidden" });
     }
-    const updated = await Post.findByIdAndUpdate(
-        req.params.id,
+    const updated = await Post.findOneAndUpdate(
+        { _id: req.params.id, isDeleted: { $ne: true } },
         { moderationStatus: decision },
         { new: true }
-    ).select("title moderationStatus moderationScore");
+    ).select("title author status moderationStatus moderationScore");
 
     if (!updated) {
         return res.status(404).json({ success: false, message: "Post not found" });
@@ -348,5 +402,16 @@ exports.reviewModeratedPost = asyncHandler(async (req, res) => {
         userAgent: req.get("user-agent"),
         requestId: req.requestId
     });
+    await MessageBus.publish("zuvo_tasks", {
+        type: "SEARCH_INDEX",
+        postId: updated._id
+    }).catch(() => null);
+    if (decision === "approved" && updated.status === "published") {
+        await MessageBus.publish("zuvo_tasks", {
+            type: "FEED_FANOUT",
+            postId: updated._id,
+            authorId: updated.author
+        }).catch(() => null);
+    }
     res.status(200).json({ success: true, data: updated });
 });

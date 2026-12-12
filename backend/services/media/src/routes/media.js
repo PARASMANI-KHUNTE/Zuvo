@@ -25,7 +25,7 @@ router.post("/ai/alt-text", authenticate, generateAltText);
  *     security:
  *       - bearerAuth: []
  */
-router.get("/download/:publicId", authenticate, getDownloadUrl);
+router.get("/download/{*publicId}", authenticate, getDownloadUrl);
 
 /**
  * @openapi
@@ -34,7 +34,7 @@ router.get("/download/:publicId", authenticate, getDownloadUrl);
  *     tags: [Media]
  *     summary: Get HLS streaming URL for a video
  */
-router.get("/stream/:publicId", getStreamUrl);
+router.get("/stream/{*publicId}", getStreamUrl);
 
 /**
  * @openapi
@@ -45,7 +45,7 @@ router.get("/stream/:publicId", getStreamUrl);
  *     security:
  *       - bearerAuth: []
  */
-router.delete("/:publicId", authenticate, deleteFile);
+router.delete("/{*publicId}", authenticate, deleteFile);
 
 /**
  * @openapi

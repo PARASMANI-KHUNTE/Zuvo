@@ -13,7 +13,7 @@ const {
     getModerationQueue,
     reviewModeratedPost
 } = require("../controllers/blog");
-const { authenticate, authorize, requireInternalToken, rateLimiter } = require("@zuvo/shared");
+const { authenticate, authorize, optionalAuth, requireInternalToken, rateLimiter } = require("@zuvo/shared");
 
 
 
@@ -49,7 +49,7 @@ const { authenticate, authorize, requireInternalToken, rateLimiter } = require("
  */
 router.route("/")
     .post(authenticate, createPost)
-    .get(getPosts);
+    .get(optionalAuth, getPosts);
 
 router.post("/ai/assist", authenticate, rateLimiter(300, 20), aiWritingAssist);
 router.get("/moderation/queue", authenticate, authorize("admin"), getModerationQueue);
@@ -103,7 +103,7 @@ router.get("/internal/:id", getInternalPost);
  *         description: Post deleted successfully
  */
 router.route("/:id")
-    .get(getPost)
+    .get(optionalAuth, getPost)
     .put(authenticate, updatePost)
     .delete(authenticate, deletePost);
 

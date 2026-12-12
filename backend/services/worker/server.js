@@ -25,7 +25,8 @@ const {
 } = require("./src/taskRecovery");
 const { registerAdminRoutes } = require("./src/adminRoutes");
 
-const CONSUMER_NAME = `worker_${process.pid}`;
+const os = require("os");
+const CONSUMER_NAME = `worker_${process.env.HOSTNAME || os.hostname()}_${process.pid}`;
 const SEARCH_CACHE_VERSION_KEY = "search:cache:version";
 
 const failTask = (id, task, error, options = {}) => handleTaskFailure({
@@ -126,6 +127,7 @@ const startWorker = async () => {
 
     // Expose a health check port
     const app = express();
+    app.use(express.json({ limit: "64kb" }));
     app.get("/health", async (req, res) => {
         res.status(200).json(await HealthCheck.getHealth());
     });
@@ -448,12 +450,16 @@ const scrubUserData = async (userId) => {
     const Relationship = models.Relationship();
     const Comment = models.Comment();
     const Notification = models.Notification();
+    const SavedPost = models.SavedPost();
+    const HiddenPost = models.HiddenPost();
+    const Like = models.Like();
+    const Report = models.Report();
 
     logger.info(`GDPR: Scrubbing all data for user ${userId}`);
 
     // Relationships first so we can correct counterparties' counters
     const relationships = await Relationship
-        .find({ $or: [{ follower: userId }, { following: userId }] })
+        .find({ $or: [{ follower: userId }, { following: userId }], status: "following" })
         .select("follower following")
         .lean();
 
@@ -475,18 +481,24 @@ const scrubUserData = async (userId) => {
 
     await Promise.all([
         User.findByIdAndUpdate(userId, {
-            name: "[DELETED USER]",
-            email: `deleted_${userId}@gdpr.zuvo.com`,
-            password: undefined,
-            googleId: undefined,
-            refreshTokens: [],
-            accountStatus: "deleted"
+            $set: {
+                name: "[DELETED USER]",
+                username: `deleted_${userId}`,
+                email: `deleted_${userId}@gdpr.zuvo.com`,
+                refreshTokens: [],
+                accountStatus: "deleted"
+            },
+            $unset: { password: 1, googleId: 1 }
         }),
         Post.updateMany({ author: userId }, { isDeleted: true, title: "[DELETED]", content: "[DELETED BY USER REQUEST]" }),
         Message.updateMany({ sender: userId }, { content: "[DELETED]" }),
         Comment.updateMany({ user: userId }, { isDeleted: true, content: "[DELETED]" }),
         Notification.deleteMany({ userId }),
         Relationship.deleteMany({ $or: [{ follower: userId }, { following: userId }] }),
+        SavedPost.deleteMany({ user: userId }),
+        HiddenPost.deleteMany({ user: userId }),
+        Like.deleteMany({ user: userId }),
+        Report.deleteMany({ reporter: userId }),
         // Invalidate cached profile + personalized feed
         redisClient.del(`user:profile:${userId}`),
         redisClient.del(feedKey(userId))
