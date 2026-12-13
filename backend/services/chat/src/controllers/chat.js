@@ -1,4 +1,4 @@
-const { asyncHandler, models, internalServices, redisClient } = require("@zuvo/shared");
+const { asyncHandler, models, internalServices, redisClient, chatThemes } = require("@zuvo/shared");
 const Conversation = models.Conversation();
 const Message = models.Message();
 const Relationship = models.Relationship();
@@ -19,7 +19,7 @@ exports.getConversations = asyncHandler(async (req, res) => {
         .sort({ updatedAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('participants lastMessage isGroup groupName groupAdmin updatedAt createdAt')
+        .select('participants lastMessage isGroup groupName groupAdmin theme updatedAt createdAt')
         .lean();
 
     // Batched participant profile lookup
@@ -77,7 +77,7 @@ exports.getMessages = asyncHandler(async (req, res) => {
         .sort({ createdAt: 1 })
         .skip(skip)
         .limit(limit)
-        .select('sender content attachments createdAt conversationId')
+        .select('sender content attachments messageType replyToMessageId replyPreview reactions voiceMeta systemEvent createdAt conversationId')
         .lean();
 
     // Batched sender profile lookup
@@ -177,7 +177,7 @@ exports.getOrCreateConversation = asyncHandler(async (req, res) => {
     let conversation = await Conversation.findOne({
         isGroup: false,
         participants: { $all: [currentUserId, recipientId] }
-    }).select('participants isGroup groupName groupAdmin createdAt updatedAt').lean();
+    }).select('participants isGroup groupName groupAdmin theme createdAt updatedAt').lean();
 
     if (!conversation) {
         conversation = (await Conversation.create({
@@ -201,7 +201,7 @@ exports.getOrCreateConversation = asyncHandler(async (req, res) => {
  * @route   POST /api/v1/chat/message
  */
 exports.sendMessage = asyncHandler(async (req, res) => {
-    const { conversationId, content, attachments, recipientId } = req.body;
+    const { conversationId, content, attachments, recipientId, messageType, replyToMessageId, voiceMeta } = req.body;
     const currentUserId = req.user.id || req.user._id;
 
     if (!content && (!attachments || attachments.length === 0)) {
@@ -255,11 +255,49 @@ exports.sendMessage = asyncHandler(async (req, res) => {
         }
     }
 
+    let resolvedReplyPreview;
+    let validReplyId = null;
+    if (replyToMessageId && /^[0-9a-fA-F]{24}$/.test(String(replyToMessageId))) {
+        const quoted = await Message.findOne({ _id: replyToMessageId, conversationId: targetConversationId })
+            .select("content messageType sender")
+            .lean();
+        if (quoted) {
+            validReplyId = quoted._id;
+            const quotedProfile = await internalServices.getUserProfile(quoted.sender).catch(() => null);
+            resolvedReplyPreview = {
+                content: quoted.content || (quoted.messageType === "voice" ? "Voice note" : "Attachment"),
+                senderName: quotedProfile?.name || quotedProfile?.username || "User",
+                messageType: quoted.messageType || "text",
+            };
+        }
+    }
+
+    const allowedType = ["text", "media", "voice"].includes(messageType)
+        ? messageType
+        : Array.isArray(attachments) && attachments.some(a => a?.fileType === "audio")
+          ? "voice"
+          : Array.isArray(attachments) && attachments.length > 0 && !content
+            ? "media"
+            : "text";
+
+    const cleanVoiceMeta =
+        voiceMeta && typeof voiceMeta === "object"
+            ? {
+                  durationSec: Math.max(0, Number(voiceMeta.durationSec) || 0),
+                  waveform: Array.isArray(voiceMeta.waveform)
+                      ? voiceMeta.waveform.slice(0, 40).map((n) => Math.max(0, Math.min(1, Number(n) || 0)))
+                      : [],
+              }
+            : undefined;
+
     const message = await Message.create({
         conversationId: targetConversationId,
         sender: currentUserId,
+        messageType: allowedType,
         content,
-        attachments
+        attachments,
+        ...(validReplyId ? { replyToMessageId: validReplyId, replyPreview: resolvedReplyPreview } : {}),
+        ...(cleanVoiceMeta ? { voiceMeta: cleanVoiceMeta } : {}),
     });
 
     await Conversation.findByIdAndUpdate(targetConversationId, {
@@ -309,4 +347,148 @@ exports.getSmartReplies = asyncHandler(async (req, res) => {
         req.requestId
     );
     res.status(200).json({ success: true, data: result });
+});
+
+/**
+ * @desc    Get built-in chat theme presets
+ * @route   GET /api/v1/chat/themes
+ */
+exports.getChatThemes = asyncHandler(async (_req, res) => {
+    res.status(200).json({
+        success: true,
+        data: Object.values(chatThemes.CHAT_THEME_PRESETS),
+    });
+});
+
+/**
+ * @desc    Update per-conversation theme & broadcast synced system notice
+ * @route   PUT /api/v1/chat/conversations/:conversationId/theme
+ */
+exports.updateConversationTheme = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const { conversationId } = req.params;
+
+    if (!/^[0-9a-fA-F]{24}$/.test(String(conversationId))) {
+        return res.status(400).json({ success: false, message: "Invalid conversation id" });
+    }
+
+    const conversation = await Conversation.findById(conversationId).select("participants theme").lean();
+    if (!conversation) {
+        return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+
+    const isParticipant = (conversation.participants || []).some(
+        (p) => p.toString() === currentUserId
+    );
+    if (!isParticipant) {
+        return res.status(403).json({ success: false, message: "Not authorized to update theme for this conversation" });
+    }
+
+    const nextTheme = chatThemes.normalizeChatTheme(req.body || {}, currentUserId);
+    await Conversation.findByIdAndUpdate(conversationId, { theme: nextTheme });
+
+    const actorProfile = await internalServices.getUserProfile(currentUserId).catch(() => null);
+    const actorLabel = actorProfile?.username ? `@${actorProfile.username}` : actorProfile?.name || "Someone";
+
+    const systemMessage = await Message.create({
+        conversationId,
+        sender: currentUserId,
+        messageType: "system",
+        content: `${actorLabel} changed the chat theme to ${nextTheme.name}`,
+        systemEvent: {
+            type: "theme_changed",
+            presetId: nextTheme.presetId,
+            themeName: nextTheme.name,
+        },
+    });
+
+    await Conversation.findByIdAndUpdate(conversationId, { lastMessage: systemMessage._id });
+
+    const enrichedSystem = {
+        ...systemMessage.toObject(),
+        sender: actorProfile && !actorProfile.isFallback ? actorProfile : { _id: currentUserId },
+    };
+
+    if (redisClient?.isOpen) {
+        redisClient
+            .publish("chat_theme_updated", JSON.stringify({ conversationId, theme: nextTheme, updatedBy: currentUserId }))
+            .catch(() => null);
+        redisClient.publish("chat_messages", JSON.stringify(enrichedSystem)).catch(() => null);
+    }
+
+    res.status(200).json({
+        success: true,
+        data: {
+            conversationId,
+            theme: nextTheme,
+            systemMessage: enrichedSystem,
+        },
+    });
+});
+
+/**
+ * @desc    Toggle an emoji reaction on a chat message
+ * @route   POST /api/v1/chat/messages/:messageId/react
+ */
+exports.reactToMessage = asyncHandler(async (req, res) => {
+    const currentUserId = (req.user.id || req.user._id).toString();
+    const { messageId } = req.params;
+    const rawEmoji = typeof req.body?.emoji === "string" ? req.body.emoji.trim() : "";
+
+    if (!/^[0-9a-fA-F]{24}$/.test(String(messageId))) {
+        return res.status(400).json({ success: false, message: "Invalid message id" });
+    }
+    if (!rawEmoji || rawEmoji.length > 16) {
+        return res.status(400).json({ success: false, message: "Valid reaction emoji is required" });
+    }
+
+    const message = await Message.findById(messageId).select("conversationId reactions");
+    if (!message) {
+        return res.status(404).json({ success: false, message: "Message not found" });
+    }
+
+    const conversation = await Conversation.findById(message.conversationId).select("participants").lean();
+    if (!conversation) {
+        return res.status(404).json({ success: false, message: "Conversation not found" });
+    }
+
+    const isParticipant = (conversation.participants || []).some(
+        (p) => p.toString() === currentUserId
+    );
+    if (!isParticipant) {
+        return res.status(403).json({ success: false, message: "Not authorized to react in this conversation" });
+    }
+
+    const existingReactions = Array.isArray(message.reactions) ? message.reactions : [];
+    const existingMine = existingReactions.find((r) => String(r.userId) === currentUserId);
+    let updatedReactions = existingReactions.filter((r) => String(r.userId) !== currentUserId);
+
+    if (!existingMine || existingMine.emoji !== rawEmoji) {
+        updatedReactions.push({
+            emoji: rawEmoji,
+            userId: currentUserId,
+            createdAt: new Date(),
+        });
+    }
+
+    message.reactions = updatedReactions;
+    await message.save();
+
+    const conversationId = message.conversationId.toString();
+    const payload = {
+        conversationId,
+        messageId: message._id.toString(),
+        reactions: updatedReactions,
+        userId: currentUserId,
+        emoji: rawEmoji,
+    };
+
+    if (redisClient?.isOpen) {
+        redisClient.publish("chat_reaction", JSON.stringify(payload)).catch(() => null);
+    }
+
+    res.status(200).json({
+        success: true,
+        data: payload,
+    });
 });

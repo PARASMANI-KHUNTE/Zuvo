@@ -31,6 +31,7 @@ const audit = require("./domain/audit");
 const versioning = require("./domain/versioning");
 const MigrationRunner = require("./domain/migrations");
 const workspaceManifest = require("./domain/workspaceManifest");
+const chatThemes = require("./domain/chatThemes");
 
 module.exports = {
     // Infra
@@ -69,5 +70,6 @@ module.exports = {
     audit,
     versioning,
     MigrationRunner,
-    workspaceManifest
+    workspaceManifest,
+    chatThemes
 };

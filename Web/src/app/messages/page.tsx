@@ -1,9 +1,13 @@
 "use client";
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
-import { Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck, Loader2, Clock, Users, Sparkles, X, User, VolumeX, Ban } from "lucide-react";
-import { useChat } from "@/hooks/useChat";
+import {
+    Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck,
+    Loader2, Clock, Users, Sparkles, X, User, VolumeX, Ban, Palette, Reply, Mic, Square
+} from "lucide-react";
+import { useChat, Message } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
@@ -11,12 +15,18 @@ import { useToast } from "@/context/ToastContext";
 import { safeImageSrc } from "@/lib/media";
 import { uploadMediaFile } from "@/lib/mediaUpload";
 import { safeFormatDate } from "@/lib/date";
+import { CHAT_QUICK_REACTIONS, ChatTheme, resolveChatTheme } from "@/lib/chatThemes";
+import ChatThemeModal from "@/app/components/chat/ChatThemeModal";
+import VoiceNotePlayer from "@/app/components/chat/VoiceNotePlayer";
 
 import { Suspense } from "react";
 import ModuleGuard from "@/app/components/ModuleGuard";
 
 function MessagesContent() {
     const { user } = useAuth();
+    const { isModuleEnabled } = useWorkspace();
+    const callsEnabled = isModuleEnabled("calls");
+    const voiceNotesEnabled = isModuleEnabled("voice_notes");
     const router = useRouter();
     const searchParams = useSearchParams();
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -31,6 +41,16 @@ function MessagesContent() {
     const [searchingMembers, setSearchingMembers] = useState(false);
     const [selectedMembers, setSelectedMembers] = useState<any[]>([]);
     const [showChatMenu, setShowChatMenu] = useState(false);
+    const [showThemeModal, setShowThemeModal] = useState(false);
+    const [savingTheme, setSavingTheme] = useState(false);
+    const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+    const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+    const [isRecording, setIsRecording] = useState(false);
+    const [recordSec, setRecordSec] = useState(0);
+    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+    const audioChunksRef = useRef<Blob[]>([]);
+    const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    const recordDurationRef = useRef(0);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const { toast } = useToast();
@@ -51,10 +71,13 @@ function MessagesContent() {
         isTyping,
         sendMessage,
         sendTyping,
+        updateChatTheme,
+        toggleReaction,
         refreshConversations
     } = useChat(selectedId || undefined);
 
     const activeChat = conversations.find(c => c._id === selectedId);
+    const activeTheme = resolveChatTheme(activeChat?.theme);
 
     useEffect(() => {
         if (conversations.length > 0 && !selectedId) {
@@ -143,9 +166,117 @@ function MessagesContent() {
 
     const handleSend = () => {
         if (!messageInput.trim()) return;
-        sendMessage(messageInput);
+        const replyOptions = replyingTo?._id
+            ? {
+                  replyToMessageId: replyingTo._id,
+                  replyPreview: {
+                      content:
+                          replyingTo.content ||
+                          (replyingTo.messageType === "voice" ? "Voice note" : "Attachment"),
+                      senderName:
+                          replyingTo.sender?.name || replyingTo.sender?.username || "User",
+                      messageType: replyingTo.messageType || "text",
+                  },
+              }
+            : undefined;
+        sendMessage(messageInput, [], replyOptions);
         setMessageInput("");
+        setReplyingTo(null);
         sendTyping(false);
+    };
+
+    const handleSelectTheme = async (patch: Partial<ChatTheme>) => {
+        if (!selectedId) return;
+        setSavingTheme(true);
+        try {
+            await updateChatTheme(selectedId, patch);
+            toast(`Chat theme set to ${patch.name || "custom"}`, "success");
+        } catch {
+            toast("Failed to update chat theme", "error");
+        } finally {
+            setSavingTheme(false);
+        }
+    };
+
+    const stopRecordingCleanup = () => {
+        if (recordTimerRef.current) {
+            clearInterval(recordTimerRef.current);
+            recordTimerRef.current = null;
+        }
+        setIsRecording(false);
+        setRecordSec(0);
+    };
+
+    const startVoiceRecording = async () => {
+        if (!selectedId || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+            toast("Voice recording is not supported in this browser.", "error");
+            return;
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const mimeType = typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm")
+                ? "audio/webm"
+                : undefined;
+            const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+            audioChunksRef.current = [];
+            recordDurationRef.current = 0;
+
+            recorder.ondataavailable = (ev) => {
+                if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+            };
+            recorder.onstop = async () => {
+                stream.getTracks().forEach((t) => t.stop());
+                const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+                const durationSec = Math.max(1, recordDurationRef.current);
+                stopRecordingCleanup();
+                if (blob.size < 256) return;
+
+                setUploadingImage(true);
+                try {
+                    const ext = (recorder.mimeType || "").includes("mp4") ? "m4a" : "webm";
+                    const file = new File([blob], `voice-${Date.now()}.${ext}`, {
+                        type: recorder.mimeType || "audio/webm",
+                    });
+                    const uploaded = await uploadMediaFile(file);
+                    await sendMessage("", [{
+                        url: uploaded.url,
+                        publicId: uploaded.publicId,
+                        fileType: "audio",
+                    }], {
+                        messageType: "voice",
+                        voiceMeta: {
+                            durationSec,
+                            waveform: [0.35, 0.7, 0.5, 0.9, 0.6, 0.4, 0.85, 0.6, 0.75, 0.4, 0.65, 0.5],
+                        },
+                    });
+                    toast("Voice note sent", "success");
+                } catch {
+                    toast("Failed to upload voice note", "error");
+                } finally {
+                    setUploadingImage(false);
+                }
+            };
+
+            mediaRecorderRef.current = recorder;
+            recorder.start();
+            setIsRecording(true);
+            setRecordSec(0);
+            recordTimerRef.current = setInterval(() => {
+                recordDurationRef.current += 1;
+                setRecordSec(recordDurationRef.current);
+            }, 1000);
+        } catch {
+            toast("Microphone permission denied.", "error");
+        }
+    };
+
+    const finishVoiceRecording = () => {
+        const rec = mediaRecorderRef.current;
+        if (rec && rec.state !== "inactive") {
+            rec.stop();
+        } else {
+            stopRecordingCleanup();
+        }
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -302,8 +433,22 @@ function MessagesContent() {
                                 </div>
                             </div>
                             <div className="flex items-center gap-2 text-zinc-400 relative">
-                                <Phone className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Voice call feature coming soon!", "info")} />
-                                <Video className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Video call feature coming soon!", "info")} />
+                                <button
+                                    type="button"
+                                    aria-label="Chat theme"
+                                    title="Chat Theme & Wallpaper"
+                                    onClick={() => setShowThemeModal(true)}
+                                    className="p-1.5 rounded-lg hover:text-white hover:bg-white/[0.06] transition-colors"
+                                    style={{ color: activeTheme.accentColor }}
+                                >
+                                    <Palette className="w-4 h-4" />
+                                </button>
+                                {callsEnabled && (
+                                    <>
+                                        <Phone className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Calling module active — WebRTC engine launches in Phase 4", "info")} />
+                                        <Video className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Video calling module active — WebRTC engine launches in Phase 4", "info")} />
+                                    </>
+                                )}
                                 <button
                                     type="button"
                                     aria-label="Conversation options"
@@ -369,7 +514,10 @@ function MessagesContent() {
                         </div>
 
                         {/* Messages Timeline */}
-                        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 pt-20 custom-scrollbar">
+                        <div
+                            className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 pt-20 custom-scrollbar transition-all"
+                            style={{ background: activeTheme.wallpaperValue }}
+                        >
                             {loading && messages.length === 0 ? (
                                 <div className="flex justify-center py-6">
                                     <Loader2 className="w-5 h-5 text-zinc-500 animate-spin" />
@@ -377,21 +525,58 @@ function MessagesContent() {
                             ) : (
                                 <>
                                     {messages.map((msg, idx) => {
-                                        const isMe = (msg.sender?.id || msg.sender?._id || msg.sender) === (user?.id || user?._id);
+                                        if (msg.messageType === "system") {
+                                            return (
+                                                <div key={msg._id || idx} className="flex justify-center py-1">
+                                                    <span className="px-3 py-1 rounded-full bg-black/40 border border-white/10 text-[11px] text-zinc-300 backdrop-blur-sm">
+                                                        {msg.content}
+                                                    </span>
+                                                </div>
+                                            );
+                                        }
+
+                                        const myId = String(user?.id || user?._id || "");
+                                        const isMe = String(msg.sender?.id || msg.sender?._id || msg.sender) === myId;
                                         const timeStr = safeFormatDate(msg.createdAt, "h:mm a");
+                                        const reactionCounts = (msg.reactions || []).reduce<Record<string, { count: number; mine: boolean }>>((acc, r) => {
+                                            if (!r?.emoji) return acc;
+                                            if (!acc[r.emoji]) acc[r.emoji] = { count: 0, mine: false };
+                                            acc[r.emoji].count += 1;
+                                            if (String(r.userId) === myId) acc[r.emoji].mine = true;
+                                            return acc;
+                                        }, {});
+
                                         return (
-                                            <div key={msg._id || idx} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
-                                                <div className={`max-w-[75%] sm:max-w-[65%] ${isMe ? "order-2" : ""}`}>
+                                            <div key={msg._id || idx} className={`group flex flex-col ${isMe ? "items-end" : "items-start"}`}>
+                                                <div className={`max-w-[78%] sm:max-w-[66%] flex items-end gap-1.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}>
                                                     <div
-                                                        className={`p-3 rounded-xl text-xs leading-relaxed ${isMe
-                                                            ? "bg-white text-zinc-950 rounded-tr-sm"
-                                                            : "bg-white/[0.06] text-zinc-200 rounded-tl-sm border border-white/[0.08]"
-                                                            } ${msg.status === 'sending' ? 'opacity-70' : ''}`}
+                                                        className={`p-3 rounded-xl text-xs leading-relaxed border border-white/10 ${
+                                                            activeTheme.wallpaperBlur ? "backdrop-blur-md" : ""
+                                                        } ${msg.status === "sending" ? "opacity-70" : ""}`}
+                                                        style={{
+                                                            backgroundColor: isMe ? activeTheme.senderBubbleColor : activeTheme.receiverBubbleColor,
+                                                            color: isMe ? activeTheme.senderTextColor : activeTheme.receiverTextColor,
+                                                        }}
                                                     >
+                                                        {msg.replyPreview?.content && (
+                                                            <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-black/20 border-l-2 border-current/60 text-[11px] opacity-85">
+                                                                <p className="font-semibold text-[10px]">{msg.replyPreview.senderName || "Reply"}</p>
+                                                                <p className="truncate">{msg.replyPreview.content}</p>
+                                                            </div>
+                                                        )}
+
                                                         {msg.attachments && msg.attachments.length > 0 && (
                                                             <div className="space-y-2 mb-1.5">
-                                                                {msg.attachments.map((attachment: any, attIdx: number) => (
-                                                                    isImageAttachment(attachment) ? (
+                                                                {msg.attachments.map((attachment: any, attIdx: number) =>
+                                                                    attachment.fileType === "audio" || msg.messageType === "voice" ? (
+                                                                        <VoiceNotePlayer
+                                                                            key={attIdx}
+                                                                            url={attachment.url}
+                                                                            durationSec={msg.voiceMeta?.durationSec}
+                                                                            waveform={msg.voiceMeta?.waveform}
+                                                                            isMe={isMe}
+                                                                        />
+                                                                    ) : isImageAttachment(attachment) ? (
                                                                         <Image
                                                                             key={attIdx}
                                                                             src={attachment.url}
@@ -414,16 +599,74 @@ function MessagesContent() {
                                                                             {attachment.url}
                                                                         </a>
                                                                     )
-                                                                ))}
+                                                                )}
                                                             </div>
                                                         )}
                                                         {msg.content}
                                                     </div>
-                                                    <div className={`text-[10px] text-zinc-500 mt-1 flex items-center gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
-                                                        {timeStr}
-                                                        {isMe && msg.status === 'sending' && <Clock className="w-3 h-3 text-zinc-500 ml-1" />}
-                                                        {isMe && msg.status !== 'sending' && <CheckCheck className="w-3 h-3 text-zinc-400 ml-1" />}
+
+                                                    {msg._id && (
+                                                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 relative">
+                                                            <button
+                                                                type="button"
+                                                                title="Reply"
+                                                                onClick={() => setReplyingTo(msg)}
+                                                                className="p-1 rounded-full bg-black/50 text-zinc-300 hover:text-white"
+                                                            >
+                                                                <Reply className="w-3 h-3" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                title="React"
+                                                                onClick={() => setReactionTargetId((prev) => (prev === msg._id ? null : msg._id || null))}
+                                                                className="px-1.5 py-0.5 rounded-full bg-black/50 text-[11px] hover:bg-black/70"
+                                                            >
+                                                                {activeTheme.quickEmoji}
+                                                            </button>
+                                                            {reactionTargetId === msg._id && (
+                                                                <div className={`absolute bottom-7 ${isMe ? "right-0" : "left-0"} z-30 flex items-center gap-1 px-2 py-1 rounded-full bg-zinc-900 border border-white/15 shadow-xl`}>
+                                                                    {CHAT_QUICK_REACTIONS.map((emoji) => (
+                                                                        <button
+                                                                            key={emoji}
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                toggleReaction(msg._id!, emoji);
+                                                                                setReactionTargetId(null);
+                                                                            }}
+                                                                            className="hover:scale-125 transition-transform text-xs px-0.5"
+                                                                        >
+                                                                            {emoji}
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {Object.keys(reactionCounts).length > 0 && msg._id && (
+                                                    <div className="flex flex-wrap gap-1 mt-1">
+                                                        {Object.entries(reactionCounts).map(([emoji, info]) => (
+                                                            <button
+                                                                key={emoji}
+                                                                type="button"
+                                                                onClick={() => toggleReaction(msg._id!, emoji)}
+                                                                className={`px-1.5 py-0.5 rounded-full text-[10px] border transition-colors ${
+                                                                    info.mine
+                                                                        ? "bg-emerald-500/20 border-emerald-400/50 text-white"
+                                                                        : "bg-black/50 border-white/10 text-zinc-300"
+                                                                }`}
+                                                            >
+                                                                {emoji} {info.count > 1 ? info.count : ""}
+                                                            </button>
+                                                        ))}
                                                     </div>
+                                                )}
+
+                                                <div className={`text-[10px] text-zinc-400 mt-1 flex items-center gap-1 ${isMe ? "justify-end" : "justify-start"}`}>
+                                                    {timeStr}
+                                                    {isMe && msg.status === "sending" && <Clock className="w-3 h-3 text-zinc-400 ml-1" />}
+                                                    {isMe && msg.status !== "sending" && <CheckCheck className="w-3 h-3 text-zinc-300 ml-1" />}
                                                 </div>
                                             </div>
                                         );
@@ -435,6 +678,21 @@ function MessagesContent() {
 
                         {/* Input Area */}
                         <div className="p-3 bg-[#111113]/80 border-t border-white/[0.08] backdrop-blur-md space-y-2">
+                            {replyingTo && (
+                                <div className="flex items-center justify-between px-3 py-1.5 rounded-lg bg-white/[0.05] border-l-2 border-emerald-400 text-xs">
+                                    <div className="min-w-0">
+                                        <p className="text-[10px] font-semibold text-emerald-400">
+                                            Replying to {replyingTo.sender?.name || replyingTo.sender?.username || "message"}
+                                        </p>
+                                        <p className="text-zinc-300 truncate text-[11px]">
+                                            {replyingTo.content || (replyingTo.messageType === "voice" ? "Voice note" : "Attachment")}
+                                        </p>
+                                    </div>
+                                    <button type="button" onClick={() => setReplyingTo(null)} className="text-zinc-400 hover:text-white ml-2">
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                </div>
+                            )}
                             {smartReplies.length > 0 && (
                                 <div className="flex flex-wrap gap-1.5">
                                     {smartReplies.map((reply, idx) => (
@@ -476,18 +734,41 @@ function MessagesContent() {
                                     className="hidden"
                                     onChange={handleImageSelect}
                                 />
+                                {voiceNotesEnabled && (
+                                    <button
+                                        type="button"
+                                        onClick={isRecording ? finishVoiceRecording : startVoiceRecording}
+                                        disabled={uploadingImage}
+                                        title={isRecording ? `Stop & send (${recordSec}s)` : "Record voice note"}
+                                        className={`p-2 rounded-lg transition-colors flex items-center gap-1 ${
+                                            isRecording
+                                                ? "bg-rose-500/20 text-rose-400 animate-pulse"
+                                                : "text-zinc-400 hover:text-white hover:bg-white/[0.06]"
+                                        }`}
+                                    >
+                                        {isRecording ? (
+                                            <>
+                                                <Square className="w-3.5 h-3.5 fill-current" />
+                                                <span className="text-[10px] font-mono">{recordSec}s</span>
+                                            </>
+                                        ) : (
+                                            <Mic className="w-4 h-4" />
+                                        )}
+                                    </button>
+                                )}
                                 <input
                                     type="text"
                                     value={messageInput}
                                     onKeyDown={handleKeyDown}
                                     onChange={(e) => onTyping(e.target.value)}
-                                    placeholder="Type a message..."
-                                    className="flex-1 bg-white/[0.04] border border-white/[0.08] rounded-lg py-2 px-3.5 text-xs text-white focus:outline-none focus:border-white/30 placeholder-zinc-500"
+                                    placeholder={isRecording ? "Recording voice note..." : "Type a message..."}
+                                    disabled={isRecording}
+                                    className="flex-1 bg-white/[0.04] border border-white/[0.08] rounded-lg py-2 px-3.5 text-xs text-white focus:outline-none focus:border-white/30 placeholder-zinc-500 disabled:opacity-60"
                                 />
                                 <button
                                     type="button"
                                     onClick={handleSend}
-                                    disabled={!messageInput.trim()}
+                                    disabled={!messageInput.trim() || isRecording}
                                     className="btn-primary !p-2 !rounded-lg disabled:opacity-40"
                                 >
                                     <Send className="w-3.5 h-3.5" />
@@ -507,6 +788,14 @@ function MessagesContent() {
                     </div>
                 )}
             </div>
+            {showThemeModal && activeChat && (
+                <ChatThemeModal
+                    currentTheme={activeTheme}
+                    saving={savingTheme}
+                    onClose={() => setShowThemeModal(false)}
+                    onSelect={handleSelectTheme}
+                />
+            )}
             {showGroupModal && (
                 <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" role="dialog" aria-modal="true">
                     <form onSubmit={handleCreateGroup} className="w-full max-w-sm bg-zinc-900 border border-white/10 rounded-xl p-4 space-y-3">

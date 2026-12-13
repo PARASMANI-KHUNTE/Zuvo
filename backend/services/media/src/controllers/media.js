@@ -26,9 +26,13 @@ exports.uploadFile = asyncHandler(async (req, res, next) => {
     // Offload derivative generation (compressed variants) to the background worker
     const resourceType = req.file.mimetype.startsWith("video")
         ? "video"
-        : req.file.mimetype.startsWith("image") ? "image" : "raw";
+        : req.file.mimetype.startsWith("audio")
+          ? "audio"
+          : req.file.mimetype.startsWith("image")
+            ? "image"
+            : "raw";
 
-    if (resourceType !== "raw") {
+    if (resourceType === "image" || resourceType === "video") {
         try {
             await MessageBus.publish("zuvo_tasks", {
                 type: "MEDIA_COMPRESSION",
