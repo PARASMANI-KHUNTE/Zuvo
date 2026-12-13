@@ -2,23 +2,24 @@ import { Tabs, useRouter, Href } from 'expo-router';
 import React from 'react';
 import { HapticTab } from '@/components/haptic-tab';
 import { Ionicons } from '@expo/vector-icons';
-import { ZuvoTheme } from '@/constants/theme';
+import { useZuvoTheme } from '@/context/ThemeContext';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function TabLayout() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { theme } = useZuvoTheme();
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: ZuvoTheme.primary,
-        tabBarInactiveTintColor: ZuvoTheme.muted,
+        tabBarActiveTintColor: theme.primary,
+        tabBarInactiveTintColor: theme.muted,
         tabBarStyle: {
-          backgroundColor: ZuvoTheme.surface,
+          backgroundColor: theme.surface,
           borderTopWidth: 1,
-          borderTopColor: ZuvoTheme.border,
+          borderTopColor: theme.border,
           height: 58 + insets.bottom,
           paddingBottom: Math.max(8, insets.bottom),
           paddingTop: 6,
@@ -54,11 +55,11 @@ export default function TabLayout() {
                 width: 34,
                 height: 34,
                 borderRadius: 17,
-                backgroundColor: ZuvoTheme.primary,
+                backgroundColor: theme.primary,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}>
-              <Ionicons size={20} name="add" color={ZuvoTheme.primaryForeground} />
+              <Ionicons size={20} name="add" color={theme.primaryForeground} />
             </View>
           ),
         }}

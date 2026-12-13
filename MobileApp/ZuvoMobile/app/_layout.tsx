@@ -1,4 +1,4 @@
-import { DarkTheme, ThemeProvider } from '@react-navigation/native';
+import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Href, Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
@@ -6,6 +6,7 @@ import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
+import { ZuvoThemeProvider, useZuvoTheme } from '../context/ThemeContext';
 import { ToastProvider } from '../context/ToastContext';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import * as SplashScreen from 'expo-splash-screen';
@@ -19,6 +20,7 @@ export const unstable_settings = {
 
 function RootLayoutNav() {
   const { user, isLoading } = useAuth();
+  const { theme } = useZuvoTheme();
   const segments = useSegments();
   const router = useRouter();
 
@@ -39,7 +41,7 @@ function RootLayoutNav() {
   }, [user, isLoading, segments, router]);
 
   return (
-    <ThemeProvider value={DarkTheme}>
+    <ThemeProvider value={theme.mode === 'light' ? DefaultTheme : DarkTheme}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="auth/login" options={{ animation: 'fade' }} />
@@ -60,7 +62,7 @@ function RootLayoutNav() {
         <Stack.Screen name="saved" options={{ animation: 'slide_from_right' }} />
         <Stack.Screen name="admin" options={{ animation: 'slide_from_right' }} />
       </Stack>
-      <StatusBar style="light" />
+      <StatusBar style={theme.mode === 'light' ? 'dark' : 'light'} />
     </ThemeProvider>
   );
 }
@@ -71,9 +73,11 @@ export default function RootLayout() {
       <ErrorBoundary>
         <ToastProvider>
           <AuthProvider>
-            <SocketProvider>
-              <RootLayoutNav />
-            </SocketProvider>
+            <ZuvoThemeProvider>
+              <SocketProvider>
+                <RootLayoutNav />
+              </SocketProvider>
+            </ZuvoThemeProvider>
           </AuthProvider>
         </ToastProvider>
       </ErrorBoundary>

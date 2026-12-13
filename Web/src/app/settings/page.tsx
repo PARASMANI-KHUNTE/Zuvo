@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import {
-    User, Camera, Lock, Bell,
+    User, Camera, Lock, Bell, Palette,
     Globe, Trash2, CheckCircle2, AlertTriangle,
     Loader2, Twitter, Instagram, Github, MapPin, AlertCircle, Save
 } from "lucide-react";
@@ -15,6 +15,7 @@ import { safeImageSrc } from "@/lib/media";
 import { uploadMediaFile } from "@/lib/mediaUpload";
 import BlockedUsersPanel from "@/app/components/settings/BlockedUsersPanel";
 import NotificationPrefsPanel from "@/app/components/settings/NotificationPrefsPanel";
+import AppearancePanel from "@/app/components/settings/AppearancePanel";
 import imageCompression from "browser-image-compression";
 
 const compressImage = async (file: File): Promise<File> => {
@@ -33,6 +34,7 @@ const compressImage = async (file: File): Promise<File> => {
 
 const SETTINGS_TABS = [
     { id: "account", label: "Account Overview", icon: User },
+    { id: "appearance", label: "Appearance & Theme", icon: Palette },
     { id: "privacy", label: "Privacy & Security", icon: Lock },
     { id: "notifications", label: "Notifications", icon: Bell },
 ];
@@ -519,6 +521,10 @@ export default function SettingsPage() {
 
                 {activeTab === "notifications" && (
                     <NotificationPrefsPanel />
+                )}
+
+                {activeTab === "appearance" && (
+                    <AppearancePanel />
                 )}
 
             </div>

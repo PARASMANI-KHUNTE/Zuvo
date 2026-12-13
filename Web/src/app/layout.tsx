@@ -3,6 +3,7 @@ import { Inter, Outfit } from "next/font/google";
 import "./globals.css";
 
 import { AuthProvider } from "@/context/AuthContext";
+import { ThemeProvider } from "@/context/ThemeContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { ConfirmationProvider } from "@/context/ConfirmationContext";
 import { SocketProvider } from "@/context/SocketContext";
@@ -23,14 +24,16 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${inter.variable} ${outfit.variable} font-sans antialiased min-h-screen bg-[#09090b] text-[#fafafa] selection:bg-white/20 selection:text-white`}>
+      <body className={`${inter.variable} ${outfit.variable} font-sans antialiased min-h-screen bg-background text-foreground selection:bg-primary/20`}>
         <ToastProvider>
           <AuthProvider>
-            <ConfirmationProvider>
-              <SocketProvider>
-                <LayoutWrapper>{children}</LayoutWrapper>
-              </SocketProvider>
-            </ConfirmationProvider>
+            <ThemeProvider>
+              <ConfirmationProvider>
+                <SocketProvider>
+                  <LayoutWrapper>{children}</LayoutWrapper>
+                </SocketProvider>
+              </ConfirmationProvider>
+            </ThemeProvider>
           </AuthProvider>
         </ToastProvider>
       </body>
