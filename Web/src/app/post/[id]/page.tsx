@@ -38,6 +38,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
     const [qaAnswer, setQaAnswer] = useState<string | null>(null);
     const [askingQa, setAskingQa] = useState(false);
     const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
+    const [threadPosts, setThreadPosts] = useState<any[]>([]);
     const [isMutedAuthor, setIsMutedAuthor] = useState(false);
     const [reportTarget, setReportTarget] = useState<{ type: "post" | "comment" | "user"; id: string } | null>(null);
 
@@ -61,6 +62,13 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                     apiClient.get(`/search/related/${postData._id}?limit=4`)
                         .then(r => setRelatedPosts(r.data?.data || []))
                         .catch(() => {});
+                    if (postData.threadRootId || postData.postType === "thread") {
+                        apiClient.get(`/blogs/${postData._id}/thread`)
+                            .then(r => setThreadPosts(r.data?.data || []))
+                            .catch(() => {});
+                    } else {
+                        setThreadPosts([]);
+                    }
                     const authorId = postData.author?._id || postData.author?.id;
                     const viewerId = currentUser?._id || currentUser?.id;
                     if (authorId && viewerId && String(authorId) !== String(viewerId)) {
@@ -360,8 +368,32 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
 
                     {/* Body & Unified Media */}
                     <div className="space-y-3.5">
-                        <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug">{post.title}</h1>
+                        {post.title ? (
+                            <h1 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug">{post.title}</h1>
+                        ) : null}
                         <p className="text-zinc-300 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap">{post.content}</p>
+
+                        {threadPosts.length > 1 && (
+                            <div className="space-y-2.5 pt-2 border-t border-white/[0.08]">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
+                                    Full Thread ({threadPosts.length} parts)
+                                </p>
+                                {threadPosts.map((tp: any, idx: number) => (
+                                    <Link
+                                        key={tp._id}
+                                        href={`/post/${tp._id}`}
+                                        className={`block p-3 rounded-xl border text-xs transition-colors ${
+                                            tp._id === post._id
+                                                ? "border-sky-400/50 bg-sky-500/10 text-white"
+                                                : "border-white/[0.08] bg-white/[0.02] text-zinc-300 hover:border-white/20"
+                                        }`}
+                                    >
+                                        <span className="text-[10px] font-mono text-zinc-500 mr-2">#{idx + 1}</span>
+                                        {tp.content}
+                                    </Link>
+                                ))}
+                            </div>
+                        )}
 
                         {(post.media && post.media.length > 0) ? (
                             <div className="space-y-3">

@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
-import { Heart, MessageCircle, Share2, MoreHorizontal, Bookmark, EyeOff, Edit3, Trash2, Flag } from "lucide-react";
+import { Heart, MessageCircle, Share2, MoreHorizontal, Bookmark, EyeOff, Edit3, Trash2, Flag, Repeat2, CheckCircle2, Layers } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -8,10 +8,12 @@ import apiClient from "@/lib/api";
 import { safeImageSrc } from "@/lib/media";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
+import { PostPoll } from "@/hooks/usePosts";
 import ReportModal from "@/app/components/ReportModal";
 
 interface PostCardProps {
     id: string;
+    postType?: "article" | "micro" | "thread" | "poll" | "repost";
     author: string;
     avatar?: string;
     title?: string;
@@ -20,16 +22,25 @@ interface PostCardProps {
     media?: Array<{ url: string; type: string; publicId: string }>;
     likes: number;
     comments: number;
+    reposts?: number;
     timestamp: string;
     initialIsLiked?: boolean;
     initialIsSaved?: boolean;
     isOwnPost?: boolean;
     tags?: string[];
+    poll?: PostPoll;
+    viewerPollVote?: string | null;
+    quotedPost?: any;
+    repostOfPost?: any;
+    threadRootId?: string | null;
+    threadOrder?: number;
     onDelete?: (id: string) => void;
+    onRepostSuccess?: () => void;
 }
 
 const PostCard = React.memo(function PostCard({
     id,
+    postType = "article",
     author,
     avatar,
     title,
@@ -38,12 +49,20 @@ const PostCard = React.memo(function PostCard({
     media = [],
     likes: initialLikes = 0,
     comments = 0,
+    reposts: initialReposts = 0,
     timestamp,
     initialIsLiked = false,
     initialIsSaved = false,
     isOwnPost = false,
     tags = [],
-    onDelete
+    poll: initialPoll,
+    viewerPollVote: initialPollVote = null,
+    quotedPost,
+    repostOfPost,
+    threadRootId,
+    threadOrder = 0,
+    onDelete,
+    onRepostSuccess
 }: PostCardProps) {
     const router = useRouter();
     const { toast } = useToast();
@@ -51,11 +70,49 @@ const PostCard = React.memo(function PostCard({
     const [likes, setLikes] = useState(initialLikes);
     const [isLiked, setIsLiked] = useState(initialIsLiked);
     const [isSaved, setIsSaved] = useState(initialIsSaved);
+    const [reposts, setReposts] = useState(initialReposts);
+    const [pollState, setPollState] = useState<PostPoll | undefined>(initialPoll);
+    const [votedOptionId, setVotedOptionId] = useState<string | null>(initialPollVote);
+    const [votingPoll, setVotingPoll] = useState(false);
+    const [repostMenuOpen, setRepostMenuOpen] = useState(false);
+    const [quoteText, setQuoteText] = useState("");
     const [liking, setLiking] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [hidden, setHidden] = useState(false);
     const [reportOpen, setReportOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
+
+    const handlePollVote = async (e: React.MouseEvent, optionId: string) => {
+        e.stopPropagation();
+        if (votingPoll || votedOptionId) return;
+        setVotingPoll(true);
+        try {
+            const res = await apiClient.post(`/blogs/${id}/vote`, { optionId });
+            if (res.data?.success && res.data?.data) {
+                setPollState(res.data.data.poll);
+                setVotedOptionId(res.data.data.viewerPollVote || optionId);
+                toast("Vote recorded!", "success");
+            }
+        } catch (err: any) {
+            toast(err?.response?.data?.message || "Could not submit vote", "error");
+        } finally {
+            setVotingPoll(false);
+        }
+    };
+
+    const handleRepost = async (e: React.MouseEvent, withQuote = false) => {
+        e.stopPropagation();
+        try {
+            await apiClient.post(`/blogs/${id}/repost`, withQuote ? { quoteContent: quoteText.trim() } : {});
+            setReposts((r) => r + 1);
+            setRepostMenuOpen(false);
+            setQuoteText("");
+            toast(withQuote ? "Quote post published!" : "Reposted!", "success");
+            onRepostSuccess?.();
+        } catch (err: any) {
+            toast(err?.response?.data?.message || "Failed to repost", "error");
+        }
+    };
 
     // Close menu on click outside
     useEffect(() => {
@@ -205,6 +262,21 @@ const PostCard = React.memo(function PostCard({
             className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] hover:border-white/[0.16] rounded-xl p-5 space-y-3 transition-all cursor-pointer relative"
         >
             {/* Header */}
+            {(repostOfPost || postType === "thread" || threadRootId) && (
+                <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                    {repostOfPost ? (
+                        <>
+                            <Repeat2 className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>@{author} reposted</span>
+                        </>
+                    ) : (
+                        <>
+                            <Layers className="w-3.5 h-3.5 text-sky-400" />
+                            <span>Thread · Part {(threadOrder || 0) + 1}</span>
+                        </>
+                    )}
+                </div>
+            )}
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-full bg-zinc-800 border border-white/10 overflow-hidden relative flex-shrink-0">
@@ -297,16 +369,85 @@ const PostCard = React.memo(function PostCard({
 
             {/* Content & Media */}
             <div className="space-y-2.5">
-                {title && (
+                {title ? (
                     <h2 className="text-zinc-100 font-semibold text-xs leading-snug">
                         {title}
                     </h2>
-                )}
+                ) : null}
                 {content ? (
                     <p className="text-zinc-200 text-xs leading-relaxed whitespace-pre-wrap font-normal">
                         {renderContentWithLinks(content)}
                     </p>
                 ) : null}
+
+                {/* Interactive Poll Card */}
+                {pollState?.options?.length ? (
+                    <div
+                        className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-2"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {pollState.options.map((opt) => {
+                            const total = Math.max(0, pollState.totalVotes || 0);
+                            const pct = total > 0 ? Math.round((opt.votesCount / total) * 100) : 0;
+                            const isMine = votedOptionId === opt.id;
+                            const showResults = Boolean(votedOptionId) || Boolean(pollState.expiresAt && new Date(pollState.expiresAt).getTime() <= Date.now());
+                            return (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    disabled={votingPoll || showResults}
+                                    onClick={(e) => handlePollVote(e, opt.id)}
+                                    className={`w-full relative overflow-hidden rounded-lg border px-3 py-2 text-left text-xs transition-all ${
+                                        isMine
+                                            ? "border-emerald-400/60 text-white font-semibold"
+                                            : "border-white/[0.08] text-zinc-200 hover:border-white/20"
+                                    }`}
+                                >
+                                    {showResults && (
+                                        <span
+                                            className={`absolute inset-y-0 left-0 ${isMine ? "bg-emerald-500/25" : "bg-white/[0.08]"}`}
+                                            style={{ width: `${pct}%` }}
+                                        />
+                                    )}
+                                    <span className="relative z-10 flex items-center justify-between gap-2">
+                                        <span className="flex items-center gap-1.5">
+                                            {isMine && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                                            {opt.text}
+                                        </span>
+                                        {showResults && <span className="text-[11px] font-mono text-zinc-300">{pct}%</span>}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                        <p className="text-[10px] text-zinc-500 pt-0.5">
+                            {pollState.totalVotes || 0} votes {votedOptionId ? "· Voted" : "· Tap an option to vote"}
+                        </p>
+                    </div>
+                ) : null}
+
+                {/* Embedded Quote or Repost Card */}
+                {(quotedPost || repostOfPost) && (() => {
+                    const embedded = quotedPost || repostOfPost;
+                    return (
+                        <div
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                router.push(`/post/${embedded.slug || embedded._id}`);
+                            }}
+                            className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.1] hover:border-white/20 space-y-1 transition-colors"
+                        >
+                            <div className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                                <span className="font-semibold text-zinc-200">
+                                    @{embedded.author?.username || "creator"}
+                                </span>
+                                {embedded.title && <span className="truncate text-zinc-500">· {embedded.title}</span>}
+                            </div>
+                            {embedded.content && (
+                                <p className="text-xs text-zinc-300 line-clamp-3">{embedded.content}</p>
+                            )}
+                        </div>
+                    );
+                })()}
 
                 {/* Media Render */}
                 {media && media.length > 0 ? (
@@ -387,6 +528,47 @@ const PostCard = React.memo(function PostCard({
                     count={comments}
                     onClick={(e) => { e.stopPropagation(); router.push(`/post/${id}`); }}
                 />
+                <div className="relative">
+                    <ActionButton
+                        icon={<Repeat2 className="w-3.5 h-3.5" />}
+                        count={reposts}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setRepostMenuOpen((p) => !p);
+                        }}
+                    />
+                    {repostMenuOpen && (
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute bottom-7 left-0 z-30 w-60 bg-[#18181b] border border-white/15 rounded-xl p-2.5 shadow-2xl space-y-2"
+                        >
+                            <button
+                                type="button"
+                                onClick={(e) => handleRepost(e, false)}
+                                className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-white hover:bg-white/10 flex items-center gap-2"
+                            >
+                                <Repeat2 className="w-3.5 h-3.5 text-emerald-400" /> Repost now
+                            </button>
+                            <div className="space-y-1.5 pt-1 border-t border-white/10">
+                                <input
+                                    type="text"
+                                    value={quoteText}
+                                    onChange={(e) => setQuoteText(e.target.value)}
+                                    placeholder="Add a quote thought..."
+                                    className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                                />
+                                <button
+                                    type="button"
+                                    disabled={!quoteText.trim()}
+                                    onClick={(e) => handleRepost(e, true)}
+                                    className="btn-primary w-full !py-1 text-[11px] disabled:opacity-40"
+                                >
+                                    Publish Quote Post
+                                </button>
+                            </div>
+                        </div>
+                    )}
+                </div>
                 <ActionButton
                     icon={<Share2 className="w-3.5 h-3.5" />}
                     onClick={handleShare}
