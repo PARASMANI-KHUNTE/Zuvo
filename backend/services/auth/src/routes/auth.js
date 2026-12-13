@@ -25,7 +25,8 @@ const {
 } = require("../controllers/auth");
 const passport = require("passport");
 const { createState, isAllowedMobileRedirectUri } = require("../utils/oauthState");
-const { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema, updateProfileSchema } = require("../validations/auth");
+const { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema, updateProfileSchema, workspaceUpdateSchema, createPresetSchema, updatePresetSchema, themeUpdateSchema } = require("../validations/auth");
+const { getWorkspace, updateWorkspace, createPreset, updatePreset, deletePreset, updateTheme } = require("../controllers/workspace");
 const { authenticate, authorize, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
 
 /**
@@ -177,6 +178,12 @@ router.post("/refresh-token", rateLimiter(900, 60), refreshToken);
  *         description: Current user data
  */
 router.get("/me", authenticate, rateLimiter(3600, 500), getMe);
+router.get("/workspace", authenticate, rateLimiter(3600, 500), getWorkspace);
+router.put("/workspace", authenticate, rateLimiter(3600, 300), validator(workspaceUpdateSchema), updateWorkspace);
+router.post("/presets", authenticate, rateLimiter(3600, 120), validator(createPresetSchema), createPreset);
+router.put("/presets/:presetId", authenticate, rateLimiter(3600, 120), validator(updatePresetSchema), updatePreset);
+router.delete("/presets/:presetId", authenticate, rateLimiter(3600, 120), deletePreset);
+router.put("/theme", authenticate, rateLimiter(3600, 300), validator(themeUpdateSchema), updateTheme);
 router.put("/profile", authenticate, rateLimiter(3600, 500), validator(updateProfileSchema), updateProfile);
 router.delete("/profile", authenticate, rateLimiter(3600, 500), deleteAccount);
 router.put("/change-password", authenticate, rateLimiter(3600, 500), validator(changePasswordSchema), changePassword);
