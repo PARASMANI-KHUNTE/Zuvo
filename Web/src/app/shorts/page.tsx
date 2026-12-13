@@ -5,6 +5,8 @@ import { Heart, MessageCircle, Share2, ArrowLeft, Loader2, Music2, TrendingUp } 
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
+import ModuleGuard from "@/app/components/ModuleGuard";
 import Link from "next/link";
 import { useToast } from "@/context/ToastContext";
 import { safeImageSrc } from "@/lib/media";
@@ -29,6 +31,8 @@ interface ShortVideo {
 export default function ShortsPage() {
     const router = useRouter();
     const { user: currentUser, isAuthenticated, loading: authLoading } = useAuth();
+    const { isModuleEnabled } = useWorkspace();
+    const shortsEnabled = isModuleEnabled("shorts");
     const { toast } = useToast();
     const [shorts, setShorts] = useState<ShortVideo[]>([]);
     const [loading, setLoading] = useState(true);
@@ -105,10 +109,14 @@ export default function ShortsPage() {
             router.push("/auth/login");
             return;
         }
+        if (!shortsEnabled) {
+            setLoading(false);
+            return;
+        }
         const abortController = new AbortController();
         fetchShorts(1, abortController.signal);
         return () => abortController.abort();
-    }, [fetchShorts, authLoading, isAuthenticated, router]);
+    }, [fetchShorts, authLoading, isAuthenticated, shortsEnabled, router]);
 
     const lastVideoElementRef = useCallback(
         (node: HTMLDivElement | null) => {
@@ -190,6 +198,10 @@ export default function ShortsPage() {
     };
 
     const fallbackAvatar = (seed: string) => `https://api.dicebear.com/7.x/avataaars/svg?seed=${seed}`;
+
+    if (!shortsEnabled) {
+        return <ModuleGuard moduleId="shorts">{null}</ModuleGuard>;
+    }
 
     return (
         <div className="w-full max-w-lg mx-auto h-[100dvh] bg-black relative overflow-hidden flex flex-col">

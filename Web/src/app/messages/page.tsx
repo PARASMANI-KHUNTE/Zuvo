@@ -13,6 +13,7 @@ import { uploadMediaFile } from "@/lib/mediaUpload";
 import { safeFormatDate } from "@/lib/date";
 
 import { Suspense } from "react";
+import ModuleGuard from "@/app/components/ModuleGuard";
 
 function MessagesContent() {
     const { user } = useAuth();
@@ -582,8 +583,10 @@ function MessagesContent() {
 
 export default function MessagesPage() {
     return (
-        <Suspense fallback={<div>Loading...</div>}>
-            <MessagesContent />
-        </Suspense>
+        <ModuleGuard moduleId="chat">
+            <Suspense fallback={<div>Loading...</div>}>
+                <MessagesContent />
+            </Suspense>
+        </ModuleGuard>
     );
 }

@@ -20,6 +20,7 @@ import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useZuvoTheme } from '../context/ThemeContext';
 import { AppearanceSection } from '../components/AppearanceSection';
+import { WorkspaceSection } from '../components/WorkspaceSection';
 import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../utils/media';
 
@@ -237,6 +238,7 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <WorkspaceSection />
         <AppearanceSection />
 
         <Text style={[styles.sectionTitle, { color: theme.primary }]}>Profile Media</Text>

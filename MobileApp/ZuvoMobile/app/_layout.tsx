@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { SocketProvider } from '../context/SocketContext';
 import { ZuvoThemeProvider, useZuvoTheme } from '../context/ThemeContext';
+import { WorkspaceProvider } from '../context/WorkspaceContext';
 import { ToastProvider } from '../context/ToastContext';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import * as SplashScreen from 'expo-splash-screen';
@@ -74,9 +75,11 @@ export default function RootLayout() {
         <ToastProvider>
           <AuthProvider>
             <ZuvoThemeProvider>
-              <SocketProvider>
-                <RootLayoutNav />
-              </SocketProvider>
+              <WorkspaceProvider>
+                <SocketProvider>
+                  <RootLayoutNav />
+                </SocketProvider>
+              </WorkspaceProvider>
             </ZuvoThemeProvider>
           </AuthProvider>
         </ToastProvider>

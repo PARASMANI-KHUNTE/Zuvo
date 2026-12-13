@@ -5,6 +5,7 @@ import { useRouter, Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useZuvoTheme } from '@/context/ThemeContext';
+import { useWorkspace } from '@/context/WorkspaceContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../../utils/media';
 
@@ -12,6 +13,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { theme } = useZuvoTheme();
+  const { config, builtinPresets, savedPresets, applyPreset } = useWorkspace();
 
   const handleLogout = () => {
     Alert.alert(
@@ -33,6 +35,7 @@ export default function ProfileScreen() {
 
   const settingsItems = [
     { id: '0', title: 'View Public Profile', icon: 'person-circle-outline', onPress: () => user?.username ? router.push(`/profile/${user.username}` as Href) : router.push('/settings' as Href) },
+    { id: 'workspace', title: 'Workspace & Presets', icon: 'grid-outline', onPress: () => router.push('/settings' as Href) },
     { id: 'saved', title: 'Saved Posts', icon: 'bookmark-outline', onPress: () => router.push('/saved' as Href) },
     ...(user?.role === 'admin' ? [{ id: 'admin', title: 'Admin Console', icon: 'shield-outline', onPress: () => router.push('/admin' as Href) }] : []),
     { id: '1', title: 'Account Settings', icon: 'person-outline', onPress: () => router.push('/settings' as Href) },
@@ -70,6 +73,35 @@ export default function ProfileScreen() {
           >
             <Text style={[styles.editProfileBtnText, { color: theme.primary }]}>Edit Profile</Text>
           </TouchableOpacity>
+        </View>
+
+        {/* Quick Workspace Preset Bar */}
+        <View style={{ paddingHorizontal: 20, paddingTop: 18 }}>
+          <Text style={[styles.sectionTitle, { color: theme.primary, marginBottom: 10 }]}>Active Workspace Preset</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {[...savedPresets, ...builtinPresets].map((preset) => {
+              const pid = preset.presetId || preset.id;
+              const active = config.activePresetId === pid;
+              return (
+                <TouchableOpacity
+                  key={pid}
+                  onPress={() => applyPreset(pid)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    backgroundColor: active ? theme.primary : theme.surface,
+                    borderColor: active ? theme.primary : theme.borderStrong,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: active ? theme.primaryForeground : theme.primary }}>
+                    {preset.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {/* Settings List */}

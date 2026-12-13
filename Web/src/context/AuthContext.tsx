@@ -28,7 +28,7 @@ interface User {
         activePresetId?: string;
         enabledModules?: string[];
         pinnedNav?: string[];
-        homeWidgets?: Record<string, boolean>;
+        homeWidgets?: Record<string, boolean | undefined>;
         onboardingCompletedModules?: boolean;
     };
     savedPresets?: any[];

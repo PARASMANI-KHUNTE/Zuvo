@@ -1,79 +1,159 @@
 "use client";
-import React from "react";
+import React, { useState } from "react";
 import Image from "next/image";
-import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark } from "lucide-react";
+import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
-import apiClient from "@/lib/api";
 import { safeImageSrc } from "@/lib/media";
 import { useAuth } from "@/context/AuthContext";
 import { useModals } from "@/context/ModalContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
+import { useToast } from "@/context/ToastContext";
 
 export default function Sidebar() {
     const router = useRouter();
     const pathname = usePathname();
     const { logout, user } = useAuth();
     const { openModal } = useModals();
+    const { config, builtinPresets, savedPresets, isModuleEnabled, applyPreset } = useWorkspace();
+    const { toast } = useToast();
+    const [presetOpen, setPresetOpen] = useState(false);
+
+    const activePreset =
+        builtinPresets.find((p) => p.id === config.activePresetId) ||
+        savedPresets.find((p) => (p.presetId || p.id) === config.activePresetId);
 
     const handleLogout = async () => {
         await logout();
         router.push("/");
     };
 
+    const handleQuickPreset = async (id: string, name: string) => {
+        setPresetOpen(false);
+        try {
+            await applyPreset(id);
+            toast(`Switched to "${name}"`, "success");
+        } catch {
+            toast("Failed to switch workspace preset", "error");
+        }
+    };
+
     return (
         <div className="flex flex-col gap-3 w-full">
             {/* Navigation Card */}
             <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] rounded-xl p-2 flex flex-col gap-0.5">
-                <SidebarItem
-                    icon={<Home className="w-4 h-4" />}
-                    label="Home"
-                    active={pathname === "/" || pathname === "/home"}
-                    onClick={() => router.push("/")}
-                />
-                <SidebarItem
-                    icon={<Compass className="w-4 h-4" />}
-                    label="Explore"
-                    active={pathname === "/explore"}
-                    onClick={() => router.push("/explore")}
-                />
-                <SidebarItem
-                    icon={<Bookmark className="w-4 h-4" />}
-                    label="Saved"
-                    active={pathname === "/saved"}
-                    onClick={() => router.push("/saved")}
-                />
-                <SidebarItem
-                    icon={
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="m10 8 6 4-6 4V8Z" />
-                            <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
-                        </svg>
-                    }
-                    label="Shorts"
-                    active={pathname === "/shorts"}
-                    onClick={() => router.push("/shorts")}
-                />
+                {isModuleEnabled("feed") && (
+                    <SidebarItem
+                        icon={<Home className="w-4 h-4" />}
+                        label="Home"
+                        active={pathname === "/" || pathname === "/home"}
+                        onClick={() => router.push("/")}
+                    />
+                )}
+                {isModuleEnabled("explore") && (
+                    <SidebarItem
+                        icon={<Compass className="w-4 h-4" />}
+                        label="Explore"
+                        active={pathname === "/explore"}
+                        onClick={() => router.push("/explore")}
+                    />
+                )}
+                {(isModuleEnabled("feed") || isModuleEnabled("explore")) && (
+                    <SidebarItem
+                        icon={<Bookmark className="w-4 h-4" />}
+                        label="Saved"
+                        active={pathname === "/saved"}
+                        onClick={() => router.push("/saved")}
+                    />
+                )}
+                {isModuleEnabled("shorts") && (
+                    <SidebarItem
+                        icon={
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="m10 8 6 4-6 4V8Z" />
+                                <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
+                            </svg>
+                        }
+                        label="Shorts"
+                        active={pathname === "/shorts"}
+                        onClick={() => router.push("/shorts")}
+                    />
+                )}
                 <SidebarItem
                     icon={<Bell className="w-4 h-4" />}
                     label="Notifications"
                     active={pathname === "/notifications"}
                     onClick={() => router.push("/notifications")}
                 />
-                <SidebarItem
-                    icon={<MessageSquare className="w-4 h-4" />}
-                    label="Messages"
-                    active={pathname === "/messages"}
-                    onClick={() => router.push("/messages")}
-                />
+                {isModuleEnabled("chat") && (
+                    <SidebarItem
+                        icon={<MessageSquare className="w-4 h-4" />}
+                        label="Messages"
+                        active={pathname === "/messages"}
+                        onClick={() => router.push("/messages")}
+                    />
+                )}
 
-                <div className="pt-2 mt-1 border-t border-white/[0.06]">
-                    <button
-                        onClick={() => openModal("compose")}
-                        className="w-full py-2.5 px-3 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 active:scale-[0.98] transition-all font-medium text-xs flex items-center justify-center gap-2 shadow-sm"
-                    >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>New Post</span>
-                    </button>
-                </div>
+                {isModuleEnabled("feed") && (
+                    <div className="pt-2 mt-1 border-t border-white/[0.06]">
+                        <button
+                            onClick={() => openModal("compose")}
+                            className="w-full py-2.5 px-3 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 active:scale-[0.98] transition-all font-medium text-xs flex items-center justify-center gap-2 shadow-sm"
+                        >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>New Post</span>
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            {/* Quick Preset Switcher */}
+            <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] rounded-xl p-2 space-y-1">
+                <button
+                    type="button"
+                    onClick={() => setPresetOpen((p) => !p)}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs text-zinc-300 hover:bg-white/[0.04] transition-colors"
+                >
+                    <span className="flex items-center gap-2 truncate">
+                        <LayoutGrid className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+                        <span className="truncate font-medium">
+                            {activePreset?.name || "Custom Layout"}
+                        </span>
+                    </span>
+                    <ChevronDown className={`w-3.5 h-3.5 text-zinc-500 transition-transform ${presetOpen ? "rotate-180" : ""}`} />
+                </button>
+                {presetOpen && (
+                    <div className="pt-1 space-y-0.5 max-h-56 overflow-y-auto border-t border-white/[0.06]">
+                        {[...savedPresets, ...builtinPresets].map((preset) => {
+                            const pid = preset.presetId || preset.id;
+                            const active = config.activePresetId === pid;
+                            return (
+                                <button
+                                    key={pid}
+                                    type="button"
+                                    onClick={() => handleQuickPreset(pid, preset.name)}
+                                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] transition-colors ${
+                                        active
+                                            ? "bg-white/[0.08] text-white font-semibold"
+                                            : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]"
+                                    }`}
+                                >
+                                    <span className="truncate">{preset.name}</span>
+                                    {active && <Check className="w-3 h-3 text-emerald-400 flex-shrink-0" />}
+                                </button>
+                            );
+                        })}
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setPresetOpen(false);
+                                router.push("/settings?tab=workspace");
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] text-emerald-400 hover:bg-emerald-500/10 font-medium"
+                        >
+                            + Manage Modules &amp; Presets
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Profile & Settings Section */}

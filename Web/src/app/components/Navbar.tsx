@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useSocket } from "@/context/SocketContext";
 import { useToast } from "@/context/ToastContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import { motion, useAnimation } from "framer-motion";
 import Link from "next/link";
 import apiClient from "@/lib/api";
@@ -18,6 +19,7 @@ export default function Navbar() {
     const { user, isAuthenticated } = useAuth();
     const { socket } = useSocket();
     const { toast } = useToast();
+    const { isModuleEnabled } = useWorkspace();
     const [unread, setUnread] = useState(0);
     const controls = useAnimation();
     const searchInputRef = React.useRef<HTMLInputElement>(null);
@@ -110,6 +112,7 @@ export default function Navbar() {
                 </Link>
 
                 {/* Search Bar */}
+                {isModuleEnabled("explore") && (
                 <div className="hidden md:flex items-center gap-2.5 bg-zinc-900/60 border border-white/[0.08] hover:border-white/[0.14] focus-within:border-white/30 rounded-lg px-3.5 py-1.5 transition-all w-80 lg:w-96">
                     {loading ? (
                         <Loader2 className="w-3.5 h-3.5 text-zinc-400 animate-spin flex-shrink-0" />
@@ -130,6 +133,7 @@ export default function Navbar() {
                         /
                     </kbd>
                 </div>
+                )}
 
                 {/* Actions */}
                 <div className="flex items-center gap-2">
@@ -149,11 +153,13 @@ export default function Navbar() {
                                     <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-white rounded-full ring-2 ring-[#09090b]" />
                                 )}
                             </div>
+                            {isModuleEnabled("chat") && (
                             <NavIconLink
                                 href="/messages"
                                 icon={<MessageSquare className="w-4 h-4" />}
                                 title="Messages"
                             />
+                            )}
                             {user?.role === "admin" && (
                                 <NavIconLink
                                     href="/admin"

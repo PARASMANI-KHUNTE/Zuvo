@@ -16,6 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import api from '../../utils/api';
+import { useWorkspace } from '@/context/WorkspaceContext';
+import { ModuleGuardView } from '@/components/ModuleGuardView';
 import { ZuvoTheme } from '@/constants/theme';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -154,6 +156,8 @@ function ShortCard({
 export default function ShortsScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
+  const { isModuleEnabled } = useWorkspace();
+  const shortsEnabled = isModuleEnabled('shorts');
   const [shorts, setShorts] = useState<ShortPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -163,6 +167,11 @@ export default function ShortsScreen() {
   const [isMuted, setIsMuted] = useState(false);
 
   const loadShorts = useCallback(async (pageNum = 1) => {
+    if (!shortsEnabled) {
+      setLoading(false);
+      setLoadingMore(false);
+      return;
+    }
     if (pageNum === 1) setLoading(true);
     else setLoadingMore(true);
     try {
@@ -177,7 +186,7 @@ export default function ShortsScreen() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, []);
+  }, [shortsEnabled]);
 
   useEffect(() => {
     loadShorts(1);
@@ -239,6 +248,10 @@ export default function ShortsScreen() {
       // ignore cancel
     }
   };
+
+  if (!shortsEnabled) {
+    return <ModuleGuardView moduleId="shorts" />;
+  }
 
   if (loading) {
     return (
