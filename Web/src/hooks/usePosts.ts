@@ -27,15 +27,21 @@ const PAGE_SIZE = 10;
 
 export type FeedMode = "latest" | "for-you" | "following";
 
-export function usePosts(mode: FeedMode = "latest") {
+export function usePosts(mode: FeedMode = "latest", options?: { enabled?: boolean }) {
+    const enabled = options?.enabled !== false;
     const [posts, setPosts] = useState<Post[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(enabled);
     const [loadingMore, setLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [page, setPage] = useState(1);
     const [hasMore, setHasMore] = useState(true);
 
     const fetchPosts = useCallback(async (pageNum: number = 1) => {
+        if (!enabled) {
+            setLoading(false);
+            setLoadingMore(false);
+            return;
+        }
         try {
             if (pageNum === 1) {
                 setLoading(true);
@@ -71,7 +77,7 @@ export function usePosts(mode: FeedMode = "latest") {
                 setLoadingMore(false);
             }
         }
-    }, [mode]);
+    }, [mode, enabled]);
 
     const loadMore = useCallback(() => {
         if (loading || loadingMore || !hasMore) return;

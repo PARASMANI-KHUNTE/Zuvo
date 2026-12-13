@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../utils/api';
+import { useWorkspace } from '@/context/WorkspaceContext';
+import { ModuleGuardView } from '@/components/ModuleGuardView';
 import { ZuvoTheme } from '@/constants/theme';
 import { excerpt, timeAgo } from '../../utils/format';
 import { safeImageUri } from '../../utils/media';
@@ -24,6 +26,8 @@ type SearchTab = 'posts' | 'users';
 export default function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isModuleEnabled } = useWorkspace();
+  const exploreEnabled = isModuleEnabled('explore');
   const [query, setQuery] = useState('');
   const [searchType, setSearchType] = useState<SearchTab>('posts');
   const [results, setResults] = useState<any[]>([]);
@@ -36,6 +40,10 @@ export default function SearchScreen() {
   const [followStatusMap, setFollowStatusMap] = useState<Record<string, 'following' | 'requested' | 'none'>>({});
 
   const loadDiscovery = useCallback(async () => {
+    if (!exploreEnabled) {
+      setDiscoveryLoading(false);
+      return;
+    }
     setDiscoveryLoading(true);
     try {
       const [trendRes, usersRes] = await Promise.allSettled([
@@ -51,7 +59,7 @@ export default function SearchScreen() {
     } finally {
       setDiscoveryLoading(false);
     }
-  }, []);
+  }, [exploreEnabled]);
 
   useEffect(() => {
     loadDiscovery();
@@ -59,7 +67,7 @@ export default function SearchScreen() {
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
+    if (!exploreEnabled || trimmed.length < 2) {
       setResults([]);
       setSearchError(null);
       setLoading(false);
@@ -90,7 +98,7 @@ export default function SearchScreen() {
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [query, searchType]);
+  }, [query, searchType, exploreEnabled]);
 
   const handleFollow = async (userId: string) => {
     if (!userId) return;
@@ -107,6 +115,10 @@ export default function SearchScreen() {
       // ignore transient follow error
     }
   };
+
+  if (!exploreEnabled) {
+    return <ModuleGuardView moduleId="explore" />;
+  }
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>

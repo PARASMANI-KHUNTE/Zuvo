@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import {
-    User, Camera, Lock, Bell, Palette,
+    User, Camera, Lock, Bell, Palette, LayoutGrid,
     Globe, Trash2, CheckCircle2, AlertTriangle,
     Loader2, Twitter, Instagram, Github, MapPin, AlertCircle, Save
 } from "lucide-react";
@@ -16,6 +16,7 @@ import { uploadMediaFile } from "@/lib/mediaUpload";
 import BlockedUsersPanel from "@/app/components/settings/BlockedUsersPanel";
 import NotificationPrefsPanel from "@/app/components/settings/NotificationPrefsPanel";
 import AppearancePanel from "@/app/components/settings/AppearancePanel";
+import WorkspacePanel from "@/app/components/settings/WorkspacePanel";
 import imageCompression from "browser-image-compression";
 
 const compressImage = async (file: File): Promise<File> => {
@@ -34,6 +35,7 @@ const compressImage = async (file: File): Promise<File> => {
 
 const SETTINGS_TABS = [
     { id: "account", label: "Account Overview", icon: User },
+    { id: "workspace", label: "Customize Workspace", icon: LayoutGrid },
     { id: "appearance", label: "Appearance & Theme", icon: Palette },
     { id: "privacy", label: "Privacy & Security", icon: Lock },
     { id: "notifications", label: "Notifications", icon: Bell },
@@ -46,6 +48,14 @@ export default function SettingsPage() {
     const { confirm } = useConfirm();
     const [activeTab, setActiveTab] = useState("account");
     const [saving, setSaving] = useState(false);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const tabParam = new URLSearchParams(window.location.search).get("tab");
+        if (tabParam && SETTINGS_TABS.some((t) => t.id === tabParam)) {
+            setActiveTab(tabParam);
+        }
+    }, []);
     const [status, setStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -521,6 +531,10 @@ export default function SettingsPage() {
 
                 {activeTab === "notifications" && (
                     <NotificationPrefsPanel />
+                )}
+
+                {activeTab === "workspace" && (
+                    <WorkspacePanel />
                 )}
 
                 {activeTab === "appearance" && (

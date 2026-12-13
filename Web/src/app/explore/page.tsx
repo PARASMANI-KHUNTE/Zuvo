@@ -4,6 +4,8 @@ import { Search, TrendingUp, Users, Hash, Loader2 } from "lucide-react";
 import Image from "next/image";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
+import ModuleGuard from "@/app/components/ModuleGuard";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { safeImageSrc } from "@/lib/media";
@@ -27,6 +29,8 @@ interface SuggestedUser {
 export default function ExplorePage() {
     const router = useRouter();
     const { user: currentUser } = useAuth();
+    const { isModuleEnabled } = useWorkspace();
+    const exploreEnabled = isModuleEnabled("explore");
     const [searchQuery, setSearchQuery] = useState("");
     const [trending, setTrending] = useState<Trend[]>([]);
     const [suggested, setSuggested] = useState<SuggestedUser[]>([]);
@@ -55,10 +59,14 @@ export default function ExplorePage() {
     }, []);
 
     useEffect(() => {
+        if (!exploreEnabled) {
+            setLoading(false);
+            return;
+        }
         const abortController = new AbortController();
         fetchDiscovery(abortController.signal);
         return () => abortController.abort();
-    }, [fetchDiscovery]);
+    }, [fetchDiscovery, exploreEnabled]);
 
     const handleFollow = async (targetUser: SuggestedUser) => {
         const userId = targetUser._id || targetUser.id;
@@ -78,6 +86,10 @@ export default function ExplorePage() {
             router.push(`/search?q=${encodeURIComponent(searchQuery)}`);
         }
     };
+
+    if (!exploreEnabled) {
+        return <ModuleGuard moduleId="explore">{null}</ModuleGuard>;
+    }
 
     if (loading) {
         return (

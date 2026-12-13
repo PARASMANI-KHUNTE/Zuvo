@@ -9,6 +9,7 @@ import { useRouter, Href, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../utils/api';
 import { useZuvoTheme } from '../../context/ThemeContext';
+import { useWorkspace } from '../../context/WorkspaceContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { FeedPostCard, FeedPostItem } from '../../components/FeedPostCard';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
@@ -20,9 +21,11 @@ const PAGE_SIZE = 10;
 export default function HomeScreen() {
   const { user } = useAuth();
   const { theme } = useZuvoTheme();
+  const { config, isModuleEnabled } = useWorkspace();
   const { unreadCount } = useSocket();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const showFeed = isModuleEnabled('feed') && config.homeWidgets?.forYouFeed !== false;
 
   const [feed, setFeed] = useState<FeedPostItem[]>([]);
   const [feedMode, setFeedMode] = useState<'latest' | 'following' | 'for-you'>('latest');
@@ -35,6 +38,12 @@ export default function HomeScreen() {
   const inFlight = useRef(false);
 
   const fetchFeed = useCallback(async (pageNum: number, isRefresh = false) => {
+    if (!showFeed) {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+      return;
+    }
     if (inFlight.current) return;
     inFlight.current = true;
 
@@ -66,7 +75,7 @@ export default function HomeScreen() {
       setRefreshing(false);
       setLoadingMore(false);
     }
-  }, [feedMode]);
+  }, [feedMode, showFeed]);
 
   // Refresh whenever the screen regains focus (e.g. returning from compose).
   useFocusEffect(
@@ -80,14 +89,15 @@ export default function HomeScreen() {
     fetchFeed(page + 1);
   };
 
-  const features = [
-    { id: '1', title: 'Start a Blog', icon: 'create-outline', color: ZuvoTheme.primary, onPress: () => router.push('/compose' as Href) },
-    { id: 'shorts', title: 'Watch Shorts', icon: 'film-outline', color: ZuvoTheme.accent, onPress: () => router.push('/(tabs)/shorts' as Href) },
-    { id: '2', title: 'Saved', icon: 'bookmark-outline', color: ZuvoTheme.success, onPress: () => router.push('/saved' as Href) },
-    { id: '3', title: 'Direct Messages', icon: 'chatbubbles-outline', color: ZuvoTheme.info, onPress: () => router.push('/messages' as Href) },
-    { id: 'explore', title: 'Discover', icon: 'compass-outline', color: ZuvoTheme.accent, onPress: () => router.push('/(tabs)/search' as Href) },
-    { id: '4', title: 'Settings', icon: 'settings-outline', color: ZuvoTheme.secondary, onPress: () => router.push('/settings' as Href) },
+  const allFeatures = [
+    { id: '1', mod: 'feed' as const, title: 'Start a Blog', icon: 'create-outline', color: theme.primary, onPress: () => router.push('/compose' as Href) },
+    { id: 'shorts', mod: 'shorts' as const, title: 'Watch Shorts', icon: 'film-outline', color: theme.accent, onPress: () => router.push('/(tabs)/shorts' as Href) },
+    { id: '2', mod: 'feed' as const, title: 'Saved', icon: 'bookmark-outline', color: theme.success, onPress: () => router.push('/saved' as Href) },
+    { id: '3', mod: 'chat' as const, title: 'Direct Messages', icon: 'chatbubbles-outline', color: theme.info, onPress: () => router.push('/messages' as Href) },
+    { id: 'explore', mod: 'explore' as const, title: 'Discover', icon: 'compass-outline', color: theme.accent, onPress: () => router.push('/(tabs)/search' as Href) },
+    { id: '4', mod: null, title: 'Workspace & Settings', icon: 'settings-outline', color: theme.secondary, onPress: () => router.push('/settings' as Href) },
   ];
+  const features = allFeatures.filter((item) => !item.mod || isModuleEnabled(item.mod));
 
   const renderHeader = () => (
     <View>
@@ -151,7 +161,7 @@ export default function HomeScreen() {
       </View>
 
       <FlatList
-        data={loading || error ? [] : feed}
+        data={!showFeed || loading || error ? [] : feed}
         keyExtractor={(item) => item._id}
         renderItem={({ item }) => <FeedPostCard item={item} />}
         ListHeaderComponent={renderHeader}
@@ -163,7 +173,18 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={() => fetchFeed(1, true)} tintColor={ZuvoTheme.primary} colors={[ZuvoTheme.primary]} />
         }
         ListEmptyComponent={
-          loading ? (
+          !showFeed ? (
+            <View style={styles.emptyStateContainer}>
+              <Ionicons name="apps-outline" size={52} color={theme.muted} />
+              <Text style={[styles.emptyStateText, { color: theme.primary }]}>Focus Workspace Active</Text>
+              <Text style={[styles.emptyStateSubtext, { color: theme.secondary }]}>
+                Your Home Feed is hidden in &quot;{config.activePresetId}&quot;. Customize modules anytime in Settings.
+              </Text>
+              <TouchableOpacity style={[styles.retryBtn, { backgroundColor: theme.primary }]} onPress={() => router.push('/settings' as Href)}>
+                <Text style={[styles.retryBtnText, { color: theme.primaryForeground }]}>Customize Workspace</Text>
+              </TouchableOpacity>
+            </View>
+          ) : loading ? (
             <SkeletonLoader count={3} />
           ) : error ? (
             <View style={styles.emptyStateContainer}>

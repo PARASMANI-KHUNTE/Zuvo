@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import Navbar from "./Navbar";
 import Sidebar from "./Sidebar";
 import { ModalProvider, useModals } from "@/context/ModalContext";
@@ -68,6 +69,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 // Inline Mobile Bottom Nav Component
 function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string | null; onLogout: () => void }) {
     const { openModal } = useModals();
+    const { isModuleEnabled } = useWorkspace();
     const router = useRouter();
     const [moreOpen, setMoreOpen] = useState(false);
 
@@ -104,6 +106,7 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
+                            {isModuleEnabled("chat") && (
                             <Link
                                 href="/messages"
                                 onClick={() => setMoreOpen(false)}
@@ -111,6 +114,8 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                             >
                                 <MessageSquare className="w-4 h-4 text-zinc-400" /> Messages
                             </Link>
+                            )}
+                            {(isModuleEnabled("feed") || isModuleEnabled("explore")) && (
                             <Link
                                 href="/saved"
                                 onClick={() => setMoreOpen(false)}
@@ -118,6 +123,8 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                             >
                                 <Bookmark className="w-4 h-4 text-zinc-400" /> Saved
                             </Link>
+                            )}
+                            {isModuleEnabled("shorts") && (
                             <Link
                                 href="/shorts"
                                 onClick={() => setMoreOpen(false)}
@@ -128,12 +135,13 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                                     <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
                                 </svg> Shorts
                             </Link>
+                            )}
                             <Link
-                                href="/settings"
+                                href="/settings?tab=workspace"
                                 onClick={() => setMoreOpen(false)}
                                 className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
                             >
-                                <Settings className="w-4 h-4 text-zinc-400" /> Settings
+                                <Settings className="w-4 h-4 text-zinc-400" /> Workspace &amp; Settings
                             </Link>
                             {user?.username && (
                                 <Link
@@ -166,6 +174,7 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
             )}
 
             <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#09090b]/90 backdrop-blur-xl border-t border-white/[0.08] px-3 py-2 flex items-center justify-around pb-[max(0.6rem,env(safe-area-inset-bottom))]">
+                {isModuleEnabled("feed") && (
                 <Link
                     href="/"
                     aria-label="Home"
@@ -173,6 +182,8 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                 >
                     <Home className="w-5 h-5" />
                 </Link>
+                )}
+                {isModuleEnabled("explore") && (
                 <Link
                     href="/explore"
                     aria-label="Explore"
@@ -180,6 +191,8 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                 >
                     <Compass className="w-5 h-5" />
                 </Link>
+                )}
+                {isModuleEnabled("explore") && (
                 <Link
                     href="/search"
                     aria-label="Search"
@@ -187,6 +200,8 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                 >
                     <Search className="w-5 h-5" />
                 </Link>
+                )}
+                {isModuleEnabled("feed") && (
                 <button
                     type="button"
                     onClick={() => openModal("compose")}
@@ -195,6 +210,16 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                 >
                     <Plus className="w-5 h-5" />
                 </button>
+                )}
+                {isModuleEnabled("chat") && !isModuleEnabled("feed") && (
+                <Link
+                    href="/messages"
+                    aria-label="Messages"
+                    className={`p-2 rounded-lg transition-colors ${pathname === "/messages" ? "text-white bg-white/[0.08]" : "text-zinc-500 hover:text-zinc-300"}`}
+                >
+                    <MessageSquare className="w-5 h-5" />
+                </Link>
+                )}
                 <Link
                     href="/notifications"
                     aria-label="Notifications"

@@ -7,12 +7,18 @@ import CreatePost from "./components/CreatePost";
 import TrendingSidebar from "./components/TrendingSidebar";
 import SuggestedUsers from "./components/SuggestedUsers";
 import { useAuth } from "@/context/AuthContext";
+import { useWorkspace } from "@/context/WorkspaceContext";
 import Link from "next/link";
 
 export default function Home() {
   const [feedMode, setFeedMode] = useState<FeedMode>("latest");
-  const { posts, loading: postsLoading, loadingMore, error, hasMore, refresh, loadMore } = usePosts(feedMode);
   const { isAuthenticated, user, loading: authLoading } = useAuth();
+  const { config, isModuleEnabled } = useWorkspace();
+  const showFeed = isAuthenticated && isModuleEnabled("feed") && config.homeWidgets?.forYouFeed !== false;
+  const showExploreWidgets = isAuthenticated && isModuleEnabled("explore");
+  const { posts, loading: postsLoading, loadingMore, error, hasMore, refresh, loadMore } = usePosts(feedMode, {
+    enabled: showFeed,
+  });
 
   if (authLoading) {
     return (
@@ -85,8 +91,37 @@ export default function Home() {
     <div className="flex flex-col xl:flex-row gap-6 lg:gap-8 items-start justify-between w-full">
       {/* Main Feed Column */}
       <div className="w-full xl:max-w-[620px] 2xl:max-w-[660px] flex-1 min-w-0 space-y-4">
-        {/* Composer */}
-        <CreatePost onSuccess={refresh} />
+        {!showFeed ? (
+          <div className="glass-panel p-8 border border-border rounded-2xl text-center space-y-4">
+            <h2 className="text-lg font-bold text-foreground">Focus Workspace Active</h2>
+            <p className="text-xs text-secondary max-w-md mx-auto leading-relaxed">
+              Your Home Feed is hidden in your active preset ({config.activePresetId}). Jump directly to your enabled modules or customize your layout anytime.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              {isModuleEnabled("chat") && (
+                <Link href="/messages" className="btn-primary !py-2 !px-4 text-xs">
+                  Open Messages
+                </Link>
+              )}
+              {isModuleEnabled("explore") && (
+                <Link href="/explore" className="btn-secondary !py-2 !px-4 text-xs">
+                  Explore
+                </Link>
+              )}
+              {isModuleEnabled("shorts") && (
+                <Link href="/shorts" className="btn-secondary !py-2 !px-4 text-xs">
+                  Shorts
+                </Link>
+              )}
+              <Link href="/settings?tab=workspace" className="btn-secondary !py-2 !px-4 text-xs">
+                Customize Workspace
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Composer */}
+            <CreatePost onSuccess={refresh} />
 
         {/* Feed Mode Tabs */}
         <div className="flex items-center gap-2 border-b border-white/[0.08] pb-2">
@@ -175,13 +210,17 @@ export default function Home() {
             )}
           </div>
         )}
+          </>
+        )}
       </div>
 
       {/* Right Sidebar Column - visible on xl screens (1280px+) */}
-      <aside className="hidden xl:flex flex-col w-72 2xl:w-80 flex-shrink-0 sticky top-20 space-y-4">
-        <TrendingSidebar />
-        <SuggestedUsers />
-      </aside>
+      {showExploreWidgets && (
+        <aside className="hidden xl:flex flex-col w-72 2xl:w-80 flex-shrink-0 sticky top-20 space-y-4">
+          {config.homeWidgets?.trendingTags !== false && <TrendingSidebar />}
+          <SuggestedUsers />
+        </aside>
+      )}
     </div>
   );
 }

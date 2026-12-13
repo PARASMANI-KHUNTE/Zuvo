@@ -4,6 +4,7 @@ import "./globals.css";
 
 import { AuthProvider } from "@/context/AuthContext";
 import { ThemeProvider } from "@/context/ThemeContext";
+import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { ConfirmationProvider } from "@/context/ConfirmationContext";
 import { SocketProvider } from "@/context/SocketContext";
@@ -28,11 +29,13 @@ export default function RootLayout({
         <ToastProvider>
           <AuthProvider>
             <ThemeProvider>
-              <ConfirmationProvider>
-                <SocketProvider>
-                  <LayoutWrapper>{children}</LayoutWrapper>
-                </SocketProvider>
-              </ConfirmationProvider>
+              <WorkspaceProvider>
+                <ConfirmationProvider>
+                  <SocketProvider>
+                    <LayoutWrapper>{children}</LayoutWrapper>
+                  </SocketProvider>
+                </ConfirmationProvider>
+              </WorkspaceProvider>
             </ThemeProvider>
           </AuthProvider>
         </ToastProvider>
