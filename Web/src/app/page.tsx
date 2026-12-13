@@ -4,6 +4,7 @@ import { ArrowRight, Zap, Shield, Globe, Loader2 } from "lucide-react";
 import { usePosts, FeedMode } from "@/hooks/usePosts";
 import PostCard from "./components/PostCard";
 import CreatePost from "./components/CreatePost";
+import StoryBar from "./components/stories/StoryBar";
 import TrendingSidebar from "./components/TrendingSidebar";
 import SuggestedUsers from "./components/SuggestedUsers";
 import { useAuth } from "@/context/AuthContext";
@@ -120,6 +121,9 @@ export default function Home() {
           </div>
         ) : (
           <>
+            {/* Ephemeral Story Rings */}
+            <StoryBar />
+
             {/* Composer */}
             <CreatePost onSuccess={refresh} />
 

@@ -13,6 +13,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { FeedPostCard, FeedPostItem } from '../../components/FeedPostCard';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
+import { StoryBar } from '../../components/StoryBar';
 
 const { width } = Dimensions.get('window');
 
@@ -121,6 +122,8 @@ export default function HomeScreen() {
           </TouchableOpacity>
         ))}
       </View>
+
+      <StoryBar />
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <Text style={[styles.sectionTitle, { color: theme.primary, marginBottom: 0 }]}>Your Feed</Text>

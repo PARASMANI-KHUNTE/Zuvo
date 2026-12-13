@@ -2,6 +2,27 @@ const { asyncHandler, models, internalServices, redisClient, chatThemes } = requ
 const Conversation = models.Conversation();
 const Message = models.Message();
 const Relationship = models.Relationship();
+const Note = models.Note();
+
+function computeExpiresAt(ephemeralMode) {
+    const now = Date.now();
+    if (ephemeralMode === "24h") return new Date(now + 24 * 60 * 60 * 1000);
+    if (ephemeralMode === "7d") return new Date(now + 7 * 24 * 60 * 60 * 1000);
+    if (ephemeralMode === "after_read") return new Date(now + 6 * 60 * 60 * 1000);
+    return null;
+}
+
+function sanitizeMessageForViewer(msg, viewerId) {
+    if (!msg?.viewOnce) return msg;
+    const viewed = Array.isArray(msg.viewedBy) && msg.viewedBy.some((id) => String(id) === String(viewerId));
+    if (!viewed) return { ...msg, consumed: false };
+    return {
+        ...msg,
+        consumed: true,
+        attachments: (msg.attachments || []).map((a) => ({ ...a, url: "" })),
+        content: "Opened view-once media",
+    };
+}
 
 /**
  * @desc    Get user's conversations
@@ -19,7 +40,7 @@ exports.getConversations = asyncHandler(async (req, res) => {
         .sort({ updatedAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('participants lastMessage isGroup groupName groupAdmin theme updatedAt createdAt')
+        .select('participants lastMessage isGroup groupName groupAdmin theme ephemeralMode updatedAt createdAt')
         .lean();
 
     // Batched participant profile lookup
@@ -77,7 +98,7 @@ exports.getMessages = asyncHandler(async (req, res) => {
         .sort({ createdAt: 1 })
         .skip(skip)
         .limit(limit)
-        .select('sender content attachments messageType replyToMessageId replyPreview reactions voiceMeta systemEvent createdAt conversationId')
+        .select('sender content attachments messageType replyToMessageId replyPreview reactions voiceMeta systemEvent viewOnce viewedBy expiresAt createdAt conversationId')
         .lean();
 
     // Batched sender profile lookup
@@ -91,10 +112,10 @@ exports.getMessages = asyncHandler(async (req, res) => {
             if (uid) senderMap.set(uid, u);
         }
     }
-    const messagesWithSenders = messages.map(msg => ({
+    const messagesWithSenders = messages.map(msg => sanitizeMessageForViewer({
         ...msg,
         sender: senderMap.get(msg.sender?.toString()) || { _id: msg.sender, name: "Unknown User", username: "unknown" }
-    }));
+    }, currentUserId));
 
     res.status(200).json({
         success: true,
@@ -177,7 +198,7 @@ exports.getOrCreateConversation = asyncHandler(async (req, res) => {
     let conversation = await Conversation.findOne({
         isGroup: false,
         participants: { $all: [currentUserId, recipientId] }
-    }).select('participants isGroup groupName groupAdmin theme createdAt updatedAt').lean();
+    }).select('participants isGroup groupName groupAdmin theme ephemeralMode createdAt updatedAt').lean();
 
     if (!conversation) {
         conversation = (await Conversation.create({
@@ -201,7 +222,7 @@ exports.getOrCreateConversation = asyncHandler(async (req, res) => {
  * @route   POST /api/v1/chat/message
  */
 exports.sendMessage = asyncHandler(async (req, res) => {
-    const { conversationId, content, attachments, recipientId, messageType, replyToMessageId, voiceMeta } = req.body;
+    const { conversationId, content, attachments, recipientId, messageType, replyToMessageId, voiceMeta, viewOnce } = req.body;
     const currentUserId = req.user.id || req.user._id;
 
     if (!content && (!attachments || attachments.length === 0)) {
@@ -230,7 +251,7 @@ exports.sendMessage = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: "conversationId or recipientId is required" });
     }
 
-    const conversation = await Conversation.findById(targetConversationId).select("participants").lean();
+    const conversation = await Conversation.findById(targetConversationId).select("participants ephemeralMode").lean();
     if (!conversation) {
         return res.status(404).json({ success: false, message: "Conversation not found" });
     }
@@ -290,12 +311,16 @@ exports.sendMessage = asyncHandler(async (req, res) => {
               }
             : undefined;
 
+    const expiresAt = computeExpiresAt(conversation.ephemeralMode);
+
     const message = await Message.create({
         conversationId: targetConversationId,
         sender: currentUserId,
         messageType: allowedType,
         content,
         attachments,
+        viewOnce: Boolean(viewOnce),
+        ...(expiresAt ? { expiresAt } : {}),
         ...(validReplyId ? { replyToMessageId: validReplyId, replyPreview: resolvedReplyPreview } : {}),
         ...(cleanVoiceMeta ? { voiceMeta: cleanVoiceMeta } : {}),
     });
@@ -491,4 +516,199 @@ exports.reactToMessage = asyncHandler(async (req, res) => {
         success: true,
         data: payload,
     });
+});
+
+// @route   GET /api/v1/chat/notes
+exports.getNotes = asyncHandler(async (req, res) => {
+    const viewerId = (req.user.id || req.user._id).toString();
+    const rels = await Relationship.find({
+        $or: [{ follower: viewerId }, { following: viewerId }],
+    })
+        .select("follower following status muted")
+        .lean();
+
+    const blockedSet = new Set();
+    const allowedAuthors = new Set([viewerId]);
+    for (const r of rels || []) {
+        const f = r.follower.toString();
+        const t = r.following.toString();
+        if (r.status === "blocked") {
+            blockedSet.add(f === viewerId ? t : f);
+        } else if (f === viewerId && r.muted) {
+            blockedSet.add(t);
+        } else if (f === viewerId && r.status === "accepted") {
+            allowedAuthors.add(t);
+        }
+    }
+
+    const activeAuthorIds = [...allowedAuthors].filter((id) => !blockedSet.has(id));
+    const notes = await Note.find({
+        author: { $in: activeAuthorIds },
+        expiresAt: { $gt: new Date() },
+    })
+        .sort({ updatedAt: -1 })
+        .lean();
+
+    const authorIds = [...new Set(notes.map((n) => n.author.toString()))];
+    const profiles = authorIds.length > 0 ? await internalServices.getUsersProfiles(authorIds).catch(() => []) : [];
+    const profileMap = new Map((Array.isArray(profiles) ? profiles : []).map((u) => [(u._id || u.id || "").toString(), u]));
+
+    res.status(200).json({
+        success: true,
+        data: notes.map((n) => ({
+            ...n,
+            author: profileMap.get(n.author.toString()) || { _id: n.author },
+            isOwn: n.author.toString() === viewerId,
+        })),
+    });
+});
+
+// @route   POST /api/v1/chat/notes
+exports.upsertNote = asyncHandler(async (req, res) => {
+    const actorId = (req.user.id || req.user._id).toString();
+    const content = String(req.body?.content || "").trim();
+    if (!content || content.length > 60) {
+        return res.status(400).json({ success: false, message: "Note must be between 1 and 60 characters" });
+    }
+    const musicTitle = String(req.body?.musicTitle || "").trim().slice(0, 60);
+    const audience = req.body?.audience === "close_friends" ? "close_friends" : "followers";
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    const note = await Note.findOneAndUpdate(
+        { author: actorId },
+        { author: actorId, content, musicTitle, audience, expiresAt },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
+
+    const profile = await internalServices.getUserProfile(actorId).catch(() => null);
+    res.status(200).json({
+        success: true,
+        data: {
+            ...note,
+            author: profile && !profile.isFallback ? profile : { _id: actorId },
+            isOwn: true,
+        },
+    });
+});
+
+// @route   DELETE /api/v1/chat/notes
+exports.deleteNote = asyncHandler(async (req, res) => {
+    const actorId = (req.user.id || req.user._id).toString();
+    await Note.deleteOne({ author: actorId });
+    res.status(200).json({ success: true, data: {} });
+});
+
+// @route   PUT /api/v1/chat/conversations/:conversationId/ephemeral
+exports.updateEphemeralMode = asyncHandler(async (req, res) => {
+    const actorId = (req.user.id || req.user._id).toString();
+    const { conversationId } = req.params;
+    const mode = req.body?.ephemeralMode;
+    if (!["off", "after_read", "24h", "7d"].includes(mode)) {
+        return res.status(400).json({ success: false, message: "Invalid ephemeralMode" });
+    }
+
+    const conv = await Conversation.findById(conversationId).select("participants").lean();
+    if (!conv) return res.status(404).json({ success: false, message: "Conversation not found" });
+    if (!(conv.participants || []).some((p) => p.toString() === actorId)) {
+        return res.status(403).json({ success: false, message: "Not authorized" });
+    }
+
+    await Conversation.findByIdAndUpdate(conversationId, { ephemeralMode: mode });
+    const profile = await internalServices.getUserProfile(actorId).catch(() => null);
+    const label = profile?.username ? `@${profile.username}` : profile?.name || "Someone";
+    const noticeText =
+        mode === "off"
+            ? `${label} turned off disappearing messages`
+            : `${label} turned on disappearing messages (${mode.replace("_", " ")})`;
+
+    const systemMessage = await Message.create({
+        conversationId,
+        sender: actorId,
+        messageType: "system",
+        content: noticeText,
+        systemEvent: { type: "ephemeral_mode", ephemeralMode: mode },
+    });
+    await Conversation.findByIdAndUpdate(conversationId, { lastMessage: systemMessage._id });
+    if (redisClient?.isOpen) {
+        redisClient.publish("chat_messages", JSON.stringify(systemMessage.toObject())).catch(() => null);
+    }
+
+    res.status(200).json({ success: true, data: { conversationId, ephemeralMode: mode, systemMessage } });
+});
+
+// @route   POST /api/v1/chat/messages/:messageId/view-once
+exports.consumeViewOnce = asyncHandler(async (req, res) => {
+    const viewerId = (req.user.id || req.user._id).toString();
+    const { messageId } = req.params;
+    if (!/^[0-9a-fA-F]{24}$/.test(String(messageId))) {
+        return res.status(400).json({ success: false, message: "Invalid message id" });
+    }
+
+    const existing = await Message.findById(messageId).select("conversationId viewOnce viewedBy attachments content").lean();
+    if (!existing) return res.status(404).json({ success: false, message: "Message not found" });
+    if (!existing.viewOnce) {
+        return res.status(400).json({ success: false, message: "Message is not view-once" });
+    }
+
+    const conv = await Conversation.findById(existing.conversationId).select("participants").lean();
+    if (!conv || !(conv.participants || []).some((p) => p.toString() === viewerId)) {
+        return res.status(403).json({ success: false, message: "Not authorized" });
+    }
+
+    const updated = await Message.findOneAndUpdate(
+        { _id: messageId, viewOnce: true, viewedBy: { $ne: viewerId } },
+        { $addToSet: { viewedBy: viewerId } },
+        { new: true }
+    )
+        .select("conversationId attachments content viewedBy")
+        .lean();
+
+    if (!updated) {
+        return res.status(410).json({ success: false, message: "View-once media already opened" });
+    }
+
+    if (redisClient?.isOpen) {
+        redisClient
+            .publish("chat_view_once_opened", JSON.stringify({ conversationId: existing.conversationId.toString(), messageId, viewedBy: updated.viewedBy }))
+            .catch(() => null);
+    }
+
+    res.status(200).json({
+        success: true,
+        data: {
+            messageId,
+            attachments: existing.attachments || [],
+            content: existing.content || "",
+            consumed: true,
+        },
+    });
+});
+
+// @route   POST /api/v1/chat/conversations/:conversationId/screenshot
+exports.reportScreenshot = asyncHandler(async (req, res) => {
+    const actorId = (req.user.id || req.user._id).toString();
+    const { conversationId } = req.params;
+    const conv = await Conversation.findById(conversationId).select("participants ephemeralMode").lean();
+    if (!conv) return res.status(404).json({ success: false, message: "Conversation not found" });
+    if (!(conv.participants || []).some((p) => p.toString() === actorId)) {
+        return res.status(403).json({ success: false, message: "Not authorized" });
+    }
+
+    const profile = await internalServices.getUserProfile(actorId).catch(() => null);
+    const label = profile?.username ? `@${profile.username}` : profile?.name || "Someone";
+    const sysMsg = await Message.create({
+        conversationId,
+        sender: actorId,
+        messageType: "system",
+        content: `${label} took a screenshot of the chat!`,
+        systemEvent: { type: "screenshot_alert", userId: actorId },
+    });
+
+    const msgObj = sysMsg.toObject ? sysMsg.toObject() : sysMsg;
+    if (redisClient?.isOpen) {
+        redisClient.publish("chat_messages", JSON.stringify(msgObj)).catch(() => null);
+        redisClient.publish("chat_screenshot_alert", JSON.stringify({ conversationId, userId: actorId })).catch(() => null);
+    }
+
+    res.status(201).json({ success: true, data: msgObj });
 });

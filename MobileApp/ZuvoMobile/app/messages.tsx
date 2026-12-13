@@ -16,6 +16,8 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
+import * as ScreenCapture from 'expo-screen-capture';
+import { NotesStrip } from '../components/NotesStrip';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,6 +51,7 @@ interface Conversation {
   isGroup?: boolean;
   groupName?: string;
   theme?: ChatTheme;
+  ephemeralMode?: 'off' | 'after_read' | '24h' | '7d';
   updatedAt?: string;
 }
 
@@ -80,6 +83,8 @@ interface Message {
     durationSec?: number;
     waveform?: number[];
   };
+  viewOnce?: boolean;
+  consumed?: boolean;
   sender?: Profile | string;
   createdAt: string;
   pending?: boolean;
@@ -123,6 +128,8 @@ export default function MessagesScreen() {
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [actionMsgId, setActionMsgId] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [nextViewOnce, setNextViewOnce] = useState(false);
+  const [viewOnceReveal, setViewOnceReveal] = useState<{ url: string; content?: string } | null>(null);
   const recordStartedAt = useRef<number>(0);
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
@@ -239,10 +246,18 @@ export default function MessagesScreen() {
       );
     };
 
+    const handleViewOnceOpened = (payload: { conversationId?: string; messageId?: string }) => {
+      if (!payload?.messageId || payload.conversationId !== activeRef.current?._id) return;
+      setMessages((prev) =>
+        prev.map((m) => (m._id === payload.messageId ? { ...m, consumed: true, attachments: [] } : m))
+      );
+    };
+
     socket.on('chat:message', handleIncomingMessage);
     socket.on('chat:typing', handleTyping);
     socket.on('chat:theme_updated', handleThemeUpdated);
     socket.on('chat:reaction', handleReaction);
+    socket.on('chat:view_once_opened', handleViewOnceOpened);
     socket.on('error', handleSocketError);
     socket.on('connect', handleConnect);
 
@@ -255,10 +270,22 @@ export default function MessagesScreen() {
       socket.off('chat:typing', handleTyping);
       socket.off('chat:theme_updated', handleThemeUpdated);
       socket.off('chat:reaction', handleReaction);
+      socket.off('chat:view_once_opened', handleViewOnceOpened);
       socket.off('error', handleSocketError);
       socket.off('connect', handleConnect);
     };
   }, [socket, currentUserId]);
+
+  React.useEffect(() => {
+    if (!active?._id || !active.ephemeralMode || active.ephemeralMode === 'off') return;
+    const convId = active._id;
+    const sub = ScreenCapture.addScreenshotListener(() => {
+      api.post(`/api/v1/chat/conversations/${convId}/screenshot`).catch(() => {});
+    });
+    return () => {
+      sub?.remove?.();
+    };
+  }, [active?._id, active?.ephemeralMode]);
 
   const stopTyping = () => {
     if (typingTimer.current) {
@@ -600,36 +627,79 @@ export default function MessagesScreen() {
               <Text numberOfLines={1} style={{ fontSize: 11, color: bubbleTextColor }}>{item.replyPreview.content}</Text>
             </View>
           ) : null}
-          {Array.isArray(item.attachments) && item.attachments.length > 0 ? (
-            <View style={{ gap: 6, marginBottom: item.content ? 6 : 0 }}>
-              {item.attachments.map((att, idx) =>
-                att?.url ? (
-                  att.fileType === 'audio' || item.messageType === 'voice' ? (
-                    <VoiceNoteBubble
-                      key={att.publicId || `${item._id}-voice-${idx}`}
-                      url={att.url}
-                      durationSec={item.voiceMeta?.durationSec}
-                      waveform={item.voiceMeta?.waveform}
-                      textColor={bubbleTextColor}
-                      isMine={isMine}
-                    />
-                  ) : att.fileType === 'image' || !att.fileType ? (
-                    <Image
-                      key={att.publicId || `${item._id}-att-${idx}`}
-                      source={{ uri: att.url }}
-                      style={{ width: 200, height: 150, borderRadius: 10 }}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <Text key={att.publicId || `${item._id}-att-${idx}`} style={[styles.bubbleText, { color: bubbleTextColor }]}>
-                      Attachment
-                    </Text>
-                  )
-                ) : null
-              )}
-            </View>
-          ) : null}
-          {item.content ? <Text style={[styles.bubbleText, { color: bubbleTextColor }]}>{item.content}</Text> : null}
+          {item.viewOnce ? (
+            item.consumed ? (
+              <Text style={[styles.bubbleTime, { color: bubbleTextColor, fontStyle: 'italic' }]}>
+                Opened view-once media
+              </Text>
+            ) : (
+              <TouchableOpacity
+                onPress={async () => {
+                  if (isMine) {
+                    showToast('Sent 1x photo', 'info');
+                    return;
+                  }
+                  try {
+                    const res = await api.post(`/api/v1/chat/messages/${item._id}/view-once`);
+                    const url = res.data?.data?.attachments?.[0]?.url;
+                    setMessages((prev) =>
+                      prev.map((m) => (m._id === item._id ? { ...m, consumed: true, attachments: [] } : m))
+                    );
+                    if (url) setViewOnceReveal({ url, content: res.data?.data?.content });
+                  } catch {
+                    showToast('View-once media already opened', 'info');
+                  }
+                }}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                  backgroundColor: 'rgba(0,0,0,0.2)',
+                }}
+              >
+                <Ionicons name="flame-outline" size={16} color="#F59E0B" />
+                <Text style={{ color: bubbleTextColor, fontSize: 12, fontWeight: '700' }}>
+                  {isMine ? 'Sent 1x Photo' : 'Tap to View Once'}
+                </Text>
+              </TouchableOpacity>
+            )
+          ) : (
+            <>
+              {Array.isArray(item.attachments) && item.attachments.length > 0 ? (
+                <View style={{ gap: 6, marginBottom: item.content ? 6 : 0 }}>
+                  {item.attachments.map((att, idx) =>
+                    att?.url ? (
+                      att.fileType === 'audio' || item.messageType === 'voice' ? (
+                        <VoiceNoteBubble
+                          key={att.publicId || `${item._id}-voice-${idx}`}
+                          url={att.url}
+                          durationSec={item.voiceMeta?.durationSec}
+                          waveform={item.voiceMeta?.waveform}
+                          textColor={bubbleTextColor}
+                          isMine={isMine}
+                        />
+                      ) : att.fileType === 'image' || !att.fileType ? (
+                        <Image
+                          key={att.publicId || `${item._id}-att-${idx}`}
+                          source={{ uri: att.url }}
+                          style={{ width: 200, height: 150, borderRadius: 10 }}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Text key={att.publicId || `${item._id}-att-${idx}`} style={[styles.bubbleText, { color: bubbleTextColor }]}>
+                          Attachment
+                        </Text>
+                      )
+                    ) : null
+                  )}
+                </View>
+              ) : null}
+              {item.content ? <Text style={[styles.bubbleText, { color: bubbleTextColor }]}>{item.content}</Text> : null}
+            </>
+          )}
           <Text style={[styles.bubbleTime, { color: bubbleTextColor, opacity: 0.7 }]}>
             {item.pending ? 'sending…' : timeAgo(item.createdAt)}
           </Text>
@@ -736,6 +806,25 @@ export default function MessagesScreen() {
                       onPress: () => router.push(`/profile/${other.username}` as any),
                     }] : []),
                     {
+                      text: `Disappearing (${active.ephemeralMode || 'off'})`,
+                      onPress: () => {
+                        Alert.alert('Disappearing Messages', 'Select auto-delete timer', [
+                          { text: 'Cancel', style: 'cancel' },
+                          ...(['off', 'after_read', '24h', '7d'] as const).map((mode) => ({
+                            text: mode.replace('_', ' '),
+                            onPress: async () => {
+                              const res = await api.put(`/api/v1/chat/conversations/${active._id}/ephemeral`, { ephemeralMode: mode }).catch(() => null);
+                              if (res?.data?.data?.ephemeralMode) {
+                                const nextConv = { ...active, ephemeralMode: res.data.data.ephemeralMode };
+                                activeRef.current = nextConv;
+                                setActive(nextConv);
+                              }
+                            },
+                          })),
+                        ]);
+                      },
+                    },
+                    {
                       text: 'Mute / Unmute',
                       onPress: async () => {
                         const res = await api.post('/api/v1/interactions/mute', { userId: targetId }).catch(() => null);
@@ -819,6 +908,19 @@ export default function MessagesScreen() {
 
         <View style={styles.composer}>
           <TouchableOpacity
+            onPress={() => setNextViewOnce((v) => !v)}
+            style={{
+              paddingHorizontal: 7,
+              paddingVertical: 4,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: nextViewOnce ? '#F59E0B' : 'rgba(255,255,255,0.12)',
+              backgroundColor: nextViewOnce ? 'rgba(245,158,11,0.18)' : 'transparent',
+            }}
+          >
+            <Text style={{ color: nextViewOnce ? '#FCD34D' : ZuvoTheme.secondary, fontSize: 11, fontWeight: '700' }}>1x</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             onPress={async () => {
               if (!active) return;
               const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -832,9 +934,12 @@ export default function MessagesScreen() {
                 const up = await api.post('/api/v1/media/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
                 const uploaded = up.data?.data;
                 if (uploaded?.url) {
+                  const wasViewOnce = nextViewOnce;
+                  setNextViewOnce(false);
                   const sent = await api.post('/api/v1/chat/message', {
                     conversationId: active._id,
-                    content: 'Sent an image',
+                    content: wasViewOnce ? 'View-once photo' : 'Sent an image',
+                    viewOnce: wasViewOnce,
                     attachments: [{ url: uploaded.url, publicId: uploaded.publicId, fileType: uploaded.resourceType || 'image' }],
                   });
                   const created: Message | undefined = sent.data?.data;
@@ -909,6 +1014,16 @@ export default function MessagesScreen() {
           onClose={() => setThemeModalVisible(false)}
           onSelect={handleSelectTheme}
         />
+        <Modal visible={Boolean(viewOnceReveal)} transparent animationType="fade" onRequestClose={() => setViewOnceReveal(null)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+            <TouchableOpacity style={{ position: 'absolute', top: 52, right: 20 }} onPress={() => setViewOnceReveal(null)}>
+              <Ionicons name="close" size={28} color="#FFFFFF" />
+            </TouchableOpacity>
+            {viewOnceReveal?.url ? (
+              <Image source={{ uri: viewOnceReveal.url }} style={{ width: '100%', height: '70%', borderRadius: 16 }} resizeMode="contain" />
+            ) : null}
+          </View>
+        </Modal>
       </KeyboardAvoidingView>
     );
   }
@@ -926,6 +1041,8 @@ export default function MessagesScreen() {
           <Ionicons name="people-outline" size={20} color={ZuvoTheme.primary} />
         </TouchableOpacity>
       </View>
+
+      <NotesStrip />
 
       <Modal visible={groupModal} transparent animationType="fade" onRequestClose={() => setGroupModal(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 20 }}>

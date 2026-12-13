@@ -33,6 +33,10 @@ export interface Message {
         waveform?: number[];
     };
     systemEvent?: any;
+    viewOnce?: boolean;
+    consumed?: boolean;
+    viewedBy?: string[];
+    expiresAt?: string | null;
     createdAt: string;
     status?: "sending" | "delivered" | "read";
 }
@@ -51,6 +55,7 @@ export interface Conversation {
     isGroup: boolean;
     groupName?: string;
     theme?: ChatTheme;
+    ephemeralMode?: "off" | "after_read" | "24h" | "7d";
     lastMessage?: {
         content: string;
         createdAt: string;
@@ -158,16 +163,25 @@ export const useChat = (conversationId?: string) => {
             );
         };
 
+        const handleViewOnceOpened = (payload: { conversationId?: string; messageId?: string }) => {
+            if (!payload?.messageId || (payload.conversationId && payload.conversationId !== conversationId)) return;
+            setMessages((prev) =>
+                prev.map((m) => (m._id === payload.messageId ? { ...m, consumed: true, attachments: [] } : m))
+            );
+        };
+
         socket.on("chat:message", handleNewMessage);
         socket.on("chat:typing", handleTyping);
         socket.on("chat:theme_updated", handleThemeUpdated);
         socket.on("chat:reaction", handleReaction);
+        socket.on("chat:view_once_opened", handleViewOnceOpened);
 
         return () => {
             socket.off("chat:message", handleNewMessage);
             socket.off("chat:typing", handleTyping);
             socket.off("chat:theme_updated", handleThemeUpdated);
             socket.off("chat:reaction", handleReaction);
+            socket.off("chat:view_once_opened", handleViewOnceOpened);
         };
     }, [socket, isConnected, conversationId, fetchConversations, user]);
 
@@ -180,6 +194,7 @@ export const useChat = (conversationId?: string) => {
                 replyToMessageId?: string | null;
                 replyPreview?: { content?: string; senderName?: string; messageType?: string };
                 voiceMeta?: { durationSec?: number; waveform?: number[] };
+                viewOnce?: boolean;
             }
         ) => {
             if (!conversationId || !user) return;
@@ -206,6 +221,7 @@ export const useChat = (conversationId?: string) => {
                 messageType: resolvedType,
                 content,
                 attachments,
+                viewOnce: Boolean(options?.viewOnce),
                 ...(options?.replyToMessageId ? { replyToMessageId: options.replyToMessageId, replyPreview: options.replyPreview } : {}),
                 ...(options?.voiceMeta ? { voiceMeta: options.voiceMeta } : {}),
                 reactions: [],
@@ -222,6 +238,7 @@ export const useChat = (conversationId?: string) => {
                     attachments,
                     tempId,
                     messageType: resolvedType,
+                    viewOnce: Boolean(options?.viewOnce),
                     ...(options?.replyToMessageId ? { replyToMessageId: options.replyToMessageId, replyPreview: options.replyPreview } : {}),
                     ...(options?.voiceMeta ? { voiceMeta: options.voiceMeta } : {}),
                 });
@@ -235,6 +252,7 @@ export const useChat = (conversationId?: string) => {
                     content,
                     attachments,
                     messageType: resolvedType,
+                    viewOnce: Boolean(options?.viewOnce),
                     ...(options?.replyToMessageId ? { replyToMessageId: options.replyToMessageId } : {}),
                     ...(options?.voiceMeta ? { voiceMeta: options.voiceMeta } : {}),
                 });
@@ -292,6 +310,33 @@ export const useChat = (conversationId?: string) => {
         }
     }, [user]);
 
+    const updateEphemeralMode = useCallback(async (targetConvId: string, ephemeralMode: "off" | "after_read" | "24h" | "7d") => {
+        const res = await apiClient.put(`/chat/conversations/${targetConvId}/ephemeral`, { ephemeralMode });
+        const data = res.data?.data;
+        if (data?.ephemeralMode) {
+            setConversations((prev) =>
+                prev.map((c) => (c._id === targetConvId ? { ...c, ephemeralMode: data.ephemeralMode } : c))
+            );
+        }
+        if (data?.systemMessage && targetConvId === conversationId) {
+            setMessages((prev) =>
+                prev.some((m) => m._id === data.systemMessage._id) ? prev : [...prev, data.systemMessage]
+            );
+        }
+        return data;
+    }, [conversationId]);
+
+    const consumeViewOnce = useCallback(async (messageId: string) => {
+        const res = await apiClient.post(`/chat/messages/${messageId}/view-once`);
+        const data = res.data?.data;
+        setMessages((prev) =>
+            prev.map((m) =>
+                m._id === messageId ? { ...m, consumed: true, attachments: [], content: "Opened view-once media" } : m
+            )
+        );
+        return data;
+    }, []);
+
     const sendTyping = useCallback((typing: boolean) => {
         if (socket && conversationId) {
             socket.emit("chat:typing", { conversationId, isTyping: typing });
@@ -307,6 +352,8 @@ export const useChat = (conversationId?: string) => {
         sendTyping,
         updateChatTheme,
         toggleReaction,
+        updateEphemeralMode,
+        consumeViewOnce,
         refreshConversations: fetchConversations
     };
 };

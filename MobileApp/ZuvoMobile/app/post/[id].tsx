@@ -214,6 +214,24 @@ export default function PostDetailScreen() {
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TouchableOpacity
               style={styles.headerBtn}
+              onPress={async () => {
+                try {
+                  const res = await api.get(`/api/v1/blogs/${post._id}/insights`);
+                  const d = res.data?.data;
+                  if (d) {
+                    Alert.alert(
+                      'Post Insights',
+                      `Impressions: ${d.impressions}\nLikes: ${d.likesCount} · Comments: ${d.commentsCount}\nReposts: ${d.repostsCount} · Saves: ${d.savesCount}\nAvg Read: ${d.avgReadSeconds}s · Engagement: ${d.engagementRate}%`
+                    );
+                  }
+                } catch {
+                  showToast('Insights unavailable right now.', 'error');
+                }
+              }}>
+              <Ionicons name="bar-chart-outline" size={20} color={ZuvoTheme.success} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.headerBtn}
               onPress={() => router.push(`/post/edit/${post._id}` as Href)}>
               <Ionicons name="create-outline" size={20} color={ZuvoTheme.primary} />
             </TouchableOpacity>

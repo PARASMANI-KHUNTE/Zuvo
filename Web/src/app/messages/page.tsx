@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import {
     Search, Send, Image as ImageIcon, Phone, Video, MoreVertical, CheckCheck,
-    Loader2, Clock, Users, Sparkles, X, User, VolumeX, Ban, Palette, Reply, Mic, Square
+    Loader2, Clock, Users, Sparkles, X, User, VolumeX, Ban, Palette, Reply, Mic, Square, Timer, Flame
 } from "lucide-react";
 import { useChat, Message } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
@@ -18,6 +18,7 @@ import { safeFormatDate } from "@/lib/date";
 import { CHAT_QUICK_REACTIONS, ChatTheme, resolveChatTheme } from "@/lib/chatThemes";
 import ChatThemeModal from "@/app/components/chat/ChatThemeModal";
 import VoiceNotePlayer from "@/app/components/chat/VoiceNotePlayer";
+import NotesStrip from "@/app/components/chat/NotesStrip";
 
 import { Suspense } from "react";
 import ModuleGuard from "@/app/components/ModuleGuard";
@@ -45,6 +46,8 @@ function MessagesContent() {
     const [savingTheme, setSavingTheme] = useState(false);
     const [replyingTo, setReplyingTo] = useState<Message | null>(null);
     const [reactionTargetId, setReactionTargetId] = useState<string | null>(null);
+    const [nextViewOnce, setNextViewOnce] = useState(false);
+    const [viewOnceReveal, setViewOnceReveal] = useState<{ url: string; content?: string } | null>(null);
     const [isRecording, setIsRecording] = useState(false);
     const [recordSec, setRecordSec] = useState(0);
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -73,6 +76,8 @@ function MessagesContent() {
         sendTyping,
         updateChatTheme,
         toggleReaction,
+        updateEphemeralMode,
+        consumeViewOnce,
         refreshConversations
     } = useChat(selectedId || undefined);
 
@@ -313,12 +318,14 @@ function MessagesContent() {
         setUploadingImage(true);
         try {
             const uploaded = await uploadMediaFile(file);
-            sendMessage("", [{
+            const wasViewOnce = nextViewOnce;
+            setNextViewOnce(false);
+            sendMessage(wasViewOnce ? "View-once photo" : "", [{
                 url: uploaded.url,
                 publicId: uploaded.publicId,
                 fileType: uploaded.resourceType
-            }]);
-            toast("Image sent", "success");
+            }], { viewOnce: wasViewOnce });
+            toast(wasViewOnce ? "View-once media sent" : "Image sent", "success");
         } catch (err) {
             console.error("Failed to upload image", err);
             toast("Failed to upload image", "error");
@@ -361,6 +368,7 @@ function MessagesContent() {
                 </div>
 
                 {/* List */}
+                <NotesStrip />
                 <div className="flex-1 overflow-y-auto w-full custom-scrollbar divide-y divide-white/[0.04]">
                     {filteredConversations.length > 0 ? (
                         filteredConversations.map((chat) => {
@@ -471,6 +479,31 @@ function MessagesContent() {
                                                 <User className="w-3.5 h-3.5" /> View Profile
                                             </button>
                                         )}
+                                        <div className="px-3 py-2 border-b border-white/[0.06] space-y-1.5">
+                                            <p className="text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
+                                                <Timer className="w-3 h-3 text-amber-400" /> Disappearing Timer
+                                            </p>
+                                            <div className="grid grid-cols-2 gap-1">
+                                                {(["off", "after_read", "24h", "7d"] as const).map((m) => (
+                                                    <button
+                                                        key={m}
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            setShowChatMenu(false);
+                                                            await updateEphemeralMode(activeChat._id, m).catch(() => {});
+                                                            toast(`Disappearing messages: ${m}`, "info");
+                                                        }}
+                                                        className={`px-2 py-1 rounded text-[10px] font-medium border ${
+                                                            (activeChat.ephemeralMode || "off") === m
+                                                                ? "border-amber-400 bg-amber-500/15 text-amber-200"
+                                                                : "border-white/10 text-zinc-300 hover:bg-white/[0.06]"
+                                                        }`}
+                                                    >
+                                                        {m === "after_read" ? "After Read" : m.toUpperCase()}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
                                         {!activeChat.isGroup && (getOtherParticipant(activeChat.participants)?._id || getOtherParticipant(activeChat.participants)?.id) && (
                                             <>
                                                 <button
@@ -565,44 +598,78 @@ function MessagesContent() {
                                                             </div>
                                                         )}
 
-                                                        {msg.attachments && msg.attachments.length > 0 && (
-                                                            <div className="space-y-2 mb-1.5">
-                                                                {msg.attachments.map((attachment: any, attIdx: number) =>
-                                                                    attachment.fileType === "audio" || msg.messageType === "voice" ? (
-                                                                        <VoiceNotePlayer
-                                                                            key={attIdx}
-                                                                            url={attachment.url}
-                                                                            durationSec={msg.voiceMeta?.durationSec}
-                                                                            waveform={msg.voiceMeta?.waveform}
-                                                                            isMe={isMe}
-                                                                        />
-                                                                    ) : isImageAttachment(attachment) ? (
-                                                                        <Image
-                                                                            key={attIdx}
-                                                                            src={attachment.url}
-                                                                            alt="Attachment"
-                                                                            width={240}
-                                                                            height={160}
-                                                                            unoptimized
-                                                                            className="rounded-lg object-cover w-full max-w-[240px] border border-white/10"
-                                                                        />
-                                                                    ) : attachment.fileType === "video" ? (
-                                                                        <video key={attIdx} src={attachment.url} controls className="rounded-lg w-full max-w-[240px]" />
-                                                                    ) : (
-                                                                        <a
-                                                                            key={attIdx}
-                                                                            href={attachment.url}
-                                                                            target="_blank"
-                                                                            rel="noreferrer"
-                                                                            className="underline break-all text-xs opacity-90"
-                                                                        >
-                                                                            {attachment.url}
-                                                                        </a>
-                                                                    )
+                                                        {msg.viewOnce ? (
+                                                            msg.consumed ? (
+                                                                <div className="flex items-center gap-2 text-[11px] opacity-75 py-1">
+                                                                    <Flame className="w-3.5 h-3.5" />
+                                                                    <span>Opened view-once media</span>
+                                                                </div>
+                                                            ) : (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={async () => {
+                                                                        if (!msg._id || isMe) {
+                                                                            toast(isMe ? "View-once media sent" : "Cannot open", "info");
+                                                                            return;
+                                                                        }
+                                                                        try {
+                                                                            const opened = await consumeViewOnce(msg._id);
+                                                                            const firstUrl = opened?.attachments?.[0]?.url;
+                                                                            if (firstUrl) {
+                                                                                setViewOnceReveal({ url: firstUrl, content: opened.content });
+                                                                            }
+                                                                        } catch {
+                                                                            toast("View-once media has expired", "info");
+                                                                        }
+                                                                    }}
+                                                                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/25 border border-current/25 text-xs font-semibold hover:bg-black/35"
+                                                                >
+                                                                    <Flame className="w-3.5 h-3.5 text-amber-400" />
+                                                                    <span>{isMe ? "Sent 1x Photo" : "Tap to View Once"}</span>
+                                                                </button>
+                                                            )
+                                                        ) : (
+                                                            <>
+                                                                {msg.attachments && msg.attachments.length > 0 && (
+                                                                    <div className="space-y-2 mb-1.5">
+                                                                        {msg.attachments.map((attachment: any, attIdx: number) =>
+                                                                            attachment.fileType === "audio" || msg.messageType === "voice" ? (
+                                                                                <VoiceNotePlayer
+                                                                                    key={attIdx}
+                                                                                    url={attachment.url}
+                                                                                    durationSec={msg.voiceMeta?.durationSec}
+                                                                                    waveform={msg.voiceMeta?.waveform}
+                                                                                    isMe={isMe}
+                                                                                />
+                                                                            ) : isImageAttachment(attachment) ? (
+                                                                                <Image
+                                                                                    key={attIdx}
+                                                                                    src={attachment.url}
+                                                                                    alt="Attachment"
+                                                                                    width={240}
+                                                                                    height={160}
+                                                                                    unoptimized
+                                                                                    className="rounded-lg object-cover w-full max-w-[240px] border border-white/10"
+                                                                                />
+                                                                            ) : attachment.fileType === "video" ? (
+                                                                                <video key={attIdx} src={attachment.url} controls className="rounded-lg w-full max-w-[240px]" />
+                                                                            ) : (
+                                                                                <a
+                                                                                    key={attIdx}
+                                                                                    href={attachment.url}
+                                                                                    target="_blank"
+                                                                                    rel="noreferrer"
+                                                                                    className="underline break-all text-xs opacity-90"
+                                                                                >
+                                                                                    {attachment.url}
+                                                                                </a>
+                                                                            )
+                                                                        )}
+                                                                    </div>
                                                                 )}
-                                                            </div>
+                                                                {msg.content}
+                                                            </>
                                                         )}
-                                                        {msg.content}
                                                     </div>
 
                                                     {msg._id && (
@@ -721,6 +788,18 @@ function MessagesContent() {
                                 </button>
                                 <button
                                     type="button"
+                                    onClick={() => setNextViewOnce((v) => !v)}
+                                    title="Toggle View-Once next photo"
+                                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                                        nextViewOnce
+                                            ? "border-amber-400 bg-amber-500/20 text-amber-300"
+                                            : "border-white/10 text-zinc-400 hover:text-white"
+                                    }`}
+                                >
+                                    1x
+                                </button>
+                                <button
+                                    type="button"
                                     onClick={() => imageInputRef.current?.click()}
                                     disabled={uploadingImage}
                                     className="p-2 text-zinc-400 hover:text-white rounded-lg hover:bg-white/[0.06] transition-colors disabled:opacity-50"
@@ -788,6 +867,31 @@ function MessagesContent() {
                     </div>
                 )}
             </div>
+            {viewOnceReveal && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+                    onClick={() => setViewOnceReveal(null)}
+                >
+                    <div className="max-w-lg w-full bg-zinc-900 border border-white/15 rounded-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                                <Flame className="w-4 h-4" /> View-Once Media (Closes permanently)
+                            </span>
+                            <button type="button" onClick={() => setViewOnceReveal(null)} className="text-zinc-400 hover:text-white">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <Image
+                            src={viewOnceReveal.url}
+                            alt="View once media"
+                            width={600}
+                            height={500}
+                            unoptimized
+                            className="w-full max-h-[68vh] object-contain rounded-xl bg-black"
+                        />
+                    </div>
+                </div>
+            )}
             {showThemeModal && activeChat && (
                 <ChatThemeModal
                     currentTheme={activeTheme}

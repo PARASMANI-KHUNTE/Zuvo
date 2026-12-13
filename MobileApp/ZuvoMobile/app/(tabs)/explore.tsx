@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Alert, Image } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useRouter, Href } from 'expo-router';
@@ -8,12 +8,23 @@ import { useZuvoTheme } from '@/context/ThemeContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../../utils/media';
+import api from '../../utils/api';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { theme } = useZuvoTheme();
   const { config, builtinPresets, savedPresets, applyPreset } = useWorkspace();
+  const [insights, setInsights] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    api.get('/api/v1/auth/me/creator-insights?window=30d')
+      .then((res) => {
+        if (res.data?.success) setInsights(res.data.data);
+      })
+      .catch(() => {});
+  }, [user]);
 
   const handleLogout = () => {
     Alert.alert(
@@ -103,6 +114,31 @@ export default function ProfileScreen() {
             })}
           </ScrollView>
         </View>
+
+        {/* Creator Insights (30d) */}
+        {insights ? (
+          <View style={{ paddingHorizontal: 20, paddingTop: 18 }}>
+            <Text style={[styles.sectionTitle, { color: theme.primary, marginBottom: 8 }]}>Creator Insights (30d)</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 14, borderRadius: 14, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}>
+              <View style={{ alignItems: 'center' }}>
+                <Text style={{ color: theme.primary, fontSize: 16, fontWeight: '700' }}>{insights.postsCount ?? 0}</Text>
+                <Text style={{ color: theme.secondary, fontSize: 11 }}>Posts</Text>
+              </View>
+              <View style={{ alignItems: 'center' }}>
+                <Text style={{ color: theme.primary, fontSize: 16, fontWeight: '700' }}>{insights.likesCount ?? 0}</Text>
+                <Text style={{ color: theme.secondary, fontSize: 11 }}>Likes</Text>
+              </View>
+              <View style={{ alignItems: 'center' }}>
+                <Text style={{ color: theme.primary, fontSize: 16, fontWeight: '700' }}>{insights.savesCount ?? 0}</Text>
+                <Text style={{ color: theme.secondary, fontSize: 11 }}>Saves</Text>
+              </View>
+              <View style={{ alignItems: 'center' }}>
+                <Text style={{ color: theme.primary, fontSize: 16, fontWeight: '700' }}>{insights.totalDwellMinutes ?? 0}m</Text>
+                <Text style={{ color: theme.secondary, fontSize: 11 }}>Read</Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
 
         {/* Settings List */}
         <View style={styles.settingsSection}>

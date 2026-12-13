@@ -411,13 +411,72 @@ function createWorkspaceHandlers(deps = {}) {
         });
     });
 
+    const getCreatorInsights = asyncHandler(async (req, res) => {
+        const userId = getUserId(req);
+        if (!userId) {
+            return res.status(401).json({ success: false, message: "Not authorized" });
+        }
+        const days = req.query?.window === "7d" ? 7 : 30;
+        const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+        const PostModel = models.Post();
+        const SavedModel = models.SavedPost();
+        const RelModel = models.Relationship();
+
+        const posts = await PostModel.find({
+            author: userId,
+            status: "published",
+            isDeleted: { $ne: true },
+            createdAt: { $gte: since },
+        })
+            .select("title postType likesCount commentsCount repostsCount createdAt")
+            .sort({ createdAt: -1 })
+            .lean();
+
+        const postIds = (posts || []).map((p) => p._id);
+        const [savesCount, followersCount] = await Promise.all([
+            postIds.length > 0 ? SavedModel.countDocuments({ post: { $in: postIds } }) : 0,
+            RelModel.countDocuments({ following: userId, status: "accepted" }),
+        ]);
+
+        let totalDwellMs = 0;
+        if (redis?.isOpen && postIds.length > 0) {
+            await Promise.all(
+                postIds.slice(0, 25).map(async (pid) => {
+                    const dwell = await redis.hGet(`post:dwell:${pid}`, "totalMs").catch(() => null);
+                    totalDwellMs += Number(dwell) || 0;
+                })
+            );
+        }
+
+        const likes = posts.reduce((acc, p) => acc + (p.likesCount || 0), 0);
+        const comments = posts.reduce((acc, p) => acc + (p.commentsCount || 0), 0);
+        const reposts = posts.reduce((acc, p) => acc + (p.repostsCount || 0), 0);
+
+        return res.status(200).json({
+            success: true,
+            data: {
+                window: `${days}d`,
+                postsCount: posts.length,
+                followersCount,
+                likesCount: likes,
+                commentsCount: comments,
+                repostsCount: reposts,
+                savesCount,
+                totalDwellMinutes: Number((totalDwellMs / 60000).toFixed(1)),
+                topPosts: posts.slice(0, 5),
+            },
+        });
+    });
+
     return {
         getWorkspace,
         updateWorkspace,
         createPreset,
         updatePreset,
         deletePreset,
-        updateTheme
+        updateTheme,
+        getCreatorInsights
     };
 }
 

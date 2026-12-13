@@ -692,6 +692,8 @@ const handleTask = async (task) => {
                     messageType: task.messageType || "text",
                     content: task.content,
                     attachments: task.attachments,
+                    viewOnce: Boolean(task.viewOnce),
+                    ...(task.expiresAt ? { expiresAt: new Date(task.expiresAt) } : {}),
                     ...(task.replyToMessageId ? { replyToMessageId: task.replyToMessageId } : {}),
                     ...(task.replyPreview ? { replyPreview: task.replyPreview } : {}),
                     ...(task.voiceMeta ? { voiceMeta: task.voiceMeta } : {}),

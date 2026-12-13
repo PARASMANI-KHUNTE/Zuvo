@@ -12,6 +12,7 @@ const { connectDB, logger, requestTrace, connectRedis, initTracing, metrics, fau
 initTracing(process.env.SERVICE_NAME);
 
 const interactionRoutes = require("./src/routes/interactions");
+const storyRoutes = require("./src/routes/stories");
 
 const app = express();
 
@@ -30,6 +31,7 @@ app.use(express.json());
 
 // Routes
 app.use("/api/v1/interactions", interactionRoutes);
+app.use("/api/v1/stories", storyRoutes);
 
 // Health Checks
 metrics.mountMetrics(app);
