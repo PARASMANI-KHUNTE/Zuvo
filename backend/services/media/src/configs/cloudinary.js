@@ -52,11 +52,16 @@ const ALLOWED_MIME_TYPES = new Set([
     "audio/wav",
     "audio/ogg",
     "audio/aac",
+    "audio/webm",
+    "audio/mp4",
+    "audio/m4a",
+    "audio/x-m4a",
     "application/pdf"
 ]);
 
 const fileFilter = (req, file, cb) => {
-    if (!ALLOWED_MIME_TYPES.has((file.mimetype || "").toLowerCase())) {
+    const cleanMime = (file.mimetype || "").split(";")[0].trim().toLowerCase();
+    if (!ALLOWED_MIME_TYPES.has(cleanMime)) {
         return cb(new Error("Unsupported file type"));
     }
     const isVideo = file.mimetype.startsWith("video");

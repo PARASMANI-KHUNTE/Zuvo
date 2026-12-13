@@ -15,6 +15,7 @@ import {
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +24,11 @@ import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
 import { useToast } from '../context/ToastContext';
+import { useWorkspace } from '../context/WorkspaceContext';
+import { ModuleGuardView } from '../components/ModuleGuardView';
+import { CHAT_QUICK_REACTIONS, ChatTheme, resolveChatTheme } from '@/constants/chatThemes';
+import { ChatThemeModal } from '../components/ChatThemeModal';
+import { VoiceNoteBubble } from '../components/VoiceNoteBubble';
 import { ZuvoTheme } from '@/constants/theme';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import { excerpt, timeAgo } from '../utils/format';
@@ -42,6 +48,7 @@ interface Conversation {
   lastMessage?: { content?: string; createdAt?: string } | null;
   isGroup?: boolean;
   groupName?: string;
+  theme?: ChatTheme;
   updatedAt?: string;
 }
 
@@ -51,11 +58,28 @@ interface MessageAttachment {
   fileType?: string;
 }
 
+interface MessageReaction {
+  emoji: string;
+  userId: string;
+}
+
 interface Message {
   _id: string;
   conversationId?: string;
+  messageType?: 'text' | 'media' | 'voice' | 'system';
   content?: string;
   attachments?: MessageAttachment[];
+  replyToMessageId?: string | null;
+  replyPreview?: {
+    content?: string;
+    senderName?: string;
+    messageType?: string;
+  };
+  reactions?: MessageReaction[];
+  voiceMeta?: {
+    durationSec?: number;
+    waveform?: number[];
+  };
   sender?: Profile | string;
   createdAt: string;
   pending?: boolean;
@@ -72,6 +96,10 @@ export default function MessagesScreen() {
   const targetUserParam = Array.isArray(params.user) ? params.user[0] : params.user;
   const { user } = useAuth();
   const { socket } = useSocket();
+  const { isModuleEnabled } = useWorkspace();
+  const chatEnabled = isModuleEnabled('chat');
+  const callsEnabled = isModuleEnabled('calls');
+  const voiceNotesEnabled = isModuleEnabled('voice_notes');
   const currentUserId = user?.id;
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -91,6 +119,12 @@ export default function MessagesScreen() {
   const [memberSearch, setMemberSearch] = useState('');
   const [memberResults, setMemberResults] = useState<Profile[]>([]);
   const [selectedMembers, setSelectedMembers] = useState<Profile[]>([]);
+  const [themeModalVisible, setThemeModalVisible] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [actionMsgId, setActionMsgId] = useState<string | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const recordStartedAt = useRef<number>(0);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const activeRef = useRef<Conversation | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -186,8 +220,29 @@ export default function MessagesScreen() {
       if (current) socket.emit('chat:join', current._id);
     };
 
+    const handleThemeUpdated = (payload: { conversationId?: string; theme?: ChatTheme }) => {
+      if (!payload?.conversationId || !payload?.theme) return;
+      setConversations((prev) =>
+        prev.map((c) => (c._id === payload.conversationId ? { ...c, theme: payload.theme } : c))
+      );
+      if (activeRef.current?._id === payload.conversationId) {
+        const nextActive = { ...activeRef.current, theme: payload.theme };
+        activeRef.current = nextActive;
+        setActive(nextActive);
+      }
+    };
+
+    const handleReaction = (payload: { conversationId?: string; messageId?: string; reactions?: MessageReaction[] }) => {
+      if (!payload?.messageId || payload.conversationId !== activeRef.current?._id) return;
+      setMessages((prev) =>
+        prev.map((m) => (m._id === payload.messageId ? { ...m, reactions: payload.reactions || [] } : m))
+      );
+    };
+
     socket.on('chat:message', handleIncomingMessage);
     socket.on('chat:typing', handleTyping);
+    socket.on('chat:theme_updated', handleThemeUpdated);
+    socket.on('chat:reaction', handleReaction);
     socket.on('error', handleSocketError);
     socket.on('connect', handleConnect);
 
@@ -198,6 +253,8 @@ export default function MessagesScreen() {
     return () => {
       socket.off('chat:message', handleIncomingMessage);
       socket.off('chat:typing', handleTyping);
+      socket.off('chat:theme_updated', handleThemeUpdated);
+      socket.off('chat:reaction', handleReaction);
       socket.off('error', handleSocketError);
       socket.off('connect', handleConnect);
     };
@@ -294,12 +351,129 @@ export default function MessagesScreen() {
     }, 1500);
   };
 
+  const handleSelectTheme = async (patch: Partial<ChatTheme>) => {
+    if (!active) return;
+    try {
+      const res = await api.put(`/api/v1/chat/conversations/${active._id}/theme`, patch);
+      const data = res.data?.data;
+      if (data?.theme) {
+        setConversations((prev) => prev.map((c) => (c._id === active._id ? { ...c, theme: data.theme } : c)));
+        const nextActive = { ...active, theme: data.theme };
+        activeRef.current = nextActive;
+        setActive(nextActive);
+      }
+      if (data?.systemMessage) {
+        setMessages((prev) =>
+          prev.some((m) => m._id === data.systemMessage._id) ? prev : [...prev, data.systemMessage]
+        );
+      }
+      showToast(`Chat theme: ${patch.name || 'Updated'}`, 'success');
+    } catch {
+      showToast('Could not update chat theme.', 'error');
+    }
+  };
+
+  const handleToggleReaction = async (messageId: string, emoji: string) => {
+    if (!currentUserId) return;
+    setActionMsgId(null);
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m._id !== messageId) return m;
+        const curr = Array.isArray(m.reactions) ? m.reactions : [];
+        const mine = curr.find((r) => String(r.userId) === String(currentUserId));
+        const next = curr.filter((r) => String(r.userId) !== String(currentUserId));
+        if (!mine || mine.emoji !== emoji) {
+          next.push({ emoji, userId: String(currentUserId) });
+        }
+        return { ...m, reactions: next };
+      })
+    );
+    try {
+      const res = await api.post(`/api/v1/chat/messages/${messageId}/react`, { emoji });
+      const synced = res.data?.data?.reactions;
+      if (Array.isArray(synced)) {
+        setMessages((prev) => prev.map((m) => (m._id === messageId ? { ...m, reactions: synced } : m)));
+      }
+    } catch {
+      // keep silent rollback on next refresh
+    }
+  };
+
+  const handleToggleVoiceRecord = async () => {
+    if (!active) return;
+    if (isRecording) {
+      setIsRecording(false);
+      try {
+        await audioRecorder.stop();
+        const uri = audioRecorder.uri;
+        if (!uri) return;
+        const durationSec = Math.max(1, Math.round((Date.now() - recordStartedAt.current) / 1000));
+        const formData = new FormData();
+        formData.append('file', { uri, name: 'voice.m4a', type: 'audio/mp4' } as any);
+        const up = await api.post('/api/v1/media/upload', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        const uploaded = up.data?.data;
+        if (uploaded?.url) {
+          const voiceMeta = {
+            durationSec,
+            waveform: [0.35, 0.7, 0.5, 0.9, 0.6, 0.4, 0.85, 0.6, 0.75, 0.4, 0.65, 0.5],
+          };
+          const attachments = [{ url: uploaded.url, publicId: uploaded.publicId, fileType: 'audio' }];
+          const sent = await api.post('/api/v1/chat/message', {
+            conversationId: active._id,
+            content: 'Voice note',
+            messageType: 'voice',
+            attachments,
+            voiceMeta,
+          });
+          const created: Message | undefined = sent.data?.data;
+          if (created) {
+            setMessages((prev) => (prev.some((m) => m._id === created._id) ? prev : [...prev, created]));
+            updateConversationPreview(active._id, 'Voice note');
+          }
+        }
+      } catch {
+        showToast('Could not send voice note.', 'error');
+      }
+      return;
+    }
+
+    const perm = await AudioModule.requestRecordingPermissionsAsync();
+    if (!perm.granted) {
+      showToast('Microphone permission is required for voice notes.', 'error');
+      return;
+    }
+    try {
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+      recordStartedAt.current = Date.now();
+      setIsRecording(true);
+    } catch {
+      showToast('Unable to start audio recording.', 'error');
+    }
+  };
+
   const handleSend = async () => {
     const content = draft.trim();
     if (!content || !active || sending) return;
 
     stopTyping();
     setDraft('');
+    const replyPayload = replyingTo?._id
+      ? {
+          replyToMessageId: replyingTo._id,
+          replyPreview: {
+            content:
+              replyingTo.content || (replyingTo.messageType === 'voice' ? 'Voice note' : 'Attachment'),
+            senderName:
+              (typeof replyingTo.sender === 'object' ? replyingTo.sender?.name || replyingTo.sender?.username : undefined) ||
+              'Message',
+            messageType: replyingTo.messageType || 'text',
+          },
+        }
+      : undefined;
+    setReplyingTo(null);
     updateConversationPreview(active._id, content);
 
     // Prefer the realtime channel so both participants see the message instantly.
@@ -309,11 +483,17 @@ export default function MessagesScreen() {
         conversationId: active._id,
         content,
         sender: currentUserId,
+        ...(replyPayload || {}),
+        reactions: [],
         createdAt: new Date().toISOString(),
         pending: true,
       };
       setMessages(prev => [...prev, optimistic]);
-      socket.emit('chat:message', { conversationId: active._id, content });
+      socket.emit('chat:message', {
+        conversationId: active._id,
+        content,
+        ...(replyPayload || {}),
+      });
       return;
     }
 
@@ -323,6 +503,7 @@ export default function MessagesScreen() {
       const res = await api.post('/api/v1/chat/message', {
         conversationId: active._id,
         content,
+        ...(replyPayload?.replyToMessageId ? { replyToMessageId: replyPayload.replyToMessageId } : {}),
       });
       const created: Message | undefined = res.data?.data;
       if (created) setMessages(prev => [...prev, created]);
@@ -371,19 +552,68 @@ export default function MessagesScreen() {
     );
   };
 
+  const activeTheme = resolveChatTheme(active?.theme);
+
   const renderMessage = ({ item }: { item: Message }) => {
+    if (item.messageType === 'system') {
+      return (
+        <View style={{ alignItems: 'center', marginVertical: 8 }}>
+          <View style={{ paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.45)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+            <Text style={{ color: '#D4D4D8', fontSize: 11 }}>{item.content}</Text>
+          </View>
+        </View>
+      );
+    }
+
     const senderId = senderIdOf(item.sender);
     const isMine = !!senderId && senderId === currentUserId;
     const senderName = typeof item.sender === 'object' ? item.sender?.name : undefined;
+    const bubbleBg = isMine ? activeTheme.senderBubbleColor : activeTheme.receiverBubbleColor;
+    const bubbleTextColor = isMine ? activeTheme.senderTextColor : activeTheme.receiverTextColor;
+    const counts = (item.reactions || []).reduce<Record<string, { count: number; mine: boolean }>>((acc, r) => {
+      if (!r?.emoji) return acc;
+      if (!acc[r.emoji]) acc[r.emoji] = { count: 0, mine: false };
+      acc[r.emoji].count += 1;
+      if (String(r.userId) === String(currentUserId)) acc[r.emoji].mine = true;
+      return acc;
+    }, {});
+
     return (
-      <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, item.pending && styles.bubblePending]}>
-          {!isMine && senderName ? <Text style={styles.bubbleSender}>{senderName}</Text> : null}
+      <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs, { flexDirection: 'column', alignItems: isMine ? 'flex-end' : 'flex-start' }]}>
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onLongPress={() => {
+            if (item._id && !item._id.startsWith('local-')) {
+              setActionMsgId((prev) => (prev === item._id ? null : item._id));
+            }
+          }}
+          style={[
+            styles.bubble,
+            { backgroundColor: bubbleBg },
+            item.pending && styles.bubblePending,
+          ]}
+        >
+          {!isMine && senderName ? <Text style={[styles.bubbleSender, { color: bubbleTextColor, opacity: 0.7 }]}>{senderName}</Text> : null}
+          {item.replyPreview?.content ? (
+            <View style={{ marginBottom: 6, paddingLeft: 8, borderLeftWidth: 2, borderColor: bubbleTextColor, opacity: 0.85 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: bubbleTextColor }}>{item.replyPreview.senderName || 'Reply'}</Text>
+              <Text numberOfLines={1} style={{ fontSize: 11, color: bubbleTextColor }}>{item.replyPreview.content}</Text>
+            </View>
+          ) : null}
           {Array.isArray(item.attachments) && item.attachments.length > 0 ? (
             <View style={{ gap: 6, marginBottom: item.content ? 6 : 0 }}>
               {item.attachments.map((att, idx) =>
                 att?.url ? (
-                  att.fileType === 'image' || !att.fileType ? (
+                  att.fileType === 'audio' || item.messageType === 'voice' ? (
+                    <VoiceNoteBubble
+                      key={att.publicId || `${item._id}-voice-${idx}`}
+                      url={att.url}
+                      durationSec={item.voiceMeta?.durationSec}
+                      waveform={item.voiceMeta?.waveform}
+                      textColor={bubbleTextColor}
+                      isMine={isMine}
+                    />
+                  ) : att.fileType === 'image' || !att.fileType ? (
                     <Image
                       key={att.publicId || `${item._id}-att-${idx}`}
                       source={{ uri: att.url }}
@@ -391,7 +621,7 @@ export default function MessagesScreen() {
                       resizeMode="cover"
                     />
                   ) : (
-                    <Text key={att.publicId || `${item._id}-att-${idx}`} style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>
+                    <Text key={att.publicId || `${item._id}-att-${idx}`} style={[styles.bubbleText, { color: bubbleTextColor }]}>
                       Attachment
                     </Text>
                   )
@@ -399,19 +629,65 @@ export default function MessagesScreen() {
               )}
             </View>
           ) : null}
-          {item.content ? <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{item.content}</Text> : null}
-          <Text style={[styles.bubbleTime, isMine && styles.bubbleTimeMine]}>
+          {item.content ? <Text style={[styles.bubbleText, { color: bubbleTextColor }]}>{item.content}</Text> : null}
+          <Text style={[styles.bubbleTime, { color: bubbleTextColor, opacity: 0.7 }]}>
             {item.pending ? 'sending…' : timeAgo(item.createdAt)}
           </Text>
-        </View>
+        </TouchableOpacity>
+
+        {actionMsgId === item._id && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, backgroundColor: '#18181B', borderRadius: 18, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' }}>
+            {CHAT_QUICK_REACTIONS.map((emoji) => (
+              <TouchableOpacity key={emoji} onPress={() => handleToggleReaction(item._id, emoji)}>
+                <Text style={{ fontSize: 16 }}>{emoji}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              onPress={() => {
+                setReplyingTo(item);
+                setActionMsgId(null);
+              }}
+              style={{ marginLeft: 4, paddingLeft: 6, borderLeftWidth: 1, borderColor: 'rgba(255,255,255,0.15)' }}
+            >
+              <Ionicons name="arrow-undo-outline" size={16} color="#FAFAFA" />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {Object.keys(counts).length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+            {Object.entries(counts).map(([emoji, info]) => (
+              <TouchableOpacity
+                key={emoji}
+                onPress={() => handleToggleReaction(item._id, emoji)}
+                style={{
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  backgroundColor: info.mine ? 'rgba(16,185,129,0.2)' : 'rgba(0,0,0,0.45)',
+                  borderColor: info.mine ? '#10B981' : 'rgba(255,255,255,0.12)',
+                }}
+              >
+                <Text style={{ color: '#FAFAFA', fontSize: 11 }}>
+                  {emoji} {info.count > 1 ? info.count : ''}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
       </View>
     );
   };
 
+  if (!chatEnabled) {
+    return <ModuleGuardView moduleId="chat" />;
+  }
+
   if (active) {
     return (
       <KeyboardAvoidingView
-        style={styles.container}
+        style={[styles.container, { backgroundColor: activeTheme.wallpaperValue }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
@@ -426,45 +702,64 @@ export default function MessagesScreen() {
               {typingUser ? 'typing…' : active.isGroup ? 'Group' : 'Direct message'}
             </Text>
           </View>
-          {!active.isGroup ? (
-            <TouchableOpacity
-              style={styles.headerBtn}
-              onPress={() => {
-                const other = active.participants.find(p => (p.id || p._id) !== currentUserId) || active.participants[0];
-                const targetId = other?.id || other?._id;
-                if (!targetId) return;
-                Alert.alert('Chat Options', titleFor(active), [
-                  { text: 'Cancel', style: 'cancel' },
-                  ...(other?.username ? [{
-                    text: 'View Profile',
-                    onPress: () => router.push(`/profile/${other.username}` as any),
-                  }] : []),
-                  {
-                    text: 'Mute / Unmute',
-                    onPress: async () => {
-                      const res = await api.post('/api/v1/interactions/mute', { userId: targetId }).catch(() => null);
-                      if (res) Alert.alert('Updated', res.data?.muted ? 'User muted.' : 'User unmuted.');
-                    },
-                  },
-                  {
-                    text: 'Block / Unblock',
-                    style: 'destructive' as const,
-                    onPress: async () => {
-                      const res = await api.post('/api/v1/interactions/block', { userId: targetId }).catch(() => null);
-                      if (res?.data?.blocked) {
-                        closeConversation();
-                        fetchConversations(true);
-                      }
-                    },
-                  },
-                ]);
-              }}
-            >
-              <Ionicons name="ellipsis-vertical" size={18} color={ZuvoTheme.primary} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <TouchableOpacity style={styles.headerBtn} onPress={() => setThemeModalVisible(true)}>
+              <Ionicons name="color-palette-outline" size={20} color={activeTheme.accentColor} />
             </TouchableOpacity>
-          ) : (
-            <View style={styles.headerBtn} />
-          )}
+            {callsEnabled && (
+              <>
+                <TouchableOpacity
+                  style={styles.headerBtn}
+                  onPress={() => showToast('Calls module active — WebRTC launches in Phase 4', 'info')}
+                >
+                  <Ionicons name="call-outline" size={19} color={ZuvoTheme.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.headerBtn}
+                  onPress={() => showToast('Video call module active — WebRTC launches in Phase 4', 'info')}
+                >
+                  <Ionicons name="videocam-outline" size={20} color={ZuvoTheme.primary} />
+                </TouchableOpacity>
+              </>
+            )}
+            {!active.isGroup ? (
+              <TouchableOpacity
+                style={styles.headerBtn}
+                onPress={() => {
+                  const other = active.participants.find(p => (p.id || p._id) !== currentUserId) || active.participants[0];
+                  const targetId = other?.id || other?._id;
+                  if (!targetId) return;
+                  Alert.alert('Chat Options', titleFor(active), [
+                    { text: 'Cancel', style: 'cancel' },
+                    ...(other?.username ? [{
+                      text: 'View Profile',
+                      onPress: () => router.push(`/profile/${other.username}` as any),
+                    }] : []),
+                    {
+                      text: 'Mute / Unmute',
+                      onPress: async () => {
+                        const res = await api.post('/api/v1/interactions/mute', { userId: targetId }).catch(() => null);
+                        if (res) Alert.alert('Updated', res.data?.muted ? 'User muted.' : 'User unmuted.');
+                      },
+                    },
+                    {
+                      text: 'Block / Unblock',
+                      style: 'destructive' as const,
+                      onPress: async () => {
+                        const res = await api.post('/api/v1/interactions/block', { userId: targetId }).catch(() => null);
+                        if (res?.data?.blocked) {
+                          closeConversation();
+                          fetchConversations(true);
+                        }
+                      },
+                    },
+                  ]);
+                }}
+              >
+                <Ionicons name="ellipsis-vertical" size={18} color={ZuvoTheme.primary} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
         </View>
 
         {messagesLoading ? (
@@ -503,6 +798,22 @@ export default function MessagesScreen() {
                 <Text style={{ color: '#6ee7b7', fontSize: 12 }}>{r}</Text>
               </TouchableOpacity>
             ))}
+          </View>
+        ) : null}
+
+        {replyingTo ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#18181B', borderTopWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: '#10B981', fontSize: 11, fontWeight: '700' }}>
+                Replying to {typeof replyingTo.sender === 'object' ? replyingTo.sender?.name || 'Message' : 'Message'}
+              </Text>
+              <Text numberOfLines={1} style={{ color: '#D4D4D8', fontSize: 12 }}>
+                {replyingTo.content || 'Voice note / Attachment'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setReplyingTo(null)}>
+              <Ionicons name="close" size={18} color="#A1A1AA" />
+            </TouchableOpacity>
           </View>
         ) : null}
 
@@ -555,18 +866,35 @@ export default function MessagesScreen() {
           >
             <Ionicons name="sparkles" size={18} color={ZuvoTheme.success} />
           </TouchableOpacity>
+          {voiceNotesEnabled ? (
+            <TouchableOpacity
+              onPress={handleToggleVoiceRecord}
+              style={{
+                padding: 7,
+                borderRadius: 16,
+                backgroundColor: isRecording ? 'rgba(239,68,68,0.22)' : 'transparent',
+              }}
+            >
+              <Ionicons
+                name={isRecording ? 'stop-circle' : 'mic-outline'}
+                size={21}
+                color={isRecording ? ZuvoTheme.danger : ZuvoTheme.secondary}
+              />
+            </TouchableOpacity>
+          ) : null}
           <TextInput
             style={styles.composerInput}
-            placeholder="Message..."
+            placeholder={isRecording ? 'Recording voice note…' : 'Message...'}
             placeholderTextColor={ZuvoTheme.muted}
             value={draft}
             onChangeText={handleDraftChange}
             multiline
+            editable={!isRecording}
           />
           <TouchableOpacity
-            style={[styles.sendBtn, (!draft.trim() || sending) && styles.sendBtnDisabled]}
+            style={[styles.sendBtn, (!draft.trim() || sending || isRecording) && styles.sendBtnDisabled]}
             onPress={handleSend}
-            disabled={!draft.trim() || sending}
+            disabled={!draft.trim() || sending || isRecording}
           >
             {sending ? (
               <ActivityIndicator size="small" color={ZuvoTheme.primaryForeground} />
@@ -575,6 +903,12 @@ export default function MessagesScreen() {
             )}
           </TouchableOpacity>
         </View>
+        <ChatThemeModal
+          visible={themeModalVisible}
+          currentTheme={activeTheme}
+          onClose={() => setThemeModalVisible(false)}
+          onSelect={handleSelectTheme}
+        />
       </KeyboardAvoidingView>
     );
   }

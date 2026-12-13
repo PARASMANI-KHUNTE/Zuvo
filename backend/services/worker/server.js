@@ -689,8 +689,13 @@ const handleTask = async (task) => {
                     ...(task._id && /^[0-9a-fA-F]{24}$/.test(String(task._id)) ? { _id: task._id } : {}),
                     conversationId: task.conversationId,
                     sender: task.sender,
+                    messageType: task.messageType || "text",
                     content: task.content,
-                    attachments: task.attachments
+                    attachments: task.attachments,
+                    ...(task.replyToMessageId ? { replyToMessageId: task.replyToMessageId } : {}),
+                    ...(task.replyPreview ? { replyPreview: task.replyPreview } : {}),
+                    ...(task.voiceMeta ? { voiceMeta: task.voiceMeta } : {}),
+                    ...(task.systemEvent ? { systemEvent: task.systemEvent } : {}),
                 };
                 const newMessage = await Message.create(msgPayload).catch(err => {
                     if (err.code === 11000 && task._id) {

@@ -330,7 +330,7 @@ const startServer = async () => {
                 if (!data || typeof data !== "object") {
                     return socket.emit("error", { message: "Invalid message payload" });
                 }
-                const { conversationId, content, attachments, tempId } = data;
+                const { conversationId, content, attachments, tempId, messageType, replyToMessageId, replyPreview, voiceMeta } = data;
                 const cleanContent = typeof content === "string" ? content.trim() : "";
                 const cleanAttachments = Array.isArray(attachments) ? attachments : [];
                 if (!cleanContent && cleanAttachments.length === 0) {
@@ -358,13 +358,46 @@ const startServer = async () => {
 
                 const senderProfile = await User.findById(userId).select("name username avatar").lean().catch(() => null);
                 const messageId = new ObjectId().toString();
+                const allowedType = ["text", "media", "voice"].includes(messageType)
+                    ? messageType
+                    : cleanAttachments.some(a => a?.fileType === "audio")
+                      ? "voice"
+                      : cleanAttachments.length > 0 && !cleanContent
+                        ? "media"
+                        : "text";
+                const validReplyId =
+                    replyToMessageId && /^[0-9a-fA-F]{24}$/.test(String(replyToMessageId))
+                        ? String(replyToMessageId)
+                        : null;
+                const cleanReplyPreview =
+                    validReplyId && replyPreview && typeof replyPreview === "object"
+                        ? {
+                              content: String(replyPreview.content || "").slice(0, 200),
+                              senderName: String(replyPreview.senderName || "User").slice(0, 80),
+                              messageType: String(replyPreview.messageType || "text").slice(0, 20),
+                          }
+                        : undefined;
+                const cleanVoiceMeta =
+                    voiceMeta && typeof voiceMeta === "object"
+                        ? {
+                              durationSec: Math.max(0, Number(voiceMeta.durationSec) || 0),
+                              waveform: Array.isArray(voiceMeta.waveform)
+                                  ? voiceMeta.waveform.slice(0, 40).map((n) => Math.max(0, Math.min(1, Number(n) || 0)))
+                                  : [],
+                          }
+                        : undefined;
+
                 const messageData = {
                     _id: messageId,
                     ...(tempId ? { tempId: String(tempId) } : {}),
                     conversationId,
                     sender: senderProfile ? { _id: senderProfile._id, id: senderProfile._id, name: senderProfile.name, username: senderProfile.username, avatar: senderProfile.avatar } : userId,
+                    messageType: allowedType,
                     content: cleanContent,
                     attachments: cleanAttachments,
+                    ...(validReplyId ? { replyToMessageId: validReplyId, replyPreview: cleanReplyPreview } : {}),
+                    ...(cleanVoiceMeta ? { voiceMeta: cleanVoiceMeta } : {}),
+                    reactions: [],
                     createdAt: new Date().toISOString()
                 };
 
@@ -377,8 +410,11 @@ const startServer = async () => {
                     _id: messageId,
                     conversationId,
                     sender: userId,
+                    messageType: allowedType,
                     content: cleanContent,
                     attachments: cleanAttachments,
+                    ...(validReplyId ? { replyToMessageId: validReplyId, replyPreview: cleanReplyPreview } : {}),
+                    ...(cleanVoiceMeta ? { voiceMeta: cleanVoiceMeta } : {}),
                     createdAt: messageData.createdAt
                 });
             } catch (err) {
@@ -442,6 +478,28 @@ const startServer = async () => {
             }
         } catch (err) {
             logger.error("Failed to parse chat_messages pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("chat_theme_updated", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            if (payload?.conversationId) {
+                io.to(`room:${payload.conversationId}`).emit("chat:theme_updated", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse chat_theme_updated pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("chat_reaction", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            if (payload?.conversationId) {
+                io.to(`room:${payload.conversationId}`).emit("chat:reaction", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse chat_reaction pubsub payload", err);
         }
     });
 
