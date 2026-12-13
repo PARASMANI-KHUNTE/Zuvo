@@ -330,7 +330,7 @@ const startServer = async () => {
                 if (!data || typeof data !== "object") {
                     return socket.emit("error", { message: "Invalid message payload" });
                 }
-                const { conversationId, content, attachments, tempId, messageType, replyToMessageId, replyPreview, voiceMeta } = data;
+                const { conversationId, content, attachments, tempId, messageType, replyToMessageId, replyPreview, voiceMeta, viewOnce } = data;
                 const cleanContent = typeof content === "string" ? content.trim() : "";
                 const cleanAttachments = Array.isArray(attachments) ? attachments : [];
                 if (!cleanContent && cleanAttachments.length === 0) {
@@ -341,7 +341,7 @@ const startServer = async () => {
                     return denyChatAccess(conversationId);
                 }
 
-                const convDoc = await Conversation.findById(conversationId).select("participants").lean();
+                const convDoc = await Conversation.findById(conversationId).select("participants ephemeralMode").lean();
                 const otherParticipants = (convDoc?.participants || []).filter(p => p.toString() !== userId.toString());
                 if (otherParticipants.length > 0) {
                     const blockExists = await Relationship.exists({
@@ -387,6 +387,14 @@ const startServer = async () => {
                           }
                         : undefined;
 
+                const msgExpiresAt = convDoc?.ephemeralMode === "24h"
+                    ? new Date(Date.now() + 86400 * 1000).toISOString()
+                    : convDoc?.ephemeralMode === "7d"
+                      ? new Date(Date.now() + 7 * 86400 * 1000).toISOString()
+                      : convDoc?.ephemeralMode === "after_read"
+                        ? new Date(Date.now() + 6 * 3600 * 1000).toISOString()
+                        : null;
+
                 const messageData = {
                     _id: messageId,
                     ...(tempId ? { tempId: String(tempId) } : {}),
@@ -395,6 +403,8 @@ const startServer = async () => {
                     messageType: allowedType,
                     content: cleanContent,
                     attachments: cleanAttachments,
+                    viewOnce: Boolean(viewOnce),
+                    ...(msgExpiresAt ? { expiresAt: msgExpiresAt } : {}),
                     ...(validReplyId ? { replyToMessageId: validReplyId, replyPreview: cleanReplyPreview } : {}),
                     ...(cleanVoiceMeta ? { voiceMeta: cleanVoiceMeta } : {}),
                     reactions: [],
@@ -413,6 +423,8 @@ const startServer = async () => {
                     messageType: allowedType,
                     content: cleanContent,
                     attachments: cleanAttachments,
+                    viewOnce: Boolean(viewOnce),
+                    ...(msgExpiresAt ? { expiresAt: msgExpiresAt } : {}),
                     ...(validReplyId ? { replyToMessageId: validReplyId, replyPreview: cleanReplyPreview } : {}),
                     ...(cleanVoiceMeta ? { voiceMeta: cleanVoiceMeta } : {}),
                     createdAt: messageData.createdAt
@@ -500,6 +512,28 @@ const startServer = async () => {
             }
         } catch (err) {
             logger.error("Failed to parse chat_reaction pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("chat_view_once_opened", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            if (payload?.conversationId) {
+                io.to(`room:${payload.conversationId}`).emit("chat:view_once_opened", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse chat_view_once_opened pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("chat_screenshot_alert", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            if (payload?.conversationId) {
+                io.to(`room:${payload.conversationId}`).emit("chat:screenshot_alert", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse chat_screenshot_alert pubsub payload", err);
         }
     });
 

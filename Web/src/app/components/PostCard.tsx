@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useRef, useEffect } from "react";
-import { Heart, MessageCircle, Share2, MoreHorizontal, Bookmark, EyeOff, Edit3, Trash2, Flag, Repeat2, CheckCircle2, Layers } from "lucide-react";
+import { Heart, MessageCircle, Share2, MoreHorizontal, Bookmark, EyeOff, Edit3, Trash2, Flag, Repeat2, CheckCircle2, Layers, BarChart2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -10,6 +10,7 @@ import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
 import { PostPoll } from "@/hooks/usePosts";
 import ReportModal from "@/app/components/ReportModal";
+import CreatorInsightsModal from "@/app/components/CreatorInsightsModal";
 
 interface PostCardProps {
     id: string;
@@ -80,6 +81,7 @@ const PostCard = React.memo(function PostCard({
     const [showMenu, setShowMenu] = useState(false);
     const [hidden, setHidden] = useState(false);
     const [reportOpen, setReportOpen] = useState(false);
+    const [insightsOpen, setInsightsOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
     const handlePollVote = async (e: React.MouseEvent, optionId: string) => {
@@ -346,6 +348,17 @@ const PostCard = React.memo(function PostCard({
                                     <>
                                         <div className="h-px bg-white/[0.08] my-1" />
                                         <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setShowMenu(false);
+                                                setInsightsOpen(true);
+                                            }}
+                                            className="flex items-center gap-2.5 px-3 py-1.5 text-emerald-300 hover:bg-white/[0.06] transition-colors text-left"
+                                        >
+                                            <BarChart2 className="w-3.5 h-3.5" />
+                                            <span>Post Insights</span>
+                                        </button>
+                                        <button
                                             onClick={handleEdit}
                                             className="flex items-center gap-2.5 px-3 py-1.5 text-zinc-300 hover:bg-white/[0.06] hover:text-white transition-colors text-left"
                                         >
@@ -588,6 +601,9 @@ const PostCard = React.memo(function PostCard({
             targetId={id}
             onClose={() => setReportOpen(false)}
         />
+        {insightsOpen && (
+            <CreatorInsightsModal postId={id} onClose={() => setInsightsOpen(false)} />
+        )}
         </>
     );
 });

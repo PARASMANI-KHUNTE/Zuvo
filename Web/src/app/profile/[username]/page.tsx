@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
-import { Calendar, MapPin, Link as LinkIcon, MessageCircle, UserPlus, UserMinus, Loader2, Ban, VolumeX, Volume2, Flag, Edit3, Trash2, FileText } from "lucide-react";
+import { Calendar, MapPin, Link as LinkIcon, MessageCircle, UserPlus, UserMinus, Loader2, Ban, VolumeX, Volume2, Flag, Edit3, Trash2, FileText, Sparkles, BarChart2 } from "lucide-react";
 import { motion } from "framer-motion";
 import PostCard from "@/app/components/PostCard";
 import UserListModal from "@/app/components/UserListModal";
@@ -29,6 +29,8 @@ export default function ProfilePage() {
     });
     const [posts, setPosts] = useState<any[]>([]);
     const [drafts, setDrafts] = useState<any[]>([]);
+    const [highlights, setHighlights] = useState<any[]>([]);
+    const [creatorSummary, setCreatorSummary] = useState<any | null>(null);
     const [reportOpen, setReportOpen] = useState(false);
     const [loading, setLoading] = useState(true);
     const [following, setFollowing] = useState(false);
@@ -64,17 +66,23 @@ export default function ProfilePage() {
                     }),
                     apiClient.get(`/blogs?author=${userId}`, {
                         signal: abortController.signal
+                    }),
+                    apiClient.get(`/stories/highlights/${userId}`, {
+                        signal: abortController.signal
                     })
                 ];
                 if (isOwn) {
                     requests.push(
                         apiClient.get(`/blogs?author=me&status=draft&limit=50`, {
                             signal: abortController.signal
+                        }),
+                        apiClient.get(`/auth/me/creator-insights?window=30d`, {
+                            signal: abortController.signal
                         })
                     );
                 }
                 const results = await Promise.allSettled(requests);
-                const [relRes, postsRes, draftsRes] = results;
+                const [relRes, postsRes, highlightsRes, draftsRes, insightsRes] = results;
 
                 if (relRes.status === "fulfilled") {
                     setStats((prev: any) => ({ ...prev, ...(relRes.value.data.data || {}) }));
@@ -88,10 +96,20 @@ export default function ProfilePage() {
                     console.error("Failed to fetch posts", postsRes.reason);
                 }
 
+                if (highlightsRes && highlightsRes.status === "fulfilled") {
+                    setHighlights(highlightsRes.value.data?.data || []);
+                }
+
                 if (draftsRes && draftsRes.status === "fulfilled") {
                     setDrafts(draftsRes.value.data.data || []);
                 } else if (!isOwn) {
                     setDrafts([]);
+                }
+
+                if (insightsRes && insightsRes.status === "fulfilled") {
+                    setCreatorSummary(insightsRes.value.data?.data || null);
+                } else if (!isOwn) {
+                    setCreatorSummary(null);
                 }
 
             } catch (err: any) {
@@ -334,6 +352,47 @@ export default function ProfilePage() {
                                 <span className="text-zinc-500 text-xs">Followers</span>
                             </div>
                         </div>
+
+                        {highlights.length > 0 && (
+                            <div className="pt-3 border-t border-white/[0.06] space-y-2">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
+                                    <Sparkles className="w-3 h-3 text-amber-400" /> Story Highlights
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {highlights.map((hl: any) => (
+                                        <span key={hl._id} className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-[11px] text-zinc-200">
+                                            {hl.title}
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {creatorSummary && (
+                            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-2">
+                                <p className="text-[11px] font-semibold text-emerald-400 flex items-center gap-1.5">
+                                    <BarChart2 className="w-3.5 h-3.5" /> Creator Insights (30d)
+                                </p>
+                                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                                    <div>
+                                        <span className="text-zinc-500">Posts</span>
+                                        <p className="text-white font-bold">{creatorSummary.postsCount}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">Saves</span>
+                                        <p className="text-white font-bold">{creatorSummary.savesCount}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">Likes</span>
+                                        <p className="text-white font-bold">{creatorSummary.likesCount}</p>
+                                    </div>
+                                    <div>
+                                        <span className="text-zinc-500">Read Mins</span>
+                                        <p className="text-white font-bold">{creatorSummary.totalDwellMinutes}m</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Main Content Areas */}

@@ -14,7 +14,8 @@ const {
     reviewModeratedPost,
     votePoll,
     repostPost,
-    getThread
+    getThread,
+    getPostInsights
 } = require("../controllers/blog");
 const { authenticate, authorize, optionalAuth, requireInternalToken, rateLimiter } = require("@zuvo/shared");
 
@@ -62,6 +63,7 @@ router.post("/:id/ai/qa", rateLimiter(300, 20), aiArticleQA);
 router.post("/:id/vote", authenticate, rateLimiter(300, 60), votePoll);
 router.post("/:id/repost", authenticate, rateLimiter(300, 40), repostPost);
 router.get("/:id/thread", optionalAuth, getThread);
+router.get("/:id/insights", authenticate, rateLimiter(300, 120), getPostInsights);
 
 // Internal route (service-to-service only)
 router.use("/internal", requireInternalToken);

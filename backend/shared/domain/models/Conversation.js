@@ -40,6 +40,11 @@ const conversationSchema = new mongoose.Schema({
     theme: {
         type: conversationThemeSchema,
         default: () => ({})
+    },
+    ephemeralMode: {
+        type: String,
+        enum: ["off", "after_read", "24h", "7d"],
+        default: "off"
     }
 }, { timestamps: true });
 

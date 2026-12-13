@@ -11,6 +11,10 @@ const HiddenPost = require("./HiddenPost");
 const Like = require("./Like");
 const Report = require("./Report");
 const PollVote = require("./PollVote");
+const Story = require("./Story");
+const StoryView = require("./StoryView");
+const StoryHighlight = require("./StoryHighlight");
+const Note = require("./Note");
 
 module.exports = {
     User: () => User,
@@ -24,5 +28,9 @@ module.exports = {
     HiddenPost: () => HiddenPost,
     Like: () => Like,
     Report: () => Report,
-    PollVote: () => PollVote
+    PollVote: () => PollVote,
+    Story: () => Story,
+    StoryView: () => StoryView,
+    StoryHighlight: () => StoryHighlight,
+    Note: () => Note
 };

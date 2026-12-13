@@ -150,6 +150,7 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/auth", AUTH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/blogs", BLOG_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/media", MEDIA_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/interactions", INTERACTIONS_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/stories", INTERACTIONS_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/feed", FEED_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/search", SEARCH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/chat", CHAT_SERVICE_URL)));

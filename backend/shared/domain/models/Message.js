@@ -52,6 +52,18 @@ const messageSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.Mixed,
         default: null
     },
+    viewOnce: {
+        type: Boolean,
+        default: false
+    },
+    viewedBy: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+    }],
+    expiresAt: {
+        type: Date,
+        default: null
+    },
     isRead: {
         type: Boolean,
         default: false
@@ -59,5 +71,6 @@ const messageSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 messageSchema.index({ conversationId: 1, createdAt: 1 });
+messageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.models.Message || mongoose.model("Message", messageSchema);

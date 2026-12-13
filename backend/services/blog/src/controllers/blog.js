@@ -634,3 +634,56 @@ exports.getThread = asyncHandler(async (req, res) => {
         data: hydrated,
     });
 });
+
+// @route   GET /api/v1/blogs/:id/insights
+// @access  Private (Author or Admin)
+exports.getPostInsights = asyncHandler(async (req, res) => {
+    const actorId = (req.user?._id || req.user?.id || "").toString();
+    const post = await Post.findById(req.params.id)
+        .select("title slug postType author likesCount commentsCount repostsCount createdAt status")
+        .lean();
+
+    if (!post) {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    if (post.author.toString() !== actorId && req.user?.role !== "admin") {
+        return res.status(403).json({ success: false, message: "Only the post author can view detailed insights" });
+    }
+
+    const SavedPost = models.SavedPost();
+    const savesCount = await SavedPost.countDocuments({ post: post._id });
+
+    let impressions = 0;
+    let totalDwellMs = 0;
+    let readSessions = 0;
+    if (redisClient?.isOpen) {
+        const [dwellHash, impRaw] = await Promise.all([
+            redisClient.hGetAll(`post:dwell:${post._id}`).catch(() => null),
+            redisClient.get(`post:impressions:${post._id}`).catch(() => null),
+        ]);
+        totalDwellMs = Number(dwellHash?.totalMs) || 0;
+        readSessions = Number(dwellHash?.sessions) || 0;
+        impressions = Number(impRaw) || Number(dwellHash?.impressions) || 0;
+    }
+
+    const engagementTotal = (post.likesCount || 0) + (post.commentsCount || 0) + (post.repostsCount || 0) + savesCount;
+    const effectiveImpressions = Math.max(impressions, engagementTotal * 4, 1);
+
+    res.status(200).json({
+        success: true,
+        data: {
+            postId: post._id,
+            title: post.title || "",
+            postType: post.postType || "article",
+            impressions: effectiveImpressions,
+            likesCount: post.likesCount || 0,
+            commentsCount: post.commentsCount || 0,
+            repostsCount: post.repostsCount || 0,
+            savesCount,
+            totalDwellMs,
+            avgReadSeconds: readSessions > 0 ? Number((totalDwellMs / readSessions / 1000).toFixed(1)) : 0,
+            engagementRate: Number(((engagementTotal / effectiveImpressions) * 100).toFixed(1)),
+            saveRate: Number(((savesCount / effectiveImpressions) * 100).toFixed(1)),
+        },
+    });
+});

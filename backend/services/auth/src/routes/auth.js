@@ -26,7 +26,7 @@ const {
 const passport = require("passport");
 const { createState, isAllowedMobileRedirectUri } = require("../utils/oauthState");
 const { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema, changePasswordSchema, updateProfileSchema, workspaceUpdateSchema, createPresetSchema, updatePresetSchema, themeUpdateSchema } = require("../validations/auth");
-const { getWorkspace, updateWorkspace, createPreset, updatePreset, deletePreset, updateTheme } = require("../controllers/workspace");
+const { getWorkspace, updateWorkspace, createPreset, updatePreset, deletePreset, updateTheme, getCreatorInsights } = require("../controllers/workspace");
 const { authenticate, authorize, validator, rateLimiter, logger, requireInternalToken } = require("@zuvo/shared");
 
 /**
@@ -178,6 +178,7 @@ router.post("/refresh-token", rateLimiter(900, 60), refreshToken);
  *         description: Current user data
  */
 router.get("/me", authenticate, rateLimiter(3600, 500), getMe);
+router.get("/me/creator-insights", authenticate, rateLimiter(3600, 300), getCreatorInsights);
 router.get("/workspace", authenticate, rateLimiter(3600, 500), getWorkspace);
 router.put("/workspace", authenticate, rateLimiter(3600, 300), validator(workspaceUpdateSchema), updateWorkspace);
 router.post("/presets", authenticate, rateLimiter(3600, 120), validator(createPresetSchema), createPreset);
