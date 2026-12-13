@@ -678,3 +678,20 @@ Secrets resolve through `SecretManager` (env today; Vault is a placeholder). Pre
 | Rotate secrets | Update env/secret backend; restart services; `SecretManager.flushCache()` |
 | Upgrade Node deps | `cd backend && npm update` (or per workspace), re-run tests + CI |
 | Upgrade mobile SDK | Expo SDK upgrade flow (RN + React together), then `npx tsc --noEmit` |
+
+
+---
+
+## 20. Super-App Planned Extensions (Phases 1–5 Architecture)
+
+Per ADRs `#119`–`#122` (`Discussions #149`–`#154`), Zuvo expands across three additional backend services and a real-time media server while reusing the existing Gateway, Redis Streams, MongoDB, Qdrant, and `@zuvo/shared` kernel:
+
+| Component | Port | Responsibility | Verification Target |
+|---|---|---|---|
+| **Marketplace Service** (`services/marketplace`) | `:8009` | Sell / Rent / Service listings, MongoDB `2dsphere` geo queries, Offer/Booking negotiation state, Verified Reviews | Phase 5 (`#145`–`#147`) |
+| **Live & Call Service** (`services/live`) | `:8011` | Scoped LiveKit token minting (`livekit-server-sdk`), `CallSession` & `LiveStream` lifecycle, Egress webhooks | Phase 4 (`#142`–`#144`) |
+| **Community & Org Service** (`services/community-org`) | `:8012` | Organization pages, Admin team RBAC (`X-Act-As-Org`), Easy-Apply Jobs, Communities, Rules Engine & Automod | Phase 3 (`#138`–`#141`) |
+| **LiveKit SFU + Egress** (`backend/docker-compose.yml`) | `:7880` | WebRTC SFU for 1:1/Group Calls, Audio Spaces, Live Co-Hosts, and WebRTC → HLS (`.m3u8`) broadcasting | Phase 4 (`#142`) |
+| **Mobile Dev Builds** (`eas.json` + `expo-dev-client`) | — | Native WebRTC bindings (`@livekit/react-native`), CallKit/InCallManager, gated from Expo Go via capability detection | Phase 4 (`#119`, `#143`) |
+
+> **Gateway Note:** Helmet CSP directives in `backend/gateway/server.js` must allow configured `LIVEKIT_PUBLIC_URL`, `MEDIA_CDN_ORIGINS`, and wallpaper image origins (`#127`) when Phase 4 rolls out.
