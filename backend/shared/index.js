@@ -30,6 +30,7 @@ const attachViewerFollowStatus = require("./domain/userFollowState");
 const audit = require("./domain/audit");
 const versioning = require("./domain/versioning");
 const MigrationRunner = require("./domain/migrations");
+const workspaceManifest = require("./domain/workspaceManifest");
 
 module.exports = {
     // Infra
@@ -67,5 +68,6 @@ module.exports = {
     attachViewerFollowStatus,
     audit,
     versioning,
-    MigrationRunner
+    MigrationRunner,
+    workspaceManifest
 };

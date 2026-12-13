@@ -1,4 +1,16 @@
 const Joi = require("joi");
+const {
+    workspaceManifest: { MODULE_IDS, THEME_PRESET_IDS }
+} = require("@zuvo/shared");
+
+const moduleIdSchema = Joi.string().valid(...MODULE_IDS);
+const homeWidgetsSchema = Joi.object({
+    storyBar: Joi.boolean().optional(),
+    notesStrip: Joi.boolean().optional(),
+    forYouFeed: Joi.boolean().optional(),
+    trendingTags: Joi.boolean().optional(),
+    nearbyListings: Joi.boolean().optional()
+});
 
 const passwordRule = Joi.string().required().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
     .message("Password must contain at least one uppercase letter, one lowercase letter, and one number");
@@ -48,3 +60,43 @@ exports.updateProfileSchema = Joi.object({
         linkedin: Joi.string().allow("").max(100).optional()
     }).optional()
 });
+
+exports.workspaceUpdateSchema = Joi.object({
+    presetId: Joi.string().trim().max(64).optional(),
+    activePresetId: Joi.string().trim().max(64).optional(),
+    applyLinkedTheme: Joi.boolean().optional(),
+    enabledModules: Joi.array().items(moduleIdSchema).min(1).unique().optional(),
+    pinnedNav: Joi.array().items(moduleIdSchema).max(5).unique().optional(),
+    homeWidgets: homeWidgetsSchema.optional(),
+    onboardingCompletedModules: Joi.boolean().optional()
+}).or("presetId", "enabledModules", "pinnedNav", "homeWidgets", "onboardingCompletedModules");
+
+exports.createPresetSchema = Joi.object({
+    name: Joi.string().trim().min(2).max(40).required(),
+    description: Joi.string().trim().allow("").max(120).optional(),
+    icon: Joi.string().trim().max(32).optional(),
+    enabledModules: Joi.array().items(moduleIdSchema).min(1).unique().required(),
+    pinnedNav: Joi.array().items(moduleIdSchema).max(5).unique().optional(),
+    homeWidgets: homeWidgetsSchema.optional(),
+    linkedThemePresetId: Joi.string().valid(...THEME_PRESET_IDS).allow(null, "").optional(),
+    applyImmediately: Joi.boolean().optional()
+});
+
+exports.updatePresetSchema = Joi.object({
+    name: Joi.string().trim().min(2).max(40).optional(),
+    description: Joi.string().trim().allow("").max(120).optional(),
+    icon: Joi.string().trim().max(32).optional(),
+    enabledModules: Joi.array().items(moduleIdSchema).min(1).unique().optional(),
+    pinnedNav: Joi.array().items(moduleIdSchema).max(5).unique().optional(),
+    homeWidgets: homeWidgetsSchema.optional(),
+    linkedThemePresetId: Joi.string().valid(...THEME_PRESET_IDS).allow(null, "").optional()
+}).min(1);
+
+exports.themeUpdateSchema = Joi.object({
+    presetId: Joi.string().valid(...THEME_PRESET_IDS).optional(),
+    mode: Joi.string().valid("dark", "light").optional(),
+    accentHex: Joi.string().trim().regex(/^#[0-9a-fA-F]{6}$/).message("accentHex must be a valid 6-digit hex color (e.g. #10B981)").allow(null, "").optional(),
+    density: Joi.string().valid("compact", "comfortable").optional(),
+    radius: Joi.string().valid("sharp", "rounded", "pill").optional(),
+    fontScale: Joi.string().valid("sm", "md", "lg").optional()
+}).min(1);

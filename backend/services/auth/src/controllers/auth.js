@@ -1,6 +1,6 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { asyncHandler, MessageBus, logger, models, audit } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, logger, models, audit, workspaceManifest } = require("@zuvo/shared");
 const { escapeRegex } = require("../../../shared/utils/regex");
 const { evaluateAuthRisk } = require("../utils/fraudRisk");
 const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
@@ -66,7 +66,11 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
                 role: user.role,
                 avatar: user.avatar,
                 accountStatus: user.accountStatus || "active",
-                hasSetUsername: user.hasSetUsername
+                hasSetUsername: user.hasSetUsername,
+                workspaceConfig: workspaceManifest.normalizeWorkspaceConfig(user.workspaceConfig),
+                uiPreferences: {
+                    theme: workspaceManifest.normalizeThemeConfig(user.uiPreferences?.theme)
+                }
             }
         });
 };
@@ -433,7 +437,21 @@ exports.getMe = asyncHandler(async (req, res, next) => {
     const user = await User.findById(req.user?._id || req.user?.id)
         .select('-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -resetPasswordExpires -googleId')
         .lean();
-    res.status(200).json({ success: true, data: user ? { ...user, id: user._id } : null });
+    res.status(200).json({
+        success: true,
+        data: user
+            ? {
+                ...user,
+                id: user._id,
+                workspaceConfig: workspaceManifest.normalizeWorkspaceConfig(user.workspaceConfig),
+                savedPresets: Array.isArray(user.savedPresets) ? user.savedPresets : [],
+                uiPreferences: {
+                    ...(user.uiPreferences || {}),
+                    theme: workspaceManifest.normalizeThemeConfig(user.uiPreferences?.theme)
+                }
+            }
+            : null
+    });
 });
 
 // @route   PUT /api/v1/auth/profile

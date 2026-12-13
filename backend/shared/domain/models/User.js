@@ -2,6 +2,12 @@ const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
+const {
+    MODULE_IDS,
+    THEME_PRESET_IDS,
+    DEFAULT_WORKSPACE_CONFIG,
+    DEFAULT_APP_THEME
+} = require("../workspaceManifest");
 
 const tokenSchema = new mongoose.Schema({
     tokenHash: { type: String, required: true, index: true },
@@ -95,6 +101,53 @@ const userSchema = new mongoose.Schema({
         push: { type: Boolean, default: true },
         in_app: { type: Boolean, default: true },
         dm: { type: Boolean, default: true }
+    },
+    workspaceConfig: {
+        activePresetId: { type: String, default: DEFAULT_WORKSPACE_CONFIG.activePresetId },
+        enabledModules: {
+            type: [{ type: String, enum: MODULE_IDS }],
+            default: () => [...DEFAULT_WORKSPACE_CONFIG.enabledModules]
+        },
+        pinnedNav: {
+            type: [{ type: String, enum: MODULE_IDS }],
+            default: () => [...DEFAULT_WORKSPACE_CONFIG.pinnedNav]
+        },
+        homeWidgets: {
+            storyBar: { type: Boolean, default: DEFAULT_WORKSPACE_CONFIG.homeWidgets.storyBar },
+            notesStrip: { type: Boolean, default: DEFAULT_WORKSPACE_CONFIG.homeWidgets.notesStrip },
+            forYouFeed: { type: Boolean, default: DEFAULT_WORKSPACE_CONFIG.homeWidgets.forYouFeed },
+            trendingTags: { type: Boolean, default: DEFAULT_WORKSPACE_CONFIG.homeWidgets.trendingTags },
+            nearbyListings: { type: Boolean, default: DEFAULT_WORKSPACE_CONFIG.homeWidgets.nearbyListings }
+        },
+        onboardingCompletedModules: { type: Boolean, default: false }
+    },
+    savedPresets: [{
+        _id: false,
+        id: { type: String, required: true },
+        name: { type: String, required: true, trim: true, maxlength: 40 },
+        description: { type: String, default: "", maxlength: 120 },
+        icon: { type: String, default: "sparkles", maxlength: 32 },
+        enabledModules: [{ type: String, enum: MODULE_IDS }],
+        pinnedNav: [{ type: String, enum: MODULE_IDS }],
+        homeWidgets: {
+            storyBar: { type: Boolean, default: true },
+            notesStrip: { type: Boolean, default: false },
+            forYouFeed: { type: Boolean, default: true },
+            trendingTags: { type: Boolean, default: true },
+            nearbyListings: { type: Boolean, default: false }
+        },
+        linkedThemePresetId: { type: String, default: null },
+        createdAt: { type: Date, default: Date.now }
+    }],
+    uiPreferences: {
+        theme: {
+            presetId: { type: String, enum: THEME_PRESET_IDS, default: DEFAULT_APP_THEME.presetId },
+            mode: { type: String, enum: ["dark", "light"], default: DEFAULT_APP_THEME.mode },
+            accentHex: { type: String, default: null },
+            density: { type: String, enum: ["compact", "comfortable"], default: DEFAULT_APP_THEME.density },
+            radius: { type: String, enum: ["sharp", "rounded", "pill"], default: DEFAULT_APP_THEME.radius },
+            fontScale: { type: String, enum: ["sm", "md", "lg"], default: DEFAULT_APP_THEME.fontScale }
+        }
     },
     refreshTokens: {
         type: [tokenSchema],
