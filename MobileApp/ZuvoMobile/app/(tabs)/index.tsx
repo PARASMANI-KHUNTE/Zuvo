@@ -8,6 +8,7 @@ import { BlurView } from 'expo-blur';
 import { useRouter, Href, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../utils/api';
+import { useZuvoTheme } from '../../context/ThemeContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { FeedPostCard, FeedPostItem } from '../../components/FeedPostCard';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
@@ -18,6 +19,7 @@ const PAGE_SIZE = 10;
 
 export default function HomeScreen() {
   const { user } = useAuth();
+  const { theme } = useZuvoTheme();
   const { unreadCount } = useSocket();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -111,15 +113,15 @@ export default function HomeScreen() {
       </View>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-        <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Your Feed</Text>
+        <Text style={[styles.sectionTitle, { color: theme.primary, marginBottom: 0 }]}>Your Feed</Text>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {(['latest', 'following', 'for-you'] as const).map((m) => (
             <TouchableOpacity
               key={m}
               onPress={() => setFeedMode(m)}
-              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === m ? ZuvoTheme.primary : ZuvoTheme.surfaceSubtle }}
+              style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, backgroundColor: feedMode === m ? theme.primary : theme.surfaceSubtle }}
             >
-              <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === m ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary }}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: feedMode === m ? theme.primaryForeground : theme.secondary }}>
                 {m === 'for-you' ? 'For You' : m === 'following' ? 'Following' : 'Latest'}
               </Text>
             </TouchableOpacity>
@@ -130,16 +132,16 @@ export default function HomeScreen() {
   );
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>
-      <StatusBar style="light" />
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: Math.max(insets.top + 8, 24) }]}>
+      <StatusBar style={theme.mode === 'light' ? 'dark' : 'light'} />
 
       <View style={styles.header}>
         <View>
-          <Text style={styles.welcomeText}>Hello,</Text>
-          <Text style={styles.userNameText}>{user?.name || 'Zuvonator'}</Text>
+          <Text style={[styles.welcomeText, { color: theme.secondary }]}>Hello,</Text>
+          <Text style={[styles.userNameText, { color: theme.primary }]}>{user?.name || 'Zuvonator'}</Text>
         </View>
-        <TouchableOpacity style={styles.notificationBtn} onPress={() => router.push('/notifications' as Href)}>
-          <Ionicons name="notifications-outline" size={24} color={ZuvoTheme.primary} />
+        <TouchableOpacity style={[styles.notificationBtn, { backgroundColor: theme.surface, borderColor: theme.borderStrong }]} onPress={() => router.push('/notifications' as Href)}>
+          <Ionicons name="notifications-outline" size={24} color={theme.primary} />
           {unreadCount > 0 && (
             <View style={styles.notificationBadge}>
               <Text style={styles.notificationBadgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>

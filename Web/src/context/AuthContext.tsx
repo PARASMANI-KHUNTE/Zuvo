@@ -24,6 +24,25 @@ interface User {
     isVerified?: boolean;
     hasSetUsername?: boolean;
     accountStatus?: "active" | "deactivated" | "pending_deletion" | "deleted" | string;
+    workspaceConfig?: {
+        activePresetId?: string;
+        enabledModules?: string[];
+        pinnedNav?: string[];
+        homeWidgets?: Record<string, boolean>;
+        onboardingCompletedModules?: boolean;
+    };
+    savedPresets?: any[];
+    uiPreferences?: {
+        theme?: {
+            presetId?: string;
+            mode?: "dark" | "light";
+            accentHex?: string | null;
+            density?: "compact" | "comfortable";
+            radius?: "sharp" | "rounded" | "pill";
+            fontScale?: "sm" | "md" | "lg";
+            contrastForeground?: string;
+        };
+    };
 }
 
 interface AuthContextType {

@@ -18,6 +18,8 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { useZuvoTheme } from '../context/ThemeContext';
+import { AppearanceSection } from '../components/AppearanceSection';
 import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../utils/media';
 
@@ -31,6 +33,7 @@ const PREF_LABELS: { key: 'email' | 'push' | 'in_app' | 'dm'; label: string; sub
 export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { theme } = useZuvoTheme();
   const { user, refreshUser, logout } = useAuth();
 
   const [name, setName] = useState(user?.name || '');
@@ -223,18 +226,20 @@ export default function SettingsScreen() {
   const bannerUri = safeImageUri(user?.banner);
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top + 8, 24) }]}>
-      <StatusBar style="light" />
-      <View style={styles.topBar}>
+    <View style={[styles.container, { backgroundColor: theme.background, paddingTop: Math.max(insets.top + 8, 24) }]}>
+      <StatusBar style={theme.mode === 'light' ? 'dark' : 'light'} />
+      <View style={[styles.topBar, { borderColor: theme.border }]}>
         <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={22} color={ZuvoTheme.primary} />
+          <Ionicons name="arrow-back" size={22} color={theme.primary} />
         </TouchableOpacity>
-        <Text style={styles.topTitle}>Settings</Text>
+        <Text style={[styles.topTitle, { color: theme.primary }]}>Settings</Text>
         <View style={{ width: 22 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.sectionTitle}>Profile Media</Text>
+        <AppearanceSection />
+
+        <Text style={[styles.sectionTitle, { color: theme.primary }]}>Profile Media</Text>
         <View style={styles.card}>
           <TouchableOpacity style={styles.bannerBox} onPress={() => handleUploadImage('banner')} disabled={uploadingMedia !== null}>
             {bannerUri ? (

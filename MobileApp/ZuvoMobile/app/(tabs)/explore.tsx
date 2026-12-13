@@ -4,12 +4,14 @@ import { useAuth } from '../../context/AuthContext';
 import { useRouter, Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
+import { useZuvoTheme } from '@/context/ThemeContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../../utils/media';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
+  const { theme } = useZuvoTheme();
 
   const handleLogout = () => {
     Alert.alert(
@@ -43,12 +45,12 @@ export default function ProfileScreen() {
   const avatarUri = safeImageUri(user?.avatar);
 
   return (
-    <View style={styles.container}>
-      <StatusBar style="light" />
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <StatusBar style={theme.mode === 'light' ? 'dark' : 'light'} />
 
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Profile Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={styles.avatarPlaceholder}>
             {avatarUri ? (
               <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} />
@@ -58,28 +60,28 @@ export default function ProfileScreen() {
               </Text>
             )}
           </View>
-          <Text style={styles.nameText}>{user?.name || 'Zuvo User'}</Text>
-          {user?.username ? <Text style={styles.handleText}>@{user.username}</Text> : null}
-          <Text style={styles.emailText}>{user?.email || 'user@zuvo.com'}</Text>
+          <Text style={[styles.nameText, { color: theme.primary }]}>{user?.name || 'Zuvo User'}</Text>
+          {user?.username ? <Text style={[styles.handleText, { color: theme.secondary }]}>@{user.username}</Text> : null}
+          <Text style={[styles.emailText, { color: theme.secondary }]}>{user?.email || 'user@zuvo.com'}</Text>
 
           <TouchableOpacity
-            style={styles.editProfileBtn}
+            style={[styles.editProfileBtn, { backgroundColor: theme.surfaceSubtle, borderColor: theme.borderStrong }]}
             onPress={() => router.push('/settings' as Href)}
           >
-            <Text style={styles.editProfileBtnText}>Edit Profile</Text>
+            <Text style={[styles.editProfileBtnText, { color: theme.primary }]}>Edit Profile</Text>
           </TouchableOpacity>
         </View>
 
         {/* Settings List */}
         <View style={styles.settingsSection}>
-          <Text style={styles.sectionTitle}>Settings</Text>
+          <Text style={[styles.sectionTitle, { color: theme.primary }]}>Settings</Text>
           {settingsItems.map((item) => (
-            <TouchableOpacity key={item.id} style={styles.settingsItem} onPress={item.onPress}>
+            <TouchableOpacity key={item.id} style={[styles.settingsItem, { borderColor: theme.border }]} onPress={item.onPress}>
               <View style={styles.settingsItemLeft}>
-                <Ionicons name={item.icon as any} size={22} color={ZuvoTheme.secondary} />
-                <Text style={styles.settingsItemText}>{item.title}</Text>
+                <Ionicons name={item.icon as any} size={22} color={theme.secondary} />
+                <Text style={[styles.settingsItemText, { color: theme.accent }]}>{item.title}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={ZuvoTheme.muted} />
+              <Ionicons name="chevron-forward" size={20} color={theme.muted} />
             </TouchableOpacity>
           ))}
         </View>

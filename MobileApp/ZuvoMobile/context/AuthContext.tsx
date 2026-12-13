@@ -17,6 +17,25 @@ interface User {
     isPrivate?: boolean;
     hasSetUsername?: boolean;
     accountStatus?: string;
+    workspaceConfig?: {
+        activePresetId?: string;
+        enabledModules?: string[];
+        pinnedNav?: string[];
+        homeWidgets?: Record<string, boolean>;
+        onboardingCompletedModules?: boolean;
+    };
+    savedPresets?: any[];
+    uiPreferences?: {
+        theme?: {
+            presetId?: string;
+            mode?: 'dark' | 'light';
+            accentHex?: string | null;
+            density?: 'compact' | 'comfortable';
+            radius?: 'sharp' | 'rounded' | 'pill';
+            fontScale?: 'sm' | 'md' | 'lg';
+            contrastForeground?: string;
+        };
+    };
 }
 
 /**
@@ -37,6 +56,9 @@ const normalizeUser = (raw: any, fallbackId = 'user_id'): User => ({
     isPrivate: raw?.isPrivate,
     hasSetUsername: raw?.hasSetUsername,
     accountStatus: raw?.accountStatus,
+    workspaceConfig: raw?.workspaceConfig,
+    savedPresets: raw?.savedPresets,
+    uiPreferences: raw?.uiPreferences,
 });
 
 interface AuthContextType {
