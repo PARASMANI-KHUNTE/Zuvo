@@ -596,3 +596,18 @@ cd MobileApp/ZuvoMobile && npm ci && npx tsc --noEmit && npx expo start
 | No contract tests | Web/mobile drift | OpenAPI schema tests + parity ledger |
 | No a11y automation | Accessibility regressions | axe + Lighthouse in CI |
 | Doc/port drift (AI/ML `:8009` vs `:8008`) | Operational confusion | Fixed in README/Backend Workflow with this plan |
+
+
+---
+
+## Appendix C — Super-App Phase 1–5 Verification & Security Gates
+
+Every feature phase (`#129`–`#147`) and audit bug fix (`#124`–`#128`) must satisfy the following checks before merging to `main`:
+
+| Phase | Domain Verification Requirements | Automated & Parity Gates |
+|---|---|---|
+| **Phase 1 (`#124`, `#126`, `#129`–`#133`)** | • `workspaceConfig` & `savedPresets` Joi validation + Redis `user:workspace:{id}` cache invalidation tests<br>• Contrast helper guarantees WCAG AA readability on custom accent colors<br>• Disabled modules (`Shorts`, `Marketplace`) trigger **zero** API calls and hide nav routes cleanly across Web & Mobile<br>• Per-chat theme updates and emoji reactions broadcast over Socket.io and persist | `backend npm test`, Web `eslint --max-warnings=0` + `next build`, Mobile `tsc --noEmit` + `expo lint` |
+| **Phase 2 (`#125`, `#134`–`#137`)** | • `Post` requires `title` only for `article`; `micro`, `thread`, `poll`, `repost` persist cleanly<br>• Concurrent poll vote tests prevent duplicate votes (`PollVote` unique index)<br>• Story 24h TTL index + `close_friends` / `Relationship` block exclusion enforced<br>• `viewOnce` media rejects replay once consumed | `backend npm test`, Web/Mobile build & lint clean |
+| **Phase 3 (`#128`, `#138`–`#141`)** | • Security IDOR suite asserts revoked org members, banned community users, and insufficient roles fail closed (`403 Forbidden`)<br>• Immutable `AuditLog` emitted for role grants/revocations and rule-cited post removals<br>• Easy-Apply forwards IC profile cleanly to `RECRUITER` members | Security integration suite (`node --test`), AI/ML custom toxicity threshold `pytest` |
+| **Phase 4 (`#127`, `#142`–`#144`)** | • Blocked users rejected (`403`) from initiating calls or minting LiveKit tokens<br>• Spectator tokens strictly scoped (`canPublish: false`); HLS egress webhook signature verified in constant time<br>• Gateway CSP headers include configured LiveKit/CDN origins without `*` wildcards<br>• Mobile `npx expo prebuild --clean` compiles native WebRTC plugins | `backend npm test`, Web/Mobile lint + builds, Docker Compose LiveKit + Egress smoke |
+| **Phase 5 (`#145`–`#147`)** | • Geospatial `2dsphere` tests accurately filter listings by coordinates + radius<br>• Qdrant `listings` index & scam classifier pass `pytest`; `LISTING_INDEX` failures land safely in `zuvo_dlq`<br>• Buyers cannot self-accept offers or mutate listing `availability` (`403`) | `backend npm test`, `ai-ml pytest`, cross-client Marketplace & In-Chat Offer E2E verification |

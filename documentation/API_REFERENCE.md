@@ -233,3 +233,44 @@ File uploads.
   - `GET /admin/analytics`
   - `GET /admin/audit-logs`
   - `GET /admin/dlq`, `POST /admin/dlq/replay`, `DELETE /admin/dlq/purge`
+
+
+---
+
+## ⚙️ Workspace Modules, Presets & Theme Engine *(Phase 1 Contracts)*
+- `GET /api/v1/auth/workspace` *(Auth)* — Returns `workspaceConfig`, `savedPresets[]`, and canonical `MODULE_MANIFEST`.
+- `PUT /api/v1/auth/workspace` *(Auth)* — Updates active `enabledModules[]`, `pinnedNav[]`, `homeWidgets`, `activePresetId`, and `onboardingCompletedModules`; invalidates Redis `user:workspace:{id}`.
+- `POST /api/v1/auth/presets` *(Auth)* — Creates and saves a named custom preset (`{ name, enabledModules, pinnedNav, homeWidgets, linkedThemePresetId }`).
+- `PUT /api/v1/auth/presets/:presetId` & `DELETE /api/v1/auth/presets/:presetId` *(Auth)* — Renames, updates, or deletes a custom preset.
+- `PUT /api/v1/auth/theme` *(Auth)* — Updates `uiPreferences.theme` (`presetId`, `mode`, `accentHex`, `density`, `radius`, `fontScale`).
+- `PUT /api/v1/chat/conversations/:conversationId/theme` *(Auth)* — Updates `Conversation.theme` (`presetId`, `wallpaperUrl`, bubble overrides, `quickReactionEmoji`) and emits `chat:theme_updated`.
+- `POST /api/v1/chat/messages/:messageId/react` *(Auth)* — Toggles an emoji reaction and broadcasts `chat:reaction`.
+
+## 📖 Microblogs, Polls, Stories & Notes *(Phase 2 Contracts)*
+- `POST /api/v1/blogs` *(Auth)* — Extended with `postType` (`article | micro | thread | poll | repost`), optional `title` when non-article, `threadParentId`, `quotedPostId`, and `poll`.
+- `POST /api/v1/blogs/:id/vote` *(Auth)* — Records an atomic Redis poll vote (`PollVote` unique per user/post).
+- `POST /api/v1/blogs/:id/repost` *(Auth)* — Reposts or creates a Quote Post.
+- `GET /api/v1/blogs/:id/thread` *(Optional Auth)* — Fetches ordered thread posts by `threadRootId`.
+- `GET /api/v1/blogs/:id/insights` *(Auth — Author Only)* — Returns impressions, avg dwell time, saves, and shares.
+- `POST /api/v1/stories`, `GET /api/v1/stories/feed`, `POST /api/v1/stories/:id/view`, `DELETE /api/v1/stories/:id` *(Auth)* — 24h TTL stories & ring status.
+- `POST/GET/DELETE /api/v1/stories/highlights` *(Auth)* — Curated permanent Story Highlights.
+- `GET/POST/DELETE /api/v1/chat/notes` *(Auth)* — 24h DM Inbox 60-character status notes.
+
+## 🏢 Organizations, Team RBAC, Jobs & Communities *(Phase 3 — `:8012`)*
+- `POST /api/v1/orgs`, `GET /api/v1/orgs/:slug`, `PUT /api/v1/orgs/:orgId` *(Contextual `OWNER|ADMIN`)* — Organization profile CRUD.
+- `GET/POST /api/v1/orgs/:orgId/members`, `PATCH/DELETE /api/v1/orgs/:orgId/members/:userId` *(Contextual `OWNER|ADMIN`)* — Team role assignments (`OWNER`, `ADMIN`, `CONTENT_EDITOR`, `MODERATOR`, `RECRUITER`, `MARKETPLACE_MANAGER`, `ANALYST`).
+- `GET/POST /api/v1/jobs`, `POST /api/v1/jobs/:jobId/apply` *(Auth / `RECRUITER`)* — Organization job listings & IC Easy-Apply.
+- `POST /api/v1/communities`, `GET /api/v1/communities/:slug`, `POST /api/v1/communities/:slug/join` *(Auth)* — Community spaces.
+- `PUT /api/v1/communities/:id/rules`, `PUT /api/v1/communities/:id/automod`, `POST /api/v1/communities/:id/mod-action` *(`OWNER|MODERATOR`)* — Rules engine, AI toxicity threshold, pin/remove/mute/ban actions.
+- `POST /api/v1/interactions/endorse` & `POST /api/v1/interactions/recommendations` *(Auth)* — IC skill endorsements & recommendations.
+
+## 📞 Voice/Video Calling & Live Streaming *(Phase 4 — `:8011`)*
+- `POST /api/v1/calls/initiate` & `POST /api/v1/calls/:callId/token` *(Auth)* — Verifies membership & block status, creates `CallSession`, returns scoped LiveKit token.
+- `POST /api/v1/streams`, `GET /api/v1/streams/live`, `GET /api/v1/streams/:id`, `POST /api/v1/streams/:id/token`, `POST /api/v1/streams/:id/end` *(Auth)* — Live broadcast & Audio Space room lifecycle, HLS playback metadata, and co-host token upgrades.
+- `POST /api/v1/streams/webhooks/livekit` *(Signed LiveKit Webhook)* — Handles `egress_ended` to enqueue VOD archival via Worker.
+
+## 🛒 Hyperlocal Marketplace *(Phase 5 — `:8009`)*
+- `POST /api/v1/marketplace/listings`, `GET /api/v1/marketplace/listings`, `GET /api/v1/marketplace/listings/:id`, `PATCH /api/v1/marketplace/listings/:id` *(Auth)* — `sell | rent | service` listings with dynamic category attributes and `2dsphere` `[lng, lat]` + `radiusKm` filtering.
+- `GET /api/v1/marketplace/search?q=...&lat=...&lng=...&radiusKm=...` *(Optional Auth)* — Hybrid geo + Qdrant semantic search.
+- `POST /api/v1/marketplace/listings/:id/offer` & `PATCH /api/v1/marketplace/offers/:messageId` *(Auth)* — In-chat Offer / Rental Booking negotiation cards.
+- `POST /api/v1/marketplace/reviews` *(Auth)* — Deal-verified mutual buyer/seller reviews.
