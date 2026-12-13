@@ -24,8 +24,12 @@ import { ZuvoTheme } from '@/constants/theme';
 export default function ComposeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [postType, setPostType] = useState<'micro' | 'thread' | 'poll' | 'article'>('micro');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
+  const [threadItems, setThreadItems] = useState<string[]>(['']);
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+  const [pollDurationHours, setPollDurationHours] = useState<number>(24);
   const [tags, setTags] = useState('');
   const [status, setStatus] = useState<'published' | 'draft'>('published');
   const [previewMode, setPreviewMode] = useState(false);
@@ -79,12 +83,21 @@ export default function ComposeScreen() {
   };
 
   const handlePublish = async () => {
-    if (!title.trim() || !content.trim()) {
-      Alert.alert('Missing details', 'A title and body are required.');
+    if (postType === 'article' && !title.trim()) {
+      Alert.alert('Missing title', 'Articles require a title (up to 100 chars).');
+      return;
+    }
+    if (!content.trim()) {
+      Alert.alert('Missing details', postType === 'poll' ? 'Enter your poll question.' : 'Post content is required.');
       return;
     }
     if (title.trim().length > 100) {
       Alert.alert('Title too long', 'Keep the title under 100 characters.');
+      return;
+    }
+    const validPollOpts = pollOptions.map((o) => o.trim()).filter(Boolean);
+    if (postType === 'poll' && validPollOpts.length < 2) {
+      Alert.alert('Poll options', 'Add at least 2 poll options.');
       return;
     }
 
@@ -122,13 +135,29 @@ export default function ComposeScreen() {
         .map((t) => t.trim().replace(/^#/, ''))
         .filter(Boolean);
 
-      const res = await api.post('/api/v1/blogs', {
-        title: title.trim(),
+      const payload: any = {
+        postType,
+        title: postType === 'article' ? title.trim() : '',
         content: content.trim(),
         tags: tagList,
         media: uploadedMedia,
         status,
-      });
+      };
+      if (postType === 'thread') {
+        const extra = threadItems.map((t) => t.trim()).filter(Boolean);
+        if (extra.length > 0) {
+          payload.threadItems = extra.map((text) => ({ content: text, tags: tagList }));
+        }
+      }
+      if (postType === 'poll') {
+        payload.poll = {
+          question: content.trim(),
+          options: validPollOpts.slice(0, 4).map((text, idx) => ({ id: `opt_${idx + 1}`, text })),
+          durationHours: pollDurationHours,
+        };
+      }
+
+      const res = await api.post('/api/v1/blogs', payload);
 
       if (res.status === 201 || res.data?.success) {
         router.back();
@@ -223,19 +252,40 @@ export default function ComposeScreen() {
 
         {!previewMode ? (
           <>
-            <TextInput
-              style={styles.titleInput}
-              placeholder="Post title"
-              placeholderTextColor={ZuvoTheme.muted}
-              value={title}
-              onChangeText={setTitle}
-              maxLength={100}
-              editable={!loading}
-            />
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 14 }}>
+              {(['micro', 'thread', 'poll', 'article'] as const).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  onPress={() => setPostType(m)}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 16,
+                    backgroundColor: postType === m ? ZuvoTheme.primary : ZuvoTheme.surfaceElevated,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: postType === m ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary, textTransform: 'capitalize' }}>
+                    {m === 'micro' ? 'Post' : m}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {postType === 'article' && (
+              <TextInput
+                style={styles.titleInput}
+                placeholder="Article title (required)"
+                placeholderTextColor={ZuvoTheme.muted}
+                value={title}
+                onChangeText={setTitle}
+                maxLength={100}
+                editable={!loading}
+              />
+            )}
 
             <TextInput
               style={styles.contentInput}
-              placeholder="Write in Markdown..."
+              placeholder={postType === 'poll' ? 'Ask your poll question...' : postType === 'thread' ? 'Thread post #1...' : postType === 'article' ? 'Write in Markdown...' : "What's happening?"}
               placeholderTextColor={ZuvoTheme.muted}
               value={content}
               onChangeText={setContent}
@@ -243,6 +293,72 @@ export default function ComposeScreen() {
               textAlignVertical="top"
               editable={!loading}
             />
+
+            {postType === 'thread' && (
+              <View style={{ gap: 8, marginBottom: 12 }}>
+                {threadItems.map((txt, idx) => (
+                  <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <TextInput
+                      style={[styles.tagsInput, { flex: 1, marginTop: 0 }]}
+                      placeholder={`Thread post #${idx + 2}...`}
+                      placeholderTextColor={ZuvoTheme.muted}
+                      value={txt}
+                      onChangeText={(val) => setThreadItems((prev) => prev.map((v, i) => (i === idx ? val : v)))}
+                    />
+                    {threadItems.length > 1 && (
+                      <TouchableOpacity onPress={() => setThreadItems((prev) => prev.filter((_, i) => i !== idx))}>
+                        <Ionicons name="close-circle" size={18} color={ZuvoTheme.danger} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))}
+                {threadItems.length < 8 && (
+                  <TouchableOpacity onPress={() => setThreadItems((prev) => [...prev, ''])}>
+                    <Text style={{ color: ZuvoTheme.success, fontSize: 12, fontWeight: '700' }}>+ Add Thread Post</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+
+            {postType === 'poll' && (
+              <View style={{ gap: 8, marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: ZuvoTheme.surface }}>
+                {pollOptions.map((opt, idx) => (
+                  <TextInput
+                    key={idx}
+                    style={[styles.tagsInput, { marginTop: 0 }]}
+                    placeholder={`Choice ${idx + 1}${idx < 2 ? ' (required)' : ''}`}
+                    placeholderTextColor={ZuvoTheme.muted}
+                    value={opt}
+                    onChangeText={(val) => setPollOptions((prev) => prev.map((v, i) => (i === idx ? val : v)))}
+                  />
+                ))}
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  {pollOptions.length < 4 ? (
+                    <TouchableOpacity onPress={() => setPollOptions((prev) => [...prev, ''])}>
+                      <Text style={{ color: ZuvoTheme.success, fontSize: 12, fontWeight: '700' }}>+ Add Option</Text>
+                    </TouchableOpacity>
+                  ) : <View />}
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {[24, 72, 168].map((h) => (
+                      <TouchableOpacity
+                        key={h}
+                        onPress={() => setPollDurationHours(h)}
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: 8,
+                          backgroundColor: pollDurationHours === h ? ZuvoTheme.primary : ZuvoTheme.surfaceElevated,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, color: pollDurationHours === h ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary }}>
+                          {h / 24}d
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+              </View>
+            )}
 
             <TextInput
               style={styles.tagsInput}

@@ -2,13 +2,35 @@ const mongoose = require("mongoose");
 const slugify = require("slugify");
 const softDelete = require("../softDelete");
 
+const pollOptionSchema = new mongoose.Schema({
+    id: { type: String, required: true, trim: true },
+    text: { type: String, required: true, trim: true, maxlength: 100 },
+    votesCount: { type: Number, default: 0, min: 0 },
+}, { _id: false });
+
+const pollSchema = new mongoose.Schema({
+    question: { type: String, trim: true, maxlength: 200 },
+    options: { type: [pollOptionSchema], default: undefined },
+    expiresAt: { type: Date, default: null },
+    allowMultiple: { type: Boolean, default: false },
+    totalVotes: { type: Number, default: 0, min: 0 },
+}, { _id: false });
+
 const postSchema = new mongoose.Schema({
-
-
+    postType: {
+        type: String,
+        enum: ["article", "micro", "thread", "poll", "repost"],
+        default: "article",
+        index: true
+    },
     title: {
         type: String,
-        required: [true, "Title is required"],
+        required: [
+            function () { return this.postType === "article"; },
+            "Title is required for articles"
+        ],
         trim: true,
+        default: "",
         maxlength: [100, "Title cannot be more than 100 characters"]
     },
     slug: {
@@ -18,7 +40,11 @@ const postSchema = new mongoose.Schema({
     },
     content: {
         type: String,
-        required: [true, "Content is required"]
+        required: [
+            function () { return this.postType !== "repost"; },
+            "Content is required"
+        ],
+        default: ""
     },
     author: {
         type: mongoose.Schema.Types.ObjectId,
@@ -40,6 +66,43 @@ const postSchema = new mongoose.Schema({
             required: true
         }
     }],
+    // Thread support
+    threadRootId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Post",
+        default: null,
+        index: true
+    },
+    threadParentId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Post",
+        default: null
+    },
+    threadOrder: {
+        type: Number,
+        default: 0
+    },
+    // Repost / Quote support
+    repostOfPostId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Post",
+        default: null
+    },
+    quotedPostId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Post",
+        default: null
+    },
+    repostsCount: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    // Poll support
+    poll: {
+        type: pollSchema,
+        default: undefined
+    },
     status: {
         type: String,
         enum: ["draft", "published"],
@@ -76,16 +139,24 @@ postSchema.index({ status: 1, isDeleted: 1, moderationStatus: 1, createdAt: -1 }
 postSchema.index({ author: 1, status: 1, createdAt: -1 });
 postSchema.index({ title: "text", content: "text", tags: "text" });
 
-// Create post slug from the title before saving
+// Create post slug from title or opening content words before saving
 postSchema.pre("validate", async function () {
-    if (this.isModified("title")) {
-        let baseSlug = slugify(this.title, { lower: true, strict: true });
+    const needsSlug = !this.slug || this.isModified("title") || (!this.title && this.isModified("content"));
+    if (needsSlug) {
+        const seedSource = (this.title && this.title.trim())
+            ? this.title
+            : (this.content || this.poll?.question || "")
+                .trim()
+                .split(/\s+/)
+                .slice(0, 7)
+                .join(" ");
+        let baseSlug = slugify(seedSource, { lower: true, strict: true }).slice(0, 64);
         if (!baseSlug) {
-            baseSlug = `post-${Date.now()}`;
+            baseSlug = `post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         }
         let slug = baseSlug;
         let counter = 1;
-        while (await mongoose.models.Post?.findOne({ slug, _id: { $ne: this._id } }).select('_id').lean()) {
+        while (await mongoose.models.Post?.findOne({ slug, _id: { $ne: this._id } }).select("_id").lean()) {
             slug = `${baseSlug}-${counter}`;
             counter++;
         }
@@ -101,5 +172,3 @@ postSchema.index({ status: 1, createdAt: -1 });
 postSchema.index({ likesCount: -1, createdAt: -1 });
 
 module.exports = mongoose.models.Post || mongoose.model("Post", postSchema);
-
-

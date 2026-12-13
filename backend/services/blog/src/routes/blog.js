@@ -11,7 +11,10 @@ const {
     aiSummarizePost,
     aiArticleQA,
     getModerationQueue,
-    reviewModeratedPost
+    reviewModeratedPost,
+    votePoll,
+    repostPost,
+    getThread
 } = require("../controllers/blog");
 const { authenticate, authorize, optionalAuth, requireInternalToken, rateLimiter } = require("@zuvo/shared");
 
@@ -56,6 +59,9 @@ router.get("/moderation/queue", authenticate, authorize("admin"), getModerationQ
 router.patch("/moderation/:id", authenticate, authorize("admin"), reviewModeratedPost);
 router.post("/:id/ai/summarize", rateLimiter(300, 20), aiSummarizePost);
 router.post("/:id/ai/qa", rateLimiter(300, 20), aiArticleQA);
+router.post("/:id/vote", authenticate, rateLimiter(300, 60), votePoll);
+router.post("/:id/repost", authenticate, rateLimiter(300, 40), repostPost);
+router.get("/:id/thread", optionalAuth, getThread);
 
 // Internal route (service-to-service only)
 router.use("/internal", requireInternalToken);

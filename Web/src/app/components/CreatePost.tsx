@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useRef } from "react";
-import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye } from "lucide-react";
+import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye, BarChart2, MessageSquarePlus, FileText, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
@@ -22,8 +22,12 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
     const { user } = useAuth();
     const { toast } = useToast();
     const [isExpanded, setIsExpanded] = useState(initialExpanded);
+    const [postType, setPostType] = useState<"micro" | "thread" | "poll" | "article">("micro");
     const [title, setTitle] = useState("");
     const [content, setContent] = useState("");
+    const [threadItems, setThreadItems] = useState<string[]>([""]);
+    const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+    const [pollDurationHours, setPollDurationHours] = useState<number>(24);
     const [tags, setTags] = useState<string[]>([]);
     const [tagInput, setTagInput] = useState("");
     const [image, setImage] = useState<File | null>(null);
@@ -94,8 +98,17 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
         }
     };
 
+    const canSubmit = () => {
+        if (postType === "article") return Boolean(title.trim() && content.trim());
+        if (postType === "poll") {
+            const validOpts = pollOptions.filter((o) => o.trim().length > 0);
+            return Boolean(content.trim() && validOpts.length >= 2);
+        }
+        return Boolean(content.trim());
+    };
+
     const submitWithStatus = async (status: "published" | "draft") => {
-        if (!content.trim() || !title.trim()) return;
+        if (!canSubmit()) return;
 
         setLoading(true);
         setError(null);
@@ -108,17 +121,41 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
                 mediaArray.push({ url: uploaded.url, type: uploaded.type, publicId: uploaded.publicId });
             }
 
-            await apiClient.post("/blogs", {
-                title,
-                content,
+            const payload: any = {
+                postType,
+                title: postType === "article" ? title.trim() : title.trim(),
+                content: content.trim(),
                 tags,
                 media: mediaArray,
                 image: mediaArray[0]?.url || "no-photo.jpg",
-                status
-            });
+                status,
+            };
+
+            if (postType === "thread") {
+                const validParts = threadItems.map((t) => t.trim()).filter(Boolean);
+                if (validParts.length > 0) {
+                    payload.threadItems = validParts.map((text) => ({ content: text, tags }));
+                }
+            }
+
+            if (postType === "poll") {
+                payload.poll = {
+                    question: content.trim(),
+                    options: pollOptions
+                        .map((o) => o.trim())
+                        .filter(Boolean)
+                        .slice(0, 4)
+                        .map((text, idx) => ({ id: `opt_${idx + 1}`, text })),
+                    durationHours: pollDurationHours,
+                };
+            }
+
+            await apiClient.post("/blogs", payload);
 
             setTitle("");
             setContent("");
+            setThreadItems([""]);
+            setPollOptions(["", ""]);
             setTags([]);
             setImage(null);
             setImagePreview(null);
@@ -164,21 +201,48 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
                 </div>
             ) : (
                 <form onSubmit={handleSubmit} className="space-y-3.5 pt-1">
-                    <div className="flex items-center gap-2 px-0.5">
-                        <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                            <Image src={userAvatar} alt="avatar" fill unoptimized className="object-cover" />
+                    <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
+                        <div className="flex items-center gap-2">
+                            <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
+                                <Image src={userAvatar} alt="avatar" fill unoptimized className="object-cover" />
+                            </div>
+                            <span className="text-xs font-medium text-zinc-400">{user?.name}</span>
                         </div>
-                        <span className="text-xs font-medium text-zinc-400">{user?.name}</span>
+                        <div className="flex items-center gap-1 bg-zinc-900/80 border border-white/[0.08] rounded-lg p-0.5">
+                            {([
+                                { id: "micro", label: "Post", icon: Zap },
+                                { id: "thread", label: "Thread", icon: MessageSquarePlus },
+                                { id: "poll", label: "Poll", icon: BarChart2 },
+                                { id: "article", label: "Article", icon: FileText },
+                            ] as const).map((m) => {
+                                const Icon = m.icon;
+                                const active = postType === m.id;
+                                return (
+                                    <button
+                                        key={m.id}
+                                        type="button"
+                                        onClick={() => setPostType(m.id)}
+                                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                                            active ? "bg-white text-zinc-950" : "text-zinc-400 hover:text-zinc-200"
+                                        }`}
+                                    >
+                                        <Icon className="w-3 h-3" /> {m.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
-                    <input
-                        type="text"
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        placeholder="Title"
-                        required
-                        className="w-full bg-transparent border-none outline-none text-base font-semibold placeholder:text-zinc-600 text-white"
-                    />
+                    {postType === "article" && (
+                        <input
+                            type="text"
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            placeholder="Article Title (required)"
+                            required
+                            className="w-full bg-transparent border-none outline-none text-base font-semibold placeholder:text-zinc-600 text-white"
+                        />
+                    )}
 
                     {previewMode ? (
                         <div className="p-3 rounded-lg bg-zinc-950/60 border border-white/[0.06] text-xs text-zinc-200 whitespace-pre-wrap min-h-[72px]">
@@ -188,11 +252,104 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
                         <textarea
                             value={content}
                             onChange={(e) => setContent(e.target.value)}
-                            placeholder="What's happening?"
+                            placeholder={
+                                postType === "poll"
+                                    ? "Ask a poll question..."
+                                    : postType === "thread"
+                                    ? "Start your thread (Part 1)..."
+                                    : postType === "article"
+                                    ? "Write your story in Markdown..."
+                                    : "What's happening?"
+                            }
                             required
-                            rows={3}
+                            rows={postType === "article" ? 4 : 3}
                             className="w-full bg-transparent border-none outline-none text-zinc-300 placeholder:text-zinc-600 resize-none text-xs leading-relaxed"
                         />
+                    )}
+
+                    {postType === "thread" && (
+                        <div className="space-y-2 pl-3 border-l-2 border-white/15">
+                            {threadItems.map((itemText, idx) => (
+                                <div key={idx} className="flex items-start gap-2">
+                                    <span className="text-[10px] font-mono text-zinc-500 pt-2">#{idx + 2}</span>
+                                    <textarea
+                                        value={itemText}
+                                        onChange={(e) =>
+                                            setThreadItems((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                                        }
+                                        placeholder={`Add post #${idx + 2} to thread...`}
+                                        rows={2}
+                                        className="flex-1 bg-white/[0.03] border border-white/[0.08] rounded-lg p-2 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none resize-none"
+                                    />
+                                    {threadItems.length > 1 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setThreadItems((prev) => prev.filter((_, i) => i !== idx))}
+                                            className="p-1 text-zinc-500 hover:text-rose-400"
+                                        >
+                                            <X className="w-3.5 h-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                            {threadItems.length < 8 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setThreadItems((prev) => [...prev, ""])}
+                                    className="text-[11px] font-medium text-emerald-400 hover:underline flex items-center gap-1"
+                                >
+                                    <Plus className="w-3 h-3" /> Add another post
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    {postType === "poll" && (
+                        <div className="space-y-2 p-3 rounded-xl bg-white/[0.03] border border-white/[0.08]">
+                            {pollOptions.map((opt, idx) => (
+                                <div key={idx} className="flex items-center gap-2">
+                                    <input
+                                        type="text"
+                                        maxLength={100}
+                                        value={opt}
+                                        onChange={(e) =>
+                                            setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                                        }
+                                        placeholder={`Choice ${idx + 1}${idx < 2 ? " (required)" : " (optional)"}`}
+                                        className="flex-1 bg-zinc-950/60 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-white placeholder:text-zinc-600 outline-none"
+                                    />
+                                    {pollOptions.length > 2 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                                            className="p-1 text-zinc-500 hover:text-rose-400"
+                                        >
+                                            <X className="w-3.5 h-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            ))}
+                            <div className="flex items-center justify-between pt-1">
+                                {pollOptions.length < 4 ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPollOptions((prev) => [...prev, ""])}
+                                        className="text-[11px] text-emerald-400 hover:underline flex items-center gap-1"
+                                    >
+                                        <Plus className="w-3 h-3" /> Add choice
+                                    </button>
+                                ) : <span />}
+                                <select
+                                    value={pollDurationHours}
+                                    onChange={(e) => setPollDurationHours(Number(e.target.value))}
+                                    className="bg-zinc-950 border border-white/[0.1] rounded-md px-2 py-1 text-[11px] text-zinc-300 outline-none"
+                                >
+                                    <option value={24}>1 Day</option>
+                                    <option value={72}>3 Days</option>
+                                    <option value={168}>7 Days</option>
+                                </select>
+                            </div>
+                        </div>
                     )}
 
                     {imagePreview && (
@@ -320,16 +477,16 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
                             </button>
                             <button
                                 type="button"
-                                disabled={loading || !content.trim() || !title.trim()}
+                                disabled={loading || !canSubmit()}
                                 onClick={() => submitWithStatus("draft")}
-                                className="btn-secondary !text-xs !py-1.5 !px-3"
+                                className="btn-secondary !text-xs !py-1.5 !px-3 disabled:opacity-40"
                             >
                                 Save Draft
                             </button>
                             <button
                                 type="submit"
-                                disabled={loading || !content.trim() || !title.trim()}
-                                className="btn-primary !text-xs !py-1.5 !px-4"
+                                disabled={loading || !canSubmit()}
+                                className="btn-primary !text-xs !py-1.5 !px-4 disabled:opacity-40"
                             >
                                 {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Publish"}
                             </button>

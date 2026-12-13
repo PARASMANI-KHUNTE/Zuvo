@@ -1,38 +1,57 @@
-const { asyncHandler, MessageBus, audit, internalServices, attachAuthorProfiles, attachPostViewerState, models, logger } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, audit, internalServices, redisClient, richPosts, models, logger } = require("@zuvo/shared");
 const { findPostByIdOrSlug } = require("../utils/findPostByIdOrSlug");
 const Post = models.Post();
+const PollVote = models.PollVote();
 
-// @route   POST /api/v1/blogs
-// @access  Private
-exports.createPost = asyncHandler(async (req, res, next) => {
-    logger.info(`createPost: Attempting post creation for user: ${req.user?._id || req.user?.id}`);
-    const allowedFields = ["title", "content", "tags", "media", "status"];
-    const createPayload = {};
-    for (const field of allowedFields) {
-        if (req.body[field] !== undefined) {
-            createPayload[field] = req.body[field];
-        }
+const POST_LIST_SELECT =
+    "title slug author tags content media createdAt likesCount commentsCount repostsCount status aiSummary aiTags postType poll threadRootId threadParentId threadOrder repostOfPostId quotedPostId";
+
+function normalizePollPayload(rawPoll) {
+    if (!rawPoll || typeof rawPoll !== "object") return undefined;
+    const rawOptions = Array.isArray(rawPoll.options) ? rawPoll.options : [];
+    const cleanedOptions = rawOptions
+        .map((opt, idx) => {
+            const text = typeof opt === "string" ? opt.trim() : String(opt?.text || "").trim();
+            if (!text) return null;
+            return {
+                id: typeof opt === "object" && opt?.id ? String(opt.id).slice(0, 32) : `opt_${idx + 1}`,
+                text: text.slice(0, 100),
+                votesCount: 0,
+            };
+        })
+        .filter(Boolean)
+        .slice(0, 4);
+
+    if (cleanedOptions.length < 2) {
+        return null;
     }
 
-    const actorId = req.user?._id || req.user?.id;
-    // Add author from authenticated user
-    createPayload.author = actorId;
+    const durationHours = Math.min(Math.max(Number(rawPoll.durationHours) || 24, 1), 168);
+    const expiresAt = rawPoll.expiresAt
+        ? new Date(rawPoll.expiresAt)
+        : new Date(Date.now() + durationHours * 3600 * 1000);
 
-    const post = await Post.create(createPayload);
+    return {
+        question: String(rawPoll.question || "").trim().slice(0, 200),
+        options: cleanedOptions,
+        expiresAt,
+        allowMultiple: Boolean(rawPoll.allowMultiple),
+        totalVotes: 0,
+    };
+}
 
-    // Audit Log
+async function publishPostSideEffects(post, actorId, { ip, userAgent, requestId } = {}) {
     await audit.logAudit({
         userId: actorId,
         action: "POST_CREATE",
         resource: "Post",
         resourceId: post._id,
         newData: post,
-        ip: req.ip,
-        userAgent: req.get("user-agent"),
-        requestId: req.requestId
+        ip,
+        userAgent,
+        requestId
     });
 
-    // Background Tasks
     if (post.status === "published") {
         await MessageBus.publish("zuvo_tasks", {
             type: "FEED_FANOUT",
@@ -43,7 +62,7 @@ exports.createPost = asyncHandler(async (req, res, next) => {
         await MessageBus.publish("zuvo_tasks", {
             type: "SEARCH_INDEX",
             postId: post._id,
-            title: post.title
+            title: post.title || String(post.content || "").slice(0, 80)
         });
 
         await MessageBus.publish("zuvo_tasks", {
@@ -59,10 +78,91 @@ exports.createPost = asyncHandler(async (req, res, next) => {
         text: `${post.title || ""}\n${post.content || ""}`,
         media: post.media || []
     });
+}
+
+// @route   POST /api/v1/blogs
+// @access  Private
+exports.createPost = asyncHandler(async (req, res, next) => {
+    logger.info(`createPost: Attempting post creation for user: ${req.user?._id || req.user?.id}`);
+    const allowedFields = [
+        "postType", "title", "content", "tags", "media", "status",
+        "threadRootId", "threadParentId", "threadOrder", "quotedPostId"
+    ];
+    const createPayload = {};
+    for (const field of allowedFields) {
+        if (req.body[field] !== undefined) {
+            createPayload[field] = req.body[field];
+        }
+    }
+
+    const postType = ["article", "micro", "thread", "poll", "repost"].includes(createPayload.postType)
+        ? createPayload.postType
+        : "article";
+    createPayload.postType = postType;
+
+    if (postType === "article" && !String(createPayload.title || "").trim()) {
+        return res.status(400).json({ success: false, message: "Title is required for articles" });
+    }
+
+    if (postType === "poll") {
+        const pollDoc = normalizePollPayload(req.body.poll);
+        if (!pollDoc) {
+            return res.status(400).json({ success: false, message: "Polls require 2 to 4 non-empty options" });
+        }
+        createPayload.poll = pollDoc;
+        if (!String(createPayload.content || "").trim()) {
+            createPayload.content = pollDoc.question || "Poll";
+        }
+    }
+
+    const actorId = req.user?._id || req.user?.id;
+    createPayload.author = actorId;
+
+    const post = await Post.create(createPayload);
+
+    // Chained multi-post thread creation in a single atomic call when threadItems[] is passed
+    const extraThreadItems = Array.isArray(req.body.threadItems) ? req.body.threadItems.slice(0, 10) : [];
+    const createdThreadPosts = [post];
+    if (extraThreadItems.length > 0) {
+        if (!post.threadRootId) {
+            post.postType = "thread";
+            post.threadRootId = post._id;
+            post.threadOrder = 0;
+            await post.save();
+        }
+        let parentId = post._id;
+        for (let i = 0; i < extraThreadItems.length; i++) {
+            const item = extraThreadItems[i];
+            if (!item || !String(item.content || "").trim()) continue;
+            const child = await Post.create({
+                postType: "thread",
+                title: "",
+                content: String(item.content).trim(),
+                tags: Array.isArray(item.tags) ? item.tags : createPayload.tags || [],
+                media: Array.isArray(item.media) ? item.media : [],
+                status: createPayload.status || "published",
+                author: actorId,
+                threadRootId: post.threadRootId || post._id,
+                threadParentId: parentId,
+                threadOrder: i + 1,
+            });
+            parentId = child._id;
+            createdThreadPosts.push(child);
+        }
+    }
+
+    for (const p of createdThreadPosts) {
+        await publishPostSideEffects(p, actorId, {
+            ip: req.ip,
+            userAgent: typeof req.get === "function" ? req.get("user-agent") : "",
+            requestId: req.requestId
+        });
+    }
 
     res.status(201).json({
         success: true,
-        data: post
+        data: post,
+        ...(createdThreadPosts.length > 1 ? { thread: createdThreadPosts } : {}),
     });
 });
 
@@ -107,12 +207,10 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('title slug author tags content media createdAt likesCount commentsCount status aiSummary aiTags')
+        .select(POST_LIST_SELECT)
         .lean();
 
-    // One batched author lookup instead of one HTTP call per post
-    const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
-    const hydratedPosts = await attachPostViewerState(postsWithAuthors, requesterId);
+    const hydratedPosts = await richPosts.hydrateRichPosts(posts, requesterId);
 
     res.status(200).json({
         success: true,
@@ -140,10 +238,7 @@ exports.getPost = asyncHandler(async (req, res, next) => {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
 
-    // DECOUPLING FIX: Manually compose author data
-    const postWithAuthor = { ...post };
-    postWithAuthor.author = await internalServices.getUserProfile(post.author);
-    const [hydratedPost] = await attachPostViewerState([postWithAuthor], requesterId);
+    const [hydratedPost] = await richPosts.hydrateRichPosts([post], requesterId);
 
     res.status(200).json({
         success: true,
@@ -416,4 +511,126 @@ exports.reviewModeratedPost = asyncHandler(async (req, res) => {
         }).catch(() => null);
     }
     res.status(200).json({ success: true, data: updated });
+});
+
+// @route   POST /api/v1/blogs/:id/vote
+// @access  Private
+exports.votePoll = asyncHandler(async (req, res) => {
+    const postId = req.params.id;
+    const optionId = String(req.body?.optionId || "").trim();
+    const userId = (req.user?._id || req.user?.id || "").toString();
+
+    if (!/^[0-9a-fA-F]{24}$/.test(String(postId))) {
+        return res.status(400).json({ success: false, message: "Invalid post id" });
+    }
+    if (!optionId) {
+        return res.status(400).json({ success: false, message: "optionId is required" });
+    }
+
+    const post = await Post.findById(postId).select("postType status poll").lean();
+    if (!post || post.status !== "published" || post.postType !== "poll" || !post.poll?.options?.length) {
+        return res.status(404).json({ success: false, message: "Active poll not found" });
+    }
+
+    if (post.poll.expiresAt && new Date(post.poll.expiresAt).getTime() <= Date.now()) {
+        return res.status(400).json({ success: false, message: "This poll has ended" });
+    }
+
+    const validOption = post.poll.options.some((opt) => opt.id === optionId);
+    if (!validOption) {
+        return res.status(400).json({ success: false, message: "Invalid poll option" });
+    }
+
+    try {
+        await PollVote.create({ postId, userId, optionId });
+    } catch (err) {
+        if (err?.code === 11000) {
+            return res.status(409).json({ success: false, message: "You have already voted on this poll" });
+        }
+        throw err;
+    }
+
+    const updatedPost = await Post.findOneAndUpdate(
+        { _id: postId, "poll.options.id": optionId },
+        { $inc: { "poll.options.$.votesCount": 1, "poll.totalVotes": 1 } },
+        { new: true }
+    )
+        .select("poll")
+        .lean();
+
+    if (redisClient?.isOpen) {
+        redisClient.hIncrBy(`poll:counts:${postId}`, optionId, 1).catch(() => null);
+    }
+
+    res.status(200).json({
+        success: true,
+        data: {
+            postId,
+            poll: updatedPost?.poll || post.poll,
+            viewerPollVote: optionId,
+        },
+    });
+});
+
+// @route   POST /api/v1/blogs/:id/repost
+// @access  Private
+exports.repostPost = asyncHandler(async (req, res) => {
+    const targetId = req.params.id;
+    const actorId = (req.user?._id || req.user?.id || "").toString();
+    const quoteContent = typeof req.body?.quoteContent === "string" ? req.body.quoteContent.trim() : "";
+
+    const target = await Post.findById(targetId).select("_id status title content author").lean();
+    if (!target || target.status !== "published") {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+
+    const created = await Post.create({
+        postType: "repost",
+        title: "",
+        content: quoteContent,
+        author: actorId,
+        status: "published",
+        tags: Array.isArray(req.body?.tags) ? req.body.tags : [],
+        ...(quoteContent ? { quotedPostId: target._id } : { repostOfPostId: target._id }),
+    });
+
+    await Post.findByIdAndUpdate(target._id, { $inc: { repostsCount: 1 } });
+
+    await publishPostSideEffects(created, actorId, {
+        ip: req.ip,
+        userAgent: typeof req.get === "function" ? req.get("user-agent") : "",
+        requestId: req.requestId,
+    });
+
+    const [hydrated] = await richPosts.hydrateRichPosts([created.toObject ? created.toObject() : created], actorId);
+    res.status(201).json({
+        success: true,
+        data: hydrated,
+    });
+});
+
+// @route   GET /api/v1/blogs/:id/thread
+// @access  Public
+exports.getThread = asyncHandler(async (req, res) => {
+    const post = await Post.findById(req.params.id).select("_id threadRootId status").lean();
+    if (!post || post.status !== "published") {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    const rootId = post.threadRootId || post._id;
+    const items = await Post.find({
+        $or: [{ _id: rootId }, { threadRootId: rootId }],
+        status: "published",
+        isDeleted: { $ne: true },
+        moderationStatus: { $ne: "flagged_hidden" },
+    })
+        .sort({ threadOrder: 1, createdAt: 1 })
+        .select(POST_LIST_SELECT)
+        .lean();
+
+    const viewerId = (req.user?._id || req.user?.id || "").toString();
+    const hydrated = await richPosts.hydrateRichPosts(items, viewerId);
+    res.status(200).json({
+        success: true,
+        data: hydrated,
+    });
 });

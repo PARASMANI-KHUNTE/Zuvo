@@ -32,6 +32,7 @@ const versioning = require("./domain/versioning");
 const MigrationRunner = require("./domain/migrations");
 const workspaceManifest = require("./domain/workspaceManifest");
 const chatThemes = require("./domain/chatThemes");
+const richPosts = require("./domain/richPosts");
 
 module.exports = {
     // Infra
@@ -71,5 +72,6 @@ module.exports = {
     versioning,
     MigrationRunner,
     workspaceManifest,
-    chatThemes
+    chatThemes,
+    richPosts
 };

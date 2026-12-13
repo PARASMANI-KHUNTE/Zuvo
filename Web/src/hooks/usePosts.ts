@@ -2,9 +2,25 @@
 import { useState, useEffect, useCallback } from "react";
 import apiClient from "@/lib/api";
 
+export interface PollOption {
+    id: string;
+    text: string;
+    votesCount: number;
+}
+
+export interface PostPoll {
+    question?: string;
+    options: PollOption[];
+    expiresAt?: string;
+    allowMultiple?: boolean;
+    totalVotes: number;
+}
+
 export interface Post {
     _id: string;
-    title: string;
+    postType?: "article" | "micro" | "thread" | "poll" | "repost";
+    title?: string;
+    slug?: string;
     content: string;
     author: {
         id?: string;
@@ -18,6 +34,16 @@ export interface Post {
     tags: string[];
     likesCount: number;
     commentsCount: number;
+    repostsCount?: number;
+    threadRootId?: string | null;
+    threadParentId?: string | null;
+    threadOrder?: number;
+    repostOfPostId?: string | null;
+    quotedPostId?: string | null;
+    quotedPost?: Post | null;
+    repostOfPost?: Post | null;
+    poll?: PostPoll;
+    viewerPollVote?: string | null;
     createdAt: string;
     isLiked?: boolean;
     isSaved?: boolean;

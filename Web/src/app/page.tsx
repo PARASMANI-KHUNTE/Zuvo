@@ -167,7 +167,8 @@ export default function Home() {
                   <PostCard
                     key={post._id}
                     id={post._id}
-                    author={post.author.username || "anonymous"}
+                    postType={post.postType}
+                    author={post.author?.username || "anonymous"}
                     avatar={post.author?.avatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${post.author?.id || post.author?._id}`}
                     title={post.title}
                     content={post.content}
@@ -178,10 +179,18 @@ export default function Home() {
                     })}
                     likes={post.likesCount}
                     comments={post.commentsCount}
+                    reposts={post.repostsCount}
                     initialIsLiked={post.isLiked}
                     initialIsSaved={post.isSaved}
                     tags={post.tags}
                     media={post.media}
+                    poll={post.poll}
+                    viewerPollVote={post.viewerPollVote}
+                    quotedPost={post.quotedPost}
+                    repostOfPost={post.repostOfPost}
+                    threadRootId={post.threadRootId}
+                    threadOrder={post.threadOrder}
+                    onRepostSuccess={refresh}
                     isOwnPost={
                       isAuthenticated &&
                       Boolean((user?.id || user?._id) && (post.author?.id || post.author?._id)) &&

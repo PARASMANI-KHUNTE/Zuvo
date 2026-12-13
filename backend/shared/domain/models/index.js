@@ -10,6 +10,7 @@ const SavedPost = require("./SavedPost");
 const HiddenPost = require("./HiddenPost");
 const Like = require("./Like");
 const Report = require("./Report");
+const PollVote = require("./PollVote");
 
 module.exports = {
     User: () => User,
@@ -22,5 +23,6 @@ module.exports = {
     SavedPost: () => SavedPost,
     HiddenPost: () => HiddenPost,
     Like: () => Like,
-    Report: () => Report
+    Report: () => Report,
+    PollVote: () => PollVote
 };

@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, attachPostViewerState, models, HealthCheck, audit } = require("@zuvo/shared");
+const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, attachPostViewerState, richPosts, models, HealthCheck, audit } = require("@zuvo/shared");
 const startService = require("./src/startup");
 const { filterVisibleFeedItems } = require("./src/filterFeedItems");
 const { buildRankCandidates, applyRankedOrder } = require("./src/utils/rankFeed");
@@ -136,12 +136,13 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit)
-            .select('title slug author tags content media createdAt likesCount commentsCount status')
+            .select('title slug author tags content media createdAt likesCount commentsCount repostsCount status postType poll threadRootId threadParentId threadOrder repostOfPostId quotedPostId')
             .lean();
 
         // One batched author lookup instead of one HTTP call per post
         const postsWithAuthors = await attachAuthorProfiles(posts, internalServices);
         const postsWithViewer = await attachPostViewerState(postsWithAuthors, userId);
+        const enrichedPosts = await richPosts.attachRichPostMetadata(postsWithViewer, userId);
 
         res.status(200).json({
             success: true,
@@ -149,7 +150,7 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
             total,
             page,
             pages: Math.ceil(total / limit),
-            data: postsWithViewer
+            data: enrichedPosts
         });
     } catch (err) {
         next(err);
@@ -292,7 +293,7 @@ app.get("/api/v1/feed/for-you", authenticate, async (req, res, next) => {
         const candidatesRaw = await Post.find(filter)
             .sort({ createdAt: -1, likesCount: -1 })
             .limit(60)
-            .select("title slug author tags content media createdAt likesCount commentsCount status")
+            .select("title slug author tags content media createdAt likesCount commentsCount repostsCount status postType poll threadRootId threadParentId threadOrder repostOfPostId quotedPostId")
             .lean();
 
         const dwellByPost = {};
