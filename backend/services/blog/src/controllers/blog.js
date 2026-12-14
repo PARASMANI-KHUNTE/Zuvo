@@ -4,7 +4,7 @@ const Post = models.Post();
 const PollVote = models.PollVote();
 
 const POST_LIST_SELECT =
-    "title slug author tags content media createdAt likesCount commentsCount repostsCount status aiSummary aiTags postType poll threadRootId threadParentId threadOrder repostOfPostId quotedPostId";
+    "title slug author authorType organizationId communityId postFlair isPinnedInCommunity commentsLocked removalRuleId tags content media createdAt likesCount commentsCount repostsCount status aiSummary aiTags postType poll threadRootId threadParentId threadOrder repostOfPostId quotedPostId";
 
 function normalizePollPayload(rawPoll) {
     if (!rawPoll || typeof rawPoll !== "object") return undefined;
@@ -75,6 +75,7 @@ async function publishPostSideEffects(post, actorId, { ip, userAgent, requestId 
         type: "MODERATE_CONTENT",
         contentType: "post",
         targetId: post._id,
+        communityId: post.communityId ? post.communityId.toString() : null,
         text: `${post.title || ""}\n${post.content || ""}`,
         media: post.media || []
     });
@@ -86,7 +87,8 @@ exports.createPost = asyncHandler(async (req, res, next) => {
     logger.info(`createPost: Attempting post creation for user: ${req.user?._id || req.user?.id}`);
     const allowedFields = [
         "postType", "title", "content", "tags", "media", "status",
-        "threadRootId", "threadParentId", "threadOrder", "quotedPostId"
+        "threadRootId", "threadParentId", "threadOrder", "quotedPostId",
+        "postFlair"
     ];
     const createPayload = {};
     for (const field of allowedFields) {
@@ -117,8 +119,22 @@ exports.createPost = asyncHandler(async (req, res, next) => {
 
     const actorId = req.user?._id || req.user?.id;
     createPayload.author = actorId;
+    if (req.orgContext?.orgId) {
+        createPayload.authorType = "organization";
+        createPayload.organizationId = req.orgContext.orgId;
+    } else {
+        createPayload.authorType = "user";
+        createPayload.organizationId = null;
+    }
+    if (req.communityContext?.communityId) {
+        createPayload.communityId = req.communityContext.communityId;
+        createPayload.postFlair = String(createPayload.postFlair || "").trim().slice(0, 40);
+    }
 
     const post = await Post.create(createPayload);
+    if (post.communityId && post.status === "published") {
+        await models.Community().findByIdAndUpdate(post.communityId, { $inc: { postsCount: 1 } }).catch(() => null);
+    }
 
     // Chained multi-post thread creation in a single atomic call when threadItems[] is passed
     const extraThreadItems = Array.isArray(req.body.threadItems) ? req.body.threadItems.slice(0, 10) : [];
@@ -179,6 +195,12 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
     const requestedStatus = String(req.query.status || "published").toLowerCase();
 
     const filter = { isDeleted: { $ne: true }, moderationStatus: { $ne: "flagged_hidden" } };
+    if (req.query.organizationId && /^[0-9a-fA-F]{24}$/.test(String(req.query.organizationId))) {
+        filter.organizationId = String(req.query.organizationId);
+    }
+    if (req.query.communityId && /^[0-9a-fA-F]{24}$/.test(String(req.query.communityId))) {
+        filter.communityId = String(req.query.communityId);
+    }
     if (rawAuthor) {
         if (!/^[0-9a-fA-F]{24}$/.test(String(rawAuthor))) {
             return res.status(400).json({ success: false, message: "Invalid author id" });

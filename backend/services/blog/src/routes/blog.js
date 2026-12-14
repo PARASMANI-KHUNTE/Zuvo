@@ -17,7 +17,7 @@ const {
     getThread,
     getPostInsights
 } = require("../controllers/blog");
-const { authenticate, authorize, optionalAuth, requireInternalToken, rateLimiter } = require("@zuvo/shared");
+const { authenticate, authorize, optionalAuth, requireInternalToken, rateLimiter, contextAuth } = require("@zuvo/shared");
 
 
 
@@ -52,7 +52,12 @@ const { authenticate, authorize, optionalAuth, requireInternalToken, rateLimiter
  *         description: Post created successfully
  */
 router.route("/")
-    .post(authenticate, createPost)
+    .post(
+        authenticate,
+        contextAuth.resolveOrgContext(["post:publish"], { optional: true }),
+        contextAuth.resolveCommunityContext([], { optional: true, requireActiveMember: true }),
+        createPost
+    )
     .get(optionalAuth, getPosts);
 
 router.post("/ai/assist", authenticate, rateLimiter(300, 20), aiWritingAssist);

@@ -125,6 +125,8 @@ class MediaAltRequest(BaseModel):
 class ModerateTextRequest(BaseModel):
     text: str
     contentType: str = "post"
+    blockedKeywords: List[str] = Field(default_factory=list)
+    toxicityThreshold: float = 0.75
 
 
 class ModerateMediaRequest(BaseModel):
@@ -265,12 +267,18 @@ TOXIC_PATTERNS = [
 async def moderate_text(body: ModerateTextRequest):
     lowered = body.text.lower()
     hits = sum(1 for pat in TOXIC_PATTERNS if re.search(pat, lowered))
+    keyword_hits = sum(
+        1
+        for kw in (body.blockedKeywords or [])
+        if str(kw).strip() and str(kw).strip().lower() in lowered
+    )
     spam_links = len(re.findall(r"https?://", lowered))
-    score = min(1.0, hits * 0.55 + (0.35 if spam_links >= 4 else 0.0))
+    score = min(1.0, hits * 0.55 + keyword_hits * 0.5 + (0.35 if spam_links >= 4 else 0.0))
 
-    if score >= 0.9:
-        status = "flagged_hidden"
-    elif score >= 0.5:
+    threshold = min(1.0, max(0.1, float(body.toxicityThreshold or 0.75)))
+    if keyword_hits > 0 or score >= max(0.9, threshold + 0.15):
+        status = "flagged_hidden" if keyword_hits > 1 or score >= 0.9 else "needs_review"
+    elif score >= min(0.5, threshold):
         status = "needs_review"
     else:
         status = "approved"
@@ -281,6 +289,7 @@ async def moderate_text(body: ModerateTextRequest):
             "score": round(score, 3),
             "moderationStatus": status,
             "contentType": body.contentType,
+            "keywordHits": keyword_hits,
         },
     }
 

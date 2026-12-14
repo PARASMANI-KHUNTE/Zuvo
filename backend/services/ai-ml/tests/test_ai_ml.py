@@ -57,6 +57,15 @@ def test_moderation_and_fraud_and_rank():
     assert mod_ok.status_code == 200
     assert mod_ok.json()["data"]["moderationStatus"] == "approved"
 
+    mod_community = client.post(
+        "/internal/ml/moderate/text",
+        headers=_headers(),
+        json={"text": "Check out suspiciouspromo deal", "blockedKeywords": ["suspiciouspromo"], "toxicityThreshold": 0.45},
+    )
+    assert mod_community.status_code == 200
+    assert mod_community.json()["data"]["moderationStatus"] in ("needs_review", "flagged_hidden")
+    assert mod_community.json()["data"]["keywordHits"] == 1
+
     fraud = client.post(
         "/internal/ml/fraud/auth-risk",
         headers=_headers(),

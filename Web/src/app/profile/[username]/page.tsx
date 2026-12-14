@@ -7,6 +7,7 @@ import { motion } from "framer-motion";
 import PostCard from "@/app/components/PostCard";
 import UserListModal from "@/app/components/UserListModal";
 import ReportModal from "@/app/components/ReportModal";
+import CareerProfileTab from "@/app/components/CareerProfileTab";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
@@ -399,8 +400,8 @@ export default function ProfilePage() {
                     <div className="md:col-span-2 space-y-4">
                         <div className="flex items-center gap-2 border-b border-white/[0.08] pb-1 overflow-x-auto no-scrollbar">
                             {(((currentUser?._id || currentUser?.id) === (user?._id || user?.id))
-                                ? ["posts", "media", "likes", "drafts"]
-                                : ["posts", "media", "likes"]
+                                ? ["posts", "career", "media", "likes", "drafts"]
+                                : ["posts", "career", "media", "likes"]
                             ).map(tab => (
                                 <button
                                     key={tab}
@@ -414,6 +415,13 @@ export default function ProfilePage() {
                         </div>
 
                         <div className="space-y-3.5">
+                            {activeTab === "career" && (
+                                <CareerProfileTab
+                                    profileUser={user}
+                                    isOwnProfile={Boolean((currentUser?._id || currentUser?.id) && (user?._id || user?.id) && String(currentUser?._id || currentUser?.id) === String(user?._id || user?.id))}
+                                />
+                            )}
+
                             {activeTab === "posts" && (
                                 posts.length > 0 ? (
                                     posts.map(post => {

@@ -1,6 +1,6 @@
 const express = require("express");
 const router = express.Router();
-const { addComment, editComment, deleteComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost, toggleBlockUser, toggleMuteUser, getBlockedUsers, reportContent, getAdminReports, reviewAdminReport } = require("../controllers/interactions");
+const { addComment, editComment, deleteComment, toggleLike, toggleCommentLike, generateShareLink, toggleFollow, getRelationships, getFollowers, getFollowing, getFollowRequests, handleFollowRequest, getComments, getReplies, savePost, getSavedPosts, getLikedPosts, hidePost, toggleBlockUser, toggleMuteUser, getBlockedUsers, reportContent, getAdminReports, reviewAdminReport, endorseSkill, getSkillEndorsements, createRecommendation, getRecommendations, deleteRecommendation } = require("../controllers/interactions");
 const { authenticate, authorize, optionalAuth } = require("@zuvo/shared");
 
 router.post("/comments", authenticate, addComment);
@@ -28,5 +28,11 @@ router.get("/blocked", authenticate, getBlockedUsers);
 router.post("/report", authenticate, reportContent);
 router.get("/admin/reports", authenticate, authorize("admin"), getAdminReports);
 router.patch("/admin/reports/:id", authenticate, authorize("admin"), reviewAdminReport);
+
+router.post("/endorse", authenticate, endorseSkill);
+router.get("/endorsements/:userId", optionalAuth, getSkillEndorsements);
+router.post("/recommendations", authenticate, createRecommendation);
+router.get("/recommendations/:userId", getRecommendations);
+router.delete("/recommendations/:id", authenticate, deleteRecommendation);
 
 module.exports = router;

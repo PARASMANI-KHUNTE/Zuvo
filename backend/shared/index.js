@@ -33,6 +33,7 @@ const MigrationRunner = require("./domain/migrations");
 const workspaceManifest = require("./domain/workspaceManifest");
 const chatThemes = require("./domain/chatThemes");
 const richPosts = require("./domain/richPosts");
+const contextAuth = require("./domain/contextAuth");
 
 module.exports = {
     // Infra
@@ -73,5 +74,6 @@ module.exports = {
     MigrationRunner,
     workspaceManifest,
     chatThemes,
-    richPosts
+    richPosts,
+    contextAuth
 };

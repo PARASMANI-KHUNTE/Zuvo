@@ -50,6 +50,47 @@ const postSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         required: true
     },
+    authorType: {
+        type: String,
+        enum: ["user", "organization"],
+        default: "user",
+        index: true
+    },
+    organizationId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Organization",
+        default: null,
+        index: true
+    },
+    communityId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Community",
+        default: null,
+        index: true
+    },
+    postFlair: {
+        type: String,
+        trim: true,
+        maxlength: 40,
+        default: ""
+    },
+    isPinnedInCommunity: {
+        type: Boolean,
+        default: false
+    },
+    commentsLocked: {
+        type: Boolean,
+        default: false
+    },
+    removalRuleId: {
+        type: String,
+        default: null
+    },
+    removedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        default: null
+    },
     tags: [String],
     media: [{
         url: {
@@ -136,6 +177,7 @@ const postSchema = new mongoose.Schema({
 });
 
 postSchema.index({ status: 1, isDeleted: 1, moderationStatus: 1, createdAt: -1 });
+postSchema.index({ communityId: 1, isPinnedInCommunity: -1, createdAt: -1 });
 postSchema.index({ author: 1, status: 1, createdAt: -1 });
 postSchema.index({ title: "text", content: "text", tags: "text" });
 

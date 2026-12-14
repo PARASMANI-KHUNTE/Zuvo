@@ -52,11 +52,37 @@ const emitTokenRefreshed = (token: string) => {
   tokenRefreshListeners.forEach((listener) => listener(token));
 };
 
+let activeOrgId: string | null = null;
+let activeOrgName: string | null = null;
+const orgListeners = new Set<() => void>();
+
+export function setActiveOrgContext(orgId: string | null, orgName: string | null = null) {
+  activeOrgId = orgId || null;
+  activeOrgName = orgId ? orgName || 'Organization' : null;
+  orgListeners.forEach((cb) => cb());
+}
+
+export function getActiveOrgContext() {
+  return { orgId: activeOrgId, orgName: activeOrgName };
+}
+
+export function subscribeOrgContext(cb: () => void) {
+  orgListeners.add(cb);
+  return () => {
+    orgListeners.delete(cb);
+  };
+}
+
 api.interceptors.request.use(
   async (config) => {
     const token = await getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    if (activeOrgId) {
+      config.headers['X-Act-As-Org'] = activeOrgId;
+    } else if (config.headers && 'X-Act-As-Org' in config.headers) {
+      delete config.headers['X-Act-As-Org'];
     }
     return config;
   },
