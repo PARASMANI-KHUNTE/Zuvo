@@ -134,6 +134,34 @@ class ModerateMediaRequest(BaseModel):
     mediaType: str = "image"
 
 
+class ListingEmbedRequest(BaseModel):
+    listingId: str
+    title: str = ""
+    description: str = ""
+    category: str = "general"
+    listingType: str = "sell"
+    amount: float = 0.0
+    city: str = ""
+
+
+class ListingSearchRequest(BaseModel):
+    query: str
+    limit: int = 20
+    category: Optional[str] = None
+    listingType: Optional[str] = None
+    city: Optional[str] = None
+    priceMax: Optional[float] = None
+
+
+class ListingRiskRequest(BaseModel):
+    title: str = ""
+    description: str = ""
+    category: str = ""
+    amount: float = 0.0
+    knownImageHashes: List[str] = Field(default_factory=list)
+    imageHashes: List[str] = Field(default_factory=list)
+
+
 class RankCandidate(BaseModel):
     id: str
     tags: List[str] = Field(default_factory=list)
@@ -367,3 +395,74 @@ async def engagement_fraud(body: EngagementFraudRequest):
     suspicious = body.eventsPerMinute > 30 or (body.accountAgeHours < 2 and body.eventsPerMinute > 10)
     risk = 0.9 if suspicious else 0.1
     return {"success": True, "data": {"riskScore": risk, "isBot": suspicious}}
+
+
+@app.post("/internal/ai/listings/embed", dependencies=[Depends(verify_internal_token)])
+async def embed_listing(body: ListingEmbedRequest):
+    text = f"{body.title} {body.category} {body.listingType} {body.city} {body.description}"
+    vec = deterministic_embedding(text)
+    await asyncio.to_thread(
+        vector_store.upsert,
+        body.listingId,
+        vec,
+        {
+            "title": body.title,
+            "category": body.category.lower(),
+            "listingType": body.listingType.lower(),
+            "amount": float(body.amount or 0.0),
+            "city": body.city.lower(),
+        },
+        "listings",
+    )
+    return {"success": True, "data": {"listingId": body.listingId, "dimensions": len(vec)}}
+
+
+@app.post("/internal/ai/listings/search", dependencies=[Depends(verify_internal_token)])
+async def search_listings(body: ListingSearchRequest):
+    vec = deterministic_embedding(body.query)
+    filters = {
+        "category": body.category,
+        "listingType": body.listingType,
+        "city": body.city,
+        "priceMax": body.priceMax,
+    }
+    hits = await asyncio.to_thread(vector_store.search, vec, body.limit, None, "listings", filters)
+    return {"success": True, "data": hits}
+
+
+SCAM_PATTERNS = [
+    r"\b(telegram me|whatsapp only|wire transfer|western union|gift card only|advance deposit)\b",
+    r"\b(double your money|guaranteed return|crypto upfront)\b",
+]
+
+
+@app.post("/internal/ml/fraud/listing-risk", dependencies=[Depends(verify_internal_token)])
+async def listing_fraud_risk(body: ListingRiskRequest):
+    lowered = f"{body.title} {body.description}".lower()
+    reasons: List[str] = []
+    score = 0.0
+
+    pattern_hits = sum(1 for pat in SCAM_PATTERNS if re.search(pat, lowered))
+    if pattern_hits > 0:
+        score += min(0.85, pattern_hits * 0.45)
+        reasons.append("off_platform_payment_lure")
+
+    if body.category.lower() in {"real-estate", "apartments", "electronics", "vehicles"} and 0 < body.amount < 15:
+        score += 0.35
+        reasons.append("unrealistic_low_price")
+
+    duplicate_hashes = set(body.knownImageHashes or []).intersection(set(body.imageHashes or []))
+    if duplicate_hashes:
+        score += 0.5
+        reasons.append("duplicate_stolen_image_hash")
+
+    score = min(1.0, round(score, 3))
+    status = "flagged_hidden" if score >= 0.8 else "needs_review" if score >= 0.45 else "approved"
+    return {
+        "success": True,
+        "data": {
+            "score": score,
+            "moderationStatus": status,
+            "reasons": reasons,
+        },
+    }

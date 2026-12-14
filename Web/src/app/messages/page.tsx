@@ -87,10 +87,15 @@ function MessagesContent() {
     const activeTheme = resolveChatTheme(activeChat?.theme);
 
     useEffect(() => {
+        const convParam = searchParams.get("conv");
+        if (convParam && conversations.some((c) => c._id === convParam)) {
+            setSelectedId(convParam);
+            return;
+        }
         if (conversations.length > 0 && !selectedId) {
             setSelectedId(conversations[0]._id);
         }
-    }, [conversations, selectedId]);
+    }, [conversations, selectedId, searchParams]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -559,6 +564,18 @@ function MessagesContent() {
                             className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 pt-20 custom-scrollbar transition-all"
                             style={{ background: activeTheme.wallpaperValue }}
                         >
+                            {activeChat.contextType === "marketplace" && activeChat.contextRefId && (
+                                <div className="mb-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-xs">
+                                    <span className="text-amber-200 font-semibold">Marketplace Listing Thread</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => router.push(`/marketplace/${activeChat.contextRefId}`)}
+                                        className="px-3 py-1 rounded-lg bg-amber-400 text-black font-bold text-[11px]"
+                                    >
+                                        View Listing
+                                    </button>
+                                </div>
+                            )}
                             {loading && messages.length === 0 ? (
                                 <div className="flex justify-center py-6">
                                     <Loader2 className="w-5 h-5 text-zinc-500 animate-spin" />
@@ -605,6 +622,60 @@ function MessagesContent() {
                                                                 <p className="truncate">{msg.replyPreview.content}</p>
                                                             </div>
                                                         )}
+
+                                                        {(msg.messageType === "offer" || msg.messageType === "booking") && msg.metadata ? (
+                                                            <div className="space-y-2 min-w-[200px]">
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <span className="text-[10px] uppercase font-bold tracking-wider opacity-80">
+                                                                        {msg.messageType === "offer" ? "Marketplace Offer" : "Booking Request"}
+                                                                    </span>
+                                                                    <span className="px-2 py-0.5 rounded-full bg-black/25 text-[10px] font-bold uppercase">
+                                                                        {msg.metadata.offerStatus || "pending"}
+                                                                    </span>
+                                                                </div>
+                                                                <p className="text-sm font-bold">
+                                                                    {msg.metadata.currency || "USD"} {msg.metadata.amount}
+                                                                </p>
+                                                                {msg.metadata.listingTitle && (
+                                                                    <p className="text-[11px] opacity-85">{msg.metadata.listingTitle}</p>
+                                                                )}
+                                                                {msg.metadata.bookingDates && (
+                                                                    <p className="text-[11px] opacity-80">Dates: {msg.metadata.bookingDates}</p>
+                                                                )}
+                                                                {msg.metadata.offerStatus === "pending" && !isMe && msg._id && (
+                                                                    <div className="flex gap-1.5 pt-1">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={async () => {
+                                                                                try {
+                                                                                    await apiClient.patch(`/marketplace/offers/${msg._id}`, { action: "accepted" });
+                                                                                    toast("Offer accepted!", "success");
+                                                                                } catch (err: any) {
+                                                                                    toast(err.response?.data?.message || "Failed to accept offer", "error");
+                                                                                }
+                                                                            }}
+                                                                            className="flex-1 py-1.5 rounded bg-emerald-500 text-black text-[11px] font-bold"
+                                                                        >
+                                                                            Accept
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={async () => {
+                                                                                try {
+                                                                                    await apiClient.patch(`/marketplace/offers/${msg._id}`, { action: "declined" });
+                                                                                    toast("Offer declined", "info");
+                                                                                } catch {
+                                                                                    toast("Could not decline offer", "error");
+                                                                                }
+                                                                            }}
+                                                                            className="flex-1 py-1.5 rounded bg-rose-500/20 text-rose-200 text-[11px] font-bold"
+                                                                        >
+                                                                            Decline
+                                                                        </button>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        ) : null}
 
                                                         {msg.viewOnce ? (
                                                             msg.consumed ? (

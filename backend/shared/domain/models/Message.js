@@ -13,7 +13,7 @@ const messageSchema = new mongoose.Schema({
     },
     messageType: {
         type: String,
-        enum: ["text", "media", "voice", "system", "call_log"],
+        enum: ["text", "media", "voice", "system", "call_log", "offer", "booking"],
         default: "text"
     },
     content: {
@@ -58,6 +58,20 @@ const messageSchema = new mongoose.Schema({
         callType: { type: String, enum: ["audio", "video"], default: "audio" },
         callStatus: { type: String, enum: ["completed", "missed", "declined"], default: "completed" },
         durationSec: { type: Number, default: 0, min: 0 }
+    },
+    metadata: {
+        _id: false,
+        listingId: { type: mongoose.Schema.Types.ObjectId, ref: "Listing", default: null },
+        listingTitle: { type: String, default: "" },
+        amount: { type: Number, min: 0, default: null },
+        currency: { type: String, default: "USD" },
+        bookingDates: { type: String, default: "" },
+        offerStatus: {
+            type: String,
+            enum: ["pending", "accepted", "countered", "declined"],
+            default: "pending"
+        },
+        respondedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null }
     },
     viewOnce: {
         type: Boolean,

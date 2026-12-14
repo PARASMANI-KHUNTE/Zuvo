@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown, Users, Building2, Briefcase, Radio, Video } from "lucide-react";
+import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown, Users, Building2, Briefcase, Radio, Video, ShoppingBag } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { safeImageSrc } from "@/lib/media";
 import apiClient, { getActiveOrgContext, setActiveOrgContext, subscribeOrgContext } from "@/lib/api";
@@ -145,6 +145,14 @@ export default function Sidebar() {
                         label="Go Live"
                         active={pathname.startsWith("/live")}
                         onClick={() => router.push("/live")}
+                    />
+                )}
+                {isModuleEnabled("marketplace") && (
+                    <SidebarItem
+                        icon={<ShoppingBag className="w-4 h-4" />}
+                        label="Marketplace"
+                        active={pathname.startsWith("/marketplace")}
+                        onClick={() => router.push("/marketplace")}
                     />
                 )}
 

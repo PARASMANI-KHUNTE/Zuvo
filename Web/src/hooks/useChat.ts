@@ -18,7 +18,7 @@ export interface Message {
     senderId: string;
     receiverId: string;
     sender?: Participant;
-    messageType?: "text" | "media" | "voice" | "system";
+    messageType?: "text" | "media" | "voice" | "system" | "call_log" | "offer" | "booking";
     content: string;
     attachments: any[];
     replyToMessageId?: string | null;
@@ -33,6 +33,15 @@ export interface Message {
         waveform?: number[];
     };
     systemEvent?: any;
+    metadata?: {
+        listingId?: string;
+        listingTitle?: string;
+        amount?: number;
+        currency?: string;
+        bookingDates?: string;
+        offerStatus?: "pending" | "accepted" | "countered" | "declined";
+        respondedBy?: string;
+    };
     viewOnce?: boolean;
     consumed?: boolean;
     viewedBy?: string[];
@@ -56,6 +65,8 @@ export interface Conversation {
     groupName?: string;
     theme?: ChatTheme;
     ephemeralMode?: "off" | "after_read" | "24h" | "7d";
+    contextType?: "general" | "marketplace" | "job" | "org_support";
+    contextRefId?: string | null;
     lastMessage?: {
         content: string;
         createdAt: string;

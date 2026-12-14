@@ -25,6 +25,8 @@ const SkillEndorsement = require("./SkillEndorsement");
 const Recommendation = require("./Recommendation");
 const CallSession = require("./CallSession");
 const LiveStream = require("./LiveStream");
+const Listing = require("./Listing");
+const SellerReview = require("./SellerReview");
 
 module.exports = {
     User: () => User,
@@ -52,5 +54,7 @@ module.exports = {
     SkillEndorsement: () => SkillEndorsement,
     Recommendation: () => Recommendation,
     CallSession: () => CallSession,
-    LiveStream: () => LiveStream
+    LiveStream: () => LiveStream,
+    Listing: () => Listing,
+    SellerReview: () => SellerReview
 };

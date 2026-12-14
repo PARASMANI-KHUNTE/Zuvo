@@ -53,6 +53,8 @@ interface Conversation {
   groupName?: string;
   theme?: ChatTheme;
   ephemeralMode?: 'off' | 'after_read' | '24h' | '7d';
+  contextType?: 'general' | 'marketplace' | 'job' | 'org_support';
+  contextRefId?: string | null;
   updatedAt?: string;
 }
 
@@ -70,8 +72,16 @@ interface MessageReaction {
 interface Message {
   _id: string;
   conversationId?: string;
-  messageType?: 'text' | 'media' | 'voice' | 'system';
+  messageType?: 'text' | 'media' | 'voice' | 'system' | 'call_log' | 'offer' | 'booking';
   content?: string;
+  metadata?: {
+    listingId?: string;
+    listingTitle?: string;
+    amount?: number;
+    currency?: string;
+    bookingDates?: string;
+    offerStatus?: 'pending' | 'accepted' | 'countered' | 'declined';
+  };
   attachments?: MessageAttachment[];
   replyToMessageId?: string | null;
   replyPreview?: {
@@ -652,6 +662,42 @@ export default function MessagesScreen() {
               <Text numberOfLines={1} style={{ fontSize: 11, color: bubbleTextColor }}>{item.replyPreview.content}</Text>
             </View>
           ) : null}
+          {(item.messageType === 'offer' || item.messageType === 'booking') && item.metadata ? (
+            <View style={{ padding: 10, borderRadius: 10, backgroundColor: 'rgba(0,0,0,0.22)', marginBottom: 6, gap: 4 }}>
+              <Text style={{ color: '#FBBF24', fontSize: 10, fontWeight: '800' }}>
+                {item.messageType === 'offer' ? 'MARKETPLACE OFFER' : 'BOOKING REQUEST'} · {(item.metadata.offerStatus || 'pending').toUpperCase()}
+              </Text>
+              <Text style={{ color: bubbleTextColor, fontSize: 16, fontWeight: '800' }}>
+                {item.metadata.currency || 'USD'} {item.metadata.amount}
+              </Text>
+              {item.metadata.listingTitle ? (
+                <Text style={{ color: bubbleTextColor, fontSize: 12, opacity: 0.9 }}>{item.metadata.listingTitle}</Text>
+              ) : null}
+              {item.metadata.offerStatus === 'pending' && !isMine ? (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 6, borderRadius: 8, backgroundColor: '#10B981', alignItems: 'center' }}
+                    onPress={async () => {
+                      await api.patch(`/api/v1/marketplace/offers/${item._id}`, { action: 'accepted' }).catch(() => null);
+                      showToast('Offer accepted!', 'success');
+                    }}
+                  >
+                    <Text style={{ color: '#000', fontSize: 11, fontWeight: '800' }}>Accept</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 6, borderRadius: 8, backgroundColor: '#EF4444', alignItems: 'center' }}
+                    onPress={async () => {
+                      await api.patch(`/api/v1/marketplace/offers/${item._id}`, { action: 'declined' }).catch(() => null);
+                      showToast('Offer declined', 'info');
+                    }}
+                  >
+                    <Text style={{ color: '#FFF', fontSize: 11, fontWeight: '800' }}>Decline</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
           {item.viewOnce ? (
             item.consumed ? (
               <Text style={[styles.bubbleTime, { color: bubbleTextColor, fontStyle: 'italic' }]}>

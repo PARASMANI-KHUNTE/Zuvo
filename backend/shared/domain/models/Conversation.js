@@ -45,6 +45,17 @@ const conversationSchema = new mongoose.Schema({
         type: String,
         enum: ["off", "after_read", "24h", "7d"],
         default: "off"
+    },
+    contextType: {
+        type: String,
+        enum: ["general", "marketplace", "job", "org_support"],
+        default: "general",
+        index: true
+    },
+    contextRefId: {
+        type: mongoose.Schema.Types.ObjectId,
+        default: null,
+        index: true
     }
 }, { timestamps: true });
 
