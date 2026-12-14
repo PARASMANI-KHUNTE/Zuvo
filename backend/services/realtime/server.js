@@ -46,6 +46,7 @@ const Notification = models.Notification();
 const User = models.User();
 const Conversation = models.Conversation();
 const Relationship = models.Relationship();
+const LiveStream = models.LiveStream();
 const DEFAULT_NOTIFICATION_PREFERENCES = {
     email: true,
     push: true,
@@ -456,6 +457,114 @@ const startServer = async () => {
         socket.on("disconnect", (reason) => {
             logger.info(`User ${userId} disconnected: ${reason}`);
         });
+
+        // Calling & Live Stream Socket Signaling (#143, #144)
+        socket.on("call:signal", (data) => {
+            if (!data || typeof data !== "object") return;
+            const { targetUserId, conversationId, signalType, callId } = data;
+            if (targetUserId) {
+                io.to(`user:${targetUserId}`).emit("call:signal", {
+                    fromUserId: userId,
+                    conversationId,
+                    signalType,
+                    callId,
+                });
+            }
+        });
+
+        socket.on("stream:join", async (streamId) => {
+            if (typeof streamId !== "string" || !streamId) return;
+            socket.join(`stream:${streamId}`);
+            try {
+                const updated = await LiveStream.findByIdAndUpdate(
+                    streamId,
+                    { $inc: { viewerCount: 1 } },
+                    { new: true }
+                ).select("viewerCount peakViewers").lean();
+                if (updated) {
+                    if ((updated.viewerCount || 0) > (updated.peakViewers || 0)) {
+                        await LiveStream.findByIdAndUpdate(streamId, { peakViewers: updated.viewerCount }).catch(() => null);
+                    }
+                    io.to(`stream:${streamId}`).emit("stream:viewers", { streamId, viewerCount: updated.viewerCount });
+                }
+            } catch {
+                // ignore counter race
+            }
+        });
+
+        socket.on("stream:leave", async (streamId) => {
+            if (typeof streamId !== "string" || !streamId) return;
+            socket.leave(`stream:${streamId}`);
+            try {
+                const updated = await LiveStream.findOneAndUpdate(
+                    { _id: streamId, viewerCount: { $gt: 0 } },
+                    { $inc: { viewerCount: -1 } },
+                    { new: true }
+                ).select("viewerCount").lean();
+                if (updated) {
+                    io.to(`stream:${streamId}`).emit("stream:viewers", { streamId, viewerCount: updated.viewerCount });
+                }
+            } catch {
+                // ignore
+            }
+        });
+
+        socket.on("stream:comment", async (data) => {
+            if (!data || typeof data !== "object") return;
+            const { streamId, text } = data;
+            const cleanText = typeof text === "string" ? text.trim().slice(0, 300) : "";
+            if (!streamId || !cleanText) return;
+            try {
+                const stream = await LiveStream.findById(streamId).select("slowModeSec").lean();
+                if (!stream) return;
+                if (stream.slowModeSec > 0 && redisClient?.isOpen) {
+                    const coolKey = `stream:slow:${streamId}:${userId}`;
+                    const exists = await redisClient.get(coolKey).catch(() => null);
+                    if (exists) {
+                        return socket.emit("error", { message: `Slow mode enabled (${stream.slowModeSec}s)` });
+                    }
+                    await redisClient.set(coolKey, "1", { EX: stream.slowModeSec }).catch(() => null);
+                }
+                const sender = await User.findById(userId).select("name username avatar").lean();
+                io.to(`stream:${streamId}`).emit("stream:comment", {
+                    id: new ObjectId().toString(),
+                    streamId,
+                    userId,
+                    username: sender?.username || "viewer",
+                    name: sender?.name || "Viewer",
+                    avatar: sender?.avatar || "",
+                    text: cleanText,
+                    createdAt: new Date().toISOString(),
+                });
+            } catch {
+                // ignore transient error
+            }
+        });
+
+        socket.on("stream:heart", async (data) => {
+            const streamId = typeof data === "string" ? data : data?.streamId;
+            if (!streamId) return;
+            const updated = await LiveStream.findByIdAndUpdate(
+                streamId,
+                { $inc: { heartsCount: 1 } },
+                { new: true }
+            ).select("heartsCount").lean().catch(() => null);
+            io.to(`stream:${streamId}`).emit("stream:heart", {
+                streamId,
+                heartsCount: updated?.heartsCount || 1,
+                fromUserId: userId,
+            });
+        });
+
+        socket.on("stream:pin_comment", async (data) => {
+            if (!data || typeof data !== "object") return;
+            const { streamId, comment } = data;
+            if (!streamId || !comment) return;
+            const stream = await LiveStream.findById(streamId).select("hostId").lean().catch(() => null);
+            if (!stream || stream.hostId.toString() !== userId.toString()) return;
+            await LiveStream.findByIdAndUpdate(streamId, { pinnedComment: comment }).catch(() => null);
+            io.to(`stream:${streamId}`).emit("stream:pin_comment", { streamId, comment });
+        });
     });
 
     // Listen for events from other services via Redis
@@ -534,6 +643,40 @@ const startServer = async () => {
             }
         } catch (err) {
             logger.error("Failed to parse chat_screenshot_alert pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("call_events", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            const recipients = Array.isArray(payload?.recipientIds) ? payload.recipientIds : [];
+            for (const rid of recipients) {
+                io.to(`user:${rid}`).emit(payload.event || "call:event", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse call_events pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("space_events", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            if (payload?.spaceId) {
+                io.to(`stream:${payload.spaceId}`).emit(payload.event || "space:event", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse space_events pubsub payload", err);
+        }
+    });
+
+    await internalSub.subscribe("stream_events", (raw) => {
+        try {
+            const payload = JSON.parse(raw);
+            if (payload?.streamId) {
+                io.to(`stream:${payload.streamId}`).emit(payload.event || "stream:event", payload);
+            }
+        } catch (err) {
+            logger.error("Failed to parse stream_events pubsub payload", err);
         }
     });
 

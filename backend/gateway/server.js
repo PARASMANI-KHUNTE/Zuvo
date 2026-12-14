@@ -7,6 +7,7 @@ const morgan = require("morgan");
 const swaggerUi = require("swagger-ui-express");
 const swaggerDocs = require("./src/docs/swagger");
 const contractValidator = require("./src/middleware/contractValidator");
+const { buildGatewayCspDirectives } = require("./src/cspDirectives");
 
 const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize, optionalAuth, MessageBus, connectRedis } = require("@zuvo/shared");
 const { normalizeBehaviourBatch } = require("./src/utils/behaviourEvents");
@@ -36,11 +37,7 @@ const enableFaultInjection = process.env.ENABLE_FAULT_INJECTION === "true";
 // Security and Logging — must be first for CORS, Helmet
 app.use(helmet({
     contentSecurityPolicy: {
-        directives: {
-            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
-            "img-src": ["'self'", "data:", "blob:", "https://res.cloudinary.com", "https://api.dicebear.com"],
-            "connect-src": ["'self'", "http://localhost:5000", "ws://localhost:5000"]
-        }
+        directives: buildGatewayCspDirectives(process.env)
     }
 }));
 if (process.env.NODE_ENV !== "production") {
@@ -78,6 +75,7 @@ const REALTIME_SERVICE_URL = process.env.REALTIME_SERVICE_URL || "http://localho
 const WORKER_SERVICE_URL = process.env.WORKER_SERVICE_URL || "http://localhost:8010";
 const AI_ML_SERVICE_URL = process.env.AI_ML_SERVICE_URL || "http://localhost:8008";
 const COMMUNITY_ORG_SERVICE_URL = process.env.COMMUNITY_ORG_SERVICE_URL || "http://localhost:8012";
+const LIVE_SERVICE_URL = process.env.LIVE_SERVICE_URL || "http://localhost:8011";
 
 
 // Route grouping
@@ -159,6 +157,10 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/notifications", REALTIME_SERV
 app.use(createProxyMiddleware(proxyConfig("/api/v1/orgs", COMMUNITY_ORG_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/jobs", COMMUNITY_ORG_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/communities", COMMUNITY_ORG_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/calls", LIVE_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/spaces", LIVE_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/streams", LIVE_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/webhooks/livekit", LIVE_SERVICE_URL)));
 
 // Behaviour Event Ingestion (non-blocking -> Redis Streams)
 app.post(

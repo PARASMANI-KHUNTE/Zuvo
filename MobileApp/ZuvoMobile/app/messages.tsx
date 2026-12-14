@@ -31,6 +31,7 @@ import { ModuleGuardView } from '../components/ModuleGuardView';
 import { CHAT_QUICK_REACTIONS, ChatTheme, resolveChatTheme } from '@/constants/chatThemes';
 import { ChatThemeModal } from '../components/ChatThemeModal';
 import { VoiceNoteBubble } from '../components/VoiceNoteBubble';
+import { DEV_BUILD_NOTICE, isNativeWebRtcAvailable } from '../utils/livekitCapability';
 import { ZuvoTheme } from '@/constants/theme';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import { excerpt, timeAgo } from '../utils/format';
@@ -130,6 +131,9 @@ export default function MessagesScreen() {
   const [isRecording, setIsRecording] = useState(false);
   const [nextViewOnce, setNextViewOnce] = useState(false);
   const [viewOnceReveal, setViewOnceReveal] = useState<{ url: string; content?: string } | null>(null);
+  const [activeCall, setActiveCall] = useState<{ callId: string; callType: 'audio' | 'video'; peerLabel: string; status: string } | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{ callId: string; callType: 'audio' | 'video'; callerName: string } | null>(null);
+  const [callMuted, setCallMuted] = useState(false);
   const recordStartedAt = useRef<number>(0);
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
@@ -253,11 +257,29 @@ export default function MessagesScreen() {
       );
     };
 
+    const handleCallRinging = (payload: any) => {
+      setIncomingCall({
+        callId: payload.callId,
+        callType: payload.callType === 'video' ? 'video' : 'audio',
+        callerName: payload.caller?.name || payload.caller?.username || 'Incoming Call',
+      });
+    };
+    const handleCallAccepted = () => {
+      setActiveCall((prev) => (prev ? { ...prev, status: 'active' } : prev));
+    };
+    const handleCallEnded = (payload: any) => {
+      setIncomingCall((prev) => (prev?.callId === payload?.callId ? null : prev));
+      setActiveCall((prev) => (prev?.callId === payload?.callId ? null : prev));
+    };
+
     socket.on('chat:message', handleIncomingMessage);
     socket.on('chat:typing', handleTyping);
     socket.on('chat:theme_updated', handleThemeUpdated);
     socket.on('chat:reaction', handleReaction);
     socket.on('chat:view_once_opened', handleViewOnceOpened);
+    socket.on('call:ringing', handleCallRinging);
+    socket.on('call:accepted', handleCallAccepted);
+    socket.on('call:ended', handleCallEnded);
     socket.on('error', handleSocketError);
     socket.on('connect', handleConnect);
 
@@ -271,6 +293,9 @@ export default function MessagesScreen() {
       socket.off('chat:theme_updated', handleThemeUpdated);
       socket.off('chat:reaction', handleReaction);
       socket.off('chat:view_once_opened', handleViewOnceOpened);
+      socket.off('call:ringing', handleCallRinging);
+      socket.off('call:accepted', handleCallAccepted);
+      socket.off('call:ended', handleCallEnded);
       socket.off('error', handleSocketError);
       socket.off('connect', handleConnect);
     };
@@ -780,13 +805,29 @@ export default function MessagesScreen() {
               <>
                 <TouchableOpacity
                   style={styles.headerBtn}
-                  onPress={() => showToast('Calls module active — WebRTC launches in Phase 4', 'info')}
+                  onPress={async () => {
+                    try {
+                      const res = await api.post('/api/v1/calls/initiate', { conversationId: active._id, callType: 'audio' });
+                      const c = res.data?.data?.call;
+                      if (c) setActiveCall({ callId: c._id, callType: 'audio', peerLabel: titleFor(active), status: 'ringing' });
+                    } catch (err: any) {
+                      showToast(err?.response?.data?.message || 'Could not start voice call.', 'error');
+                    }
+                  }}
                 >
                   <Ionicons name="call-outline" size={19} color={ZuvoTheme.primary} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.headerBtn}
-                  onPress={() => showToast('Video call module active — WebRTC launches in Phase 4', 'info')}
+                  onPress={async () => {
+                    try {
+                      const res = await api.post('/api/v1/calls/initiate', { conversationId: active._id, callType: 'video' });
+                      const c = res.data?.data?.call;
+                      if (c) setActiveCall({ callId: c._id, callType: 'video', peerLabel: titleFor(active), status: 'ringing' });
+                    } catch (err: any) {
+                      showToast(err?.response?.data?.message || 'Could not start video call.', 'error');
+                    }
+                  }}
                 >
                   <Ionicons name="videocam-outline" size={20} color={ZuvoTheme.primary} />
                 </TouchableOpacity>
@@ -1022,6 +1063,69 @@ export default function MessagesScreen() {
             {viewOnceReveal?.url ? (
               <Image source={{ uri: viewOnceReveal.url }} style={{ width: '100%', height: '70%', borderRadius: 16 }} resizeMode="contain" />
             ) : null}
+          </View>
+        </Modal>
+
+        <Modal visible={Boolean(incomingCall || activeCall)} transparent animationType="slide" onRequestClose={() => {}}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', padding: 24 }}>
+            <View style={{ backgroundColor: ZuvoTheme.surface, borderRadius: 20, padding: 22, borderWidth: 1, borderColor: ZuvoTheme.borderStrong, gap: 14, alignItems: 'center' }}>
+              <Ionicons name={(incomingCall?.callType || activeCall?.callType) === 'video' ? 'videocam' : 'call'} size={36} color="#10B981" />
+              <Text style={{ color: ZuvoTheme.primary, fontSize: 18, fontWeight: '800' }}>
+                {incomingCall ? incomingCall.callerName : activeCall?.peerLabel}
+              </Text>
+              <Text style={{ color: '#34D399', fontSize: 13 }}>
+                {incomingCall
+                  ? `Incoming ${incomingCall.callType} call…`
+                  : `${activeCall?.callType} call · ${activeCall?.status}`}
+              </Text>
+              {!isNativeWebRtcAvailable() ? (
+                <Text style={{ color: '#FDE68A', fontSize: 11, textAlign: 'center' }}>{DEV_BUILD_NOTICE}</Text>
+              ) : null}
+              {incomingCall ? (
+                <View style={{ flexDirection: 'row', gap: 12, width: '100%' }}>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#EF4444', alignItems: 'center' }}
+                    onPress={async () => {
+                      const cid = incomingCall.callId;
+                      setIncomingCall(null);
+                      await api.post(`/api/v1/calls/${cid}/end`, { reason: 'declined' }).catch(() => null);
+                    }}
+                  >
+                    <Text style={{ color: '#FFF', fontWeight: '700' }}>Decline</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#10B981', alignItems: 'center' }}
+                    onPress={async () => {
+                      const target = incomingCall;
+                      setIncomingCall(null);
+                      await api.post(`/api/v1/calls/${target.callId}/accept`).catch(() => null);
+                      setActiveCall({ callId: target.callId, callType: target.callType, peerLabel: target.callerName, status: 'active' });
+                    }}
+                  >
+                    <Text style={{ color: '#000', fontWeight: '700' }}>Accept</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : activeCall ? (
+                <View style={{ flexDirection: 'row', gap: 14 }}>
+                  <TouchableOpacity
+                    style={{ padding: 14, borderRadius: 99, backgroundColor: callMuted ? '#EF4444' : ZuvoTheme.surfaceElevated }}
+                    onPress={() => setCallMuted((m) => !m)}
+                  >
+                    <Ionicons name={callMuted ? 'mic-off' : 'mic'} size={22} color="#FFF" />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ padding: 14, borderRadius: 99, backgroundColor: '#EF4444' }}
+                    onPress={async () => {
+                      const cid = activeCall.callId;
+                      setActiveCall(null);
+                      await api.post(`/api/v1/calls/${cid}/end`, { reason: 'ended' }).catch(() => null);
+                    }}
+                  >
+                    <Ionicons name="call" size={22} color="#FFF" />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
           </View>
         </Modal>
       </KeyboardAvoidingView>

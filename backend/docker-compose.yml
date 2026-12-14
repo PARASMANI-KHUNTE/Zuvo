@@ -38,6 +38,8 @@ services:
       - CHAT_SERVICE_URL=http://chat:8007
       - WORKER_SERVICE_URL=http://worker:8010
       - COMMUNITY_ORG_SERVICE_URL=http://community-org:8012
+      - LIVE_SERVICE_URL=http://live:8011
+      - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL:-http://localhost:7880}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - REDIS_URL=redis://redis:6379
       - JWT_SECRET=${JWT_SECRET:-dev-access-secret}
@@ -266,6 +268,51 @@ services:
     depends_on:
       - mongodb
       - redis
+      - jaeger
+
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml --dev
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50100:50000-50100/udp"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    depends_on:
+      - redis
+
+  livekit-egress:
+    image: livekit/egress:latest
+    environment:
+      - EGRESS_CONFIG_FILE=/etc/egress.yaml
+    volumes:
+      - ./egress.yaml:/etc/egress.yaml:ro
+    depends_on:
+      - redis
+      - livekit
+
+  live:
+    build:
+      context: .
+      dockerfile: ./services/live/Dockerfile
+    ports:
+      - "8011:8011"
+    environment:
+      - PORT=8011
+      - MONGODB_URI=mongodb://mongodb:27017/Zuvo
+      - REDIS_URL=redis://redis:6379
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET:-dev-access-secret}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-devkey}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-devsecretdevsecretdevsecretdevsecret}
+      - LIVEKIT_URL=${LIVEKIT_URL:-ws://livekit:7880}
+      - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+    depends_on:
+      - mongodb
+      - redis
+      - livekit
       - jaeger
 
 volumes:

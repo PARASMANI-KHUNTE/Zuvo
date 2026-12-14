@@ -661,6 +661,37 @@ const handleTask = async (task) => {
                 logger.warn(`BEHAVIOUR_BATCH failed: ${behErr.message}`);
             }
             break;
+        case "LIVE_VOD_ARCHIVE":
+            try {
+                if (task.recordingUrl && task.hostId) {
+                    const Post = models.Post();
+                    const LiveStream = models.LiveStream();
+                    const vodPost = await Post.create({
+                        postType: "micro",
+                        title: String(task.title || "Live Replay").slice(0, 100),
+                        content: `Live stream replay: ${task.title || "Broadcast"}`,
+                        author: task.hostId,
+                        status: "published",
+                        tags: ["live-replay"],
+                        media: [{
+                            url: task.recordingUrl,
+                            type: "video",
+                            publicId: `vod_${task.streamId || Date.now()}`,
+                        }],
+                    });
+                    if (task.streamId) {
+                        await LiveStream.findByIdAndUpdate(task.streamId, { vodPostId: vodPost._id }).catch(() => null);
+                    }
+                    await MessageBus.publish("zuvo_tasks", {
+                        type: "FEED_FANOUT",
+                        postId: vodPost._id,
+                        authorId: task.hostId,
+                    }).catch(() => null);
+                }
+            } catch (vodErr) {
+                logger.warn(`LIVE_VOD_ARCHIVE failed for ${task.streamId}: ${vodErr.message}`);
+            }
+            break;
         case "LIKE_TOGGLE":
             logger.info(`Syncing like for post ${task.postId}`);
             try {
