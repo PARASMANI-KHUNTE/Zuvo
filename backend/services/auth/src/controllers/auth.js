@@ -457,7 +457,20 @@ exports.getMe = asyncHandler(async (req, res, next) => {
 // @route   PUT /api/v1/auth/profile
 exports.updateProfile = asyncHandler(async (req, res, next) => {
     logger.info(`updateProfile: Attempting update for user: ${req.user.id || req.user._id}`);
-    const allowedFields = ["name", "bio", "avatar", "banner", "location", "website", "isPrivate", "socials", "username", "hasSetUsername"];
+    const allowedFields = [
+        "name",
+        "bio",
+        "avatar",
+        "banner",
+        "location",
+        "website",
+        "isPrivate",
+        "socials",
+        "username",
+        "hasSetUsername",
+        "accountMode",
+        "professionalProfile"
+    ];
     const updates = {};
     for (const field of allowedFields) {
         if (req.body[field] !== undefined) {

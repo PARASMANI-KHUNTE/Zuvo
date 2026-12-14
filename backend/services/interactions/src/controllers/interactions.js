@@ -5,6 +5,9 @@ const Relationship = models.Relationship();
 const Like = models.Like();
 const Report = models.Report();
 const Post = models.Post();
+const User = models.User();
+const SkillEndorsement = models.SkillEndorsement();
+const Recommendation = models.Recommendation();
 
 /**
  * @desc    Add comment to a post
@@ -24,9 +27,12 @@ exports.addComment = asyncHandler(async (req, res, next) => {
         status: "published",
         isDeleted: { $ne: true },
         moderationStatus: { $ne: "flagged_hidden" }
-    }).select("author media").lean().catch(() => null);
+    }).select("author media commentsLocked").lean().catch(() => null);
     if (!post) {
         return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    if (post.commentsLocked) {
+        return res.status(403).json({ success: false, message: "Comments are locked on this post" });
     }
 
     const blocked = await Relationship.exists({
@@ -544,7 +550,6 @@ exports.getLikedPosts = asyncHandler(async (req, res, next) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 20;
     const skip = (page - 1) * limit;
-    const Post = models.Post();
 
     const likedRecords = await Like.find({ user: userId, action: "like" })
         .sort({ updatedAt: -1 })
@@ -937,4 +942,173 @@ exports.reviewAdminReport = asyncHandler(async (req, res) => {
         requestId: req.requestId
     });
     res.status(200).json({ success: true, data: report });
+});
+
+/**
+ * @desc    Toggle skill endorsement for an Individual Contributor profile
+ * @route   POST /api/v1/interactions/endorse
+ * @access  Private
+ */
+exports.endorseSkill = asyncHandler(async (req, res) => {
+    const endorserUserId = (req.user._id || req.user.id).toString();
+    const { targetUserId, skill } = req.body || {};
+
+    if (!targetUserId || !skill || !String(skill).trim()) {
+        return res.status(400).json({ success: false, message: "targetUserId and skill are required" });
+    }
+    if (String(targetUserId) === endorserUserId) {
+        return res.status(400).json({ success: false, message: "Cannot endorse your own skill" });
+    }
+
+    const blocked = await Relationship.exists({
+        status: "blocked",
+        $or: [
+            { follower: endorserUserId, following: targetUserId },
+            { follower: targetUserId, following: endorserUserId }
+        ]
+    });
+    if (blocked) {
+        return res.status(403).json({ success: false, message: "Cannot endorse skills of blocked user" });
+    }
+
+    const normalizedSkill = String(skill).trim().toLowerCase().slice(0, 50);
+    const displaySkill = String(skill).trim().slice(0, 50);
+
+    const existing = await SkillEndorsement.findOne({ targetUserId, endorserUserId, skill: normalizedSkill });
+    let endorsed = false;
+
+    if (existing) {
+        await SkillEndorsement.deleteOne({ _id: existing._id });
+        endorsed = false;
+    } else {
+        await SkillEndorsement.create({ targetUserId, endorserUserId, skill: normalizedSkill });
+        endorsed = true;
+    }
+
+    const totalCount = await SkillEndorsement.countDocuments({ targetUserId, skill: normalizedSkill });
+    const targetUser = await User.findById(targetUserId);
+    if (targetUser) {
+        const skills = Array.isArray(targetUser.professionalProfile?.skills)
+            ? targetUser.professionalProfile.skills
+            : [];
+        const match = skills.find((s) => String(s.name || "").toLowerCase() === normalizedSkill);
+        if (match) {
+            match.endorsementsCount = totalCount;
+        } else if (endorsed) {
+            skills.push({ name: displaySkill, endorsementsCount: totalCount });
+        }
+        targetUser.professionalProfile = {
+            ...(targetUser.professionalProfile || {}),
+            skills
+        };
+        await targetUser.save({ validateBeforeSave: false });
+    }
+
+    res.status(200).json({
+        success: true,
+        data: { skill: normalizedSkill, endorsed, endorsementsCount: totalCount }
+    });
+});
+
+/**
+ * @desc    Get skill endorsements for a user
+ * @route   GET /api/v1/interactions/endorsements/:userId
+ * @access  Public
+ */
+exports.getSkillEndorsements = asyncHandler(async (req, res) => {
+    const viewerId = (req.user?._id || req.user?.id || "").toString();
+    const targetUserId = String(req.params.userId);
+    const records = await SkillEndorsement.find({ targetUserId }).sort({ createdAt: -1 }).lean();
+
+    const endorserIds = [...new Set(records.map((r) => r.endorserUserId.toString()))];
+    const profiles = endorserIds.length > 0 ? await internalServices.getUsersProfiles(endorserIds) : [];
+    const profileMap = new Map((profiles || []).filter(Boolean).map((p) => [(p.id || p._id).toString(), p]));
+
+    const grouped = new Map();
+    for (const r of records) {
+        if (!grouped.has(r.skill)) {
+            grouped.set(r.skill, { skill: r.skill, count: 0, viewerEndorsed: false, endorsers: [] });
+        }
+        const entry = grouped.get(r.skill);
+        entry.count += 1;
+        if (viewerId && r.endorserUserId.toString() === viewerId) entry.viewerEndorsed = true;
+        if (entry.endorsers.length < 5) {
+            const p = profileMap.get(r.endorserUserId.toString());
+            if (p) entry.endorsers.push(p);
+        }
+    }
+
+    res.status(200).json({ success: true, data: Array.from(grouped.values()) });
+});
+
+/**
+ * @desc    Create or update written recommendation for a user
+ * @route   POST /api/v1/interactions/recommendations
+ * @access  Private
+ */
+exports.createRecommendation = asyncHandler(async (req, res) => {
+    const authorId = (req.user._id || req.user.id).toString();
+    const { recipientId, relationship = "Colleague", content } = req.body || {};
+
+    if (!recipientId || !content || String(content).trim().length < 10) {
+        return res.status(400).json({ success: false, message: "recipientId and content (min 10 chars) are required" });
+    }
+    if (String(recipientId) === authorId) {
+        return res.status(400).json({ success: false, message: "Cannot recommend yourself" });
+    }
+
+    const blocked = await Relationship.exists({
+        status: "blocked",
+        $or: [
+            { follower: authorId, following: recipientId },
+            { follower: recipientId, following: authorId }
+        ]
+    });
+    if (blocked) {
+        return res.status(403).json({ success: false, message: "Cannot recommend blocked user" });
+    }
+
+    const rec = await Recommendation.findOneAndUpdate(
+        { recipientId, authorId },
+        { relationship: String(relationship || "Colleague").trim().slice(0, 80), content: String(content).trim().slice(0, 1000) },
+        { upsert: true, new: true, runValidators: true }
+    );
+
+    res.status(201).json({ success: true, data: rec });
+});
+
+/**
+ * @desc    Get written recommendations for a user
+ * @route   GET /api/v1/interactions/recommendations/:userId
+ * @access  Public
+ */
+exports.getRecommendations = asyncHandler(async (req, res) => {
+    const recipientId = String(req.params.userId);
+    const recs = await Recommendation.find({ recipientId }).sort({ createdAt: -1 }).lean();
+    const authorIds = [...new Set(recs.map((r) => r.authorId.toString()))];
+    const profiles = authorIds.length > 0 ? await internalServices.getUsersProfiles(authorIds) : [];
+    const profileMap = new Map((profiles || []).filter(Boolean).map((p) => [(p.id || p._id).toString(), p]));
+
+    res.status(200).json({
+        success: true,
+        data: recs.map((r) => ({ ...r, author: profileMap.get(r.authorId.toString()) || null }))
+    });
+});
+
+/**
+ * @desc    Delete own written recommendation
+ * @route   DELETE /api/v1/interactions/recommendations/:id
+ * @access  Private
+ */
+exports.deleteRecommendation = asyncHandler(async (req, res) => {
+    const actorId = (req.user._id || req.user.id).toString();
+    const rec = await Recommendation.findById(req.params.id);
+    if (!rec) {
+        return res.status(404).json({ success: false, message: "Recommendation not found" });
+    }
+    if (rec.authorId.toString() !== actorId && rec.recipientId.toString() !== actorId) {
+        return res.status(403).json({ success: false, message: "Not authorized to remove this recommendation" });
+    }
+    await Recommendation.deleteOne({ _id: rec._id });
+    res.status(200).json({ success: true, message: "Recommendation deleted" });
 });

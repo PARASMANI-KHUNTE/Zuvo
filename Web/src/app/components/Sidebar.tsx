@@ -1,9 +1,10 @@
 "use client";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown } from "lucide-react";
+import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown, Users, Building2, Briefcase } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { safeImageSrc } from "@/lib/media";
+import apiClient, { getActiveOrgContext, setActiveOrgContext, subscribeOrgContext } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useModals } from "@/context/ModalContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -17,6 +18,20 @@ export default function Sidebar() {
     const { config, builtinPresets, savedPresets, isModuleEnabled, applyPreset } = useWorkspace();
     const { toast } = useToast();
     const [presetOpen, setPresetOpen] = useState(false);
+    const [myOrgs, setMyOrgs] = useState<any[]>([]);
+    const [actingOrg, setActingOrg] = useState<{ orgId: string | null; orgName: string | null }>(() => getActiveOrgContext());
+
+    useEffect(() => {
+        const unsub = subscribeOrgContext(() => setActingOrg(getActiveOrgContext()));
+        if (user) {
+            apiClient.get("/orgs/mine")
+                .then((res) => setMyOrgs(Array.isArray(res.data?.data) ? res.data.data : []))
+                .catch(() => setMyOrgs([]));
+        } else {
+            setMyOrgs([]);
+        }
+        return unsub;
+    }, [user]);
 
     const activePreset =
         builtinPresets.find((p) => p.id === config.activePresetId) ||
@@ -92,6 +107,30 @@ export default function Sidebar() {
                         onClick={() => router.push("/messages")}
                     />
                 )}
+                {isModuleEnabled("communities") && (
+                    <SidebarItem
+                        icon={<Users className="w-4 h-4" />}
+                        label="Communities"
+                        active={pathname.startsWith("/communities") || pathname.startsWith("/c/")}
+                        onClick={() => router.push("/communities")}
+                    />
+                )}
+                {isModuleEnabled("business_tools") && (
+                    <SidebarItem
+                        icon={<Building2 className="w-4 h-4" />}
+                        label="Organizations"
+                        active={pathname.startsWith("/orgs")}
+                        onClick={() => router.push("/orgs")}
+                    />
+                )}
+                {isModuleEnabled("jobs") && (
+                    <SidebarItem
+                        icon={<Briefcase className="w-4 h-4" />}
+                        label="Jobs"
+                        active={pathname.startsWith("/jobs")}
+                        onClick={() => router.push("/jobs")}
+                    />
+                )}
 
                 {isModuleEnabled("feed") && (
                     <div className="pt-2 mt-1 border-t border-white/[0.06]">
@@ -105,6 +144,32 @@ export default function Sidebar() {
                     </div>
                 )}
             </div>
+
+            {/* Quick Preset Switcher + Act-As Identity Switcher */}
+            {myOrgs.length > 0 && (
+                <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] rounded-xl p-2 space-y-1">
+                    <label className="block px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Acting As
+                    </label>
+                    <select
+                        value={actingOrg.orgId || ""}
+                        onChange={(e) => {
+                            const nextId = e.target.value || null;
+                            const found = myOrgs.find((o) => o._id === nextId);
+                            setActiveOrgContext(nextId, found?.name || null);
+                            toast(found ? `Now acting as ${found.name}` : "Switched to Personal identity", "info");
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-white focus:outline-none"
+                    >
+                        <option value="">Personal (@{user?.username || "me"})</option>
+                        {myOrgs.map((org) => (
+                            <option key={org._id} value={org._id}>
+                                {org.name} ({org.viewerRole})
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            )}
 
             {/* Quick Preset Switcher */}
             <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] rounded-xl p-2 space-y-1">

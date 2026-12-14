@@ -2,7 +2,7 @@
 import React, { useState, useRef } from "react";
 import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye, BarChart2, MessageSquarePlus, FileText, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import apiClient from "@/lib/api";
+import apiClient, { getActiveOrgContext } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import Image from "next/image";
@@ -14,15 +14,18 @@ interface CreatePostProps {
     initialExpanded?: boolean;
     onCancel?: () => void;
     compactHeader?: boolean;
+    communityId?: string;
+    communityFlairs?: string[];
 }
 
 const SUGGESTED_TAGS = ["tech", "engineering", "ai", "design", "thoughts", "code"];
 
-export default function CreatePost({ onSuccess, initialExpanded = false, onCancel, compactHeader = false }: CreatePostProps) {
+export default function CreatePost({ onSuccess, initialExpanded = false, onCancel, compactHeader = false, communityId, communityFlairs = [] }: CreatePostProps) {
     const { user } = useAuth();
     const { toast } = useToast();
     const [isExpanded, setIsExpanded] = useState(initialExpanded);
     const [postType, setPostType] = useState<"micro" | "thread" | "poll" | "article">("micro");
+    const [postFlair, setPostFlair] = useState("");
     const [title, setTitle] = useState("");
     const [content, setContent] = useState("");
     const [threadItems, setThreadItems] = useState<string[]>([""]);
@@ -129,6 +132,8 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
                 media: mediaArray,
                 image: mediaArray[0]?.url || "no-photo.jpg",
                 status,
+                ...(communityId ? { communityId } : {}),
+                ...(communityId && postFlair ? { postFlair } : {}),
             };
 
             if (postType === "thread") {
@@ -206,7 +211,21 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
                             <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
                                 <Image src={userAvatar} alt="avatar" fill unoptimized className="object-cover" />
                             </div>
-                            <span className="text-xs font-medium text-zinc-400">{user?.name}</span>
+                            <span className="text-xs font-medium text-zinc-400">
+                                {getActiveOrgContext().orgId ? `${getActiveOrgContext().orgName} (Org)` : user?.name}
+                            </span>
+                            {communityId && communityFlairs.length > 0 && (
+                                <select
+                                    value={postFlair}
+                                    onChange={(e) => setPostFlair(e.target.value)}
+                                    className="px-2 py-0.5 rounded bg-zinc-900 border border-white/[0.1] text-[10px] text-zinc-300"
+                                >
+                                    <option value="">No flair</option>
+                                    {communityFlairs.map((f) => (
+                                        <option key={f} value={f}>{f}</option>
+                                    ))}
+                                </select>
+                            )}
                         </div>
                         <div className="flex items-center gap-1 bg-zinc-900/80 border border-white/[0.08] rounded-lg p-0.5">
                             {([

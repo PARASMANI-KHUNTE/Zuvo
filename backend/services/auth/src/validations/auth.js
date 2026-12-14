@@ -58,6 +58,44 @@ exports.updateProfileSchema = Joi.object({
         instagram: Joi.string().allow("").max(100).optional(),
         github: Joi.string().allow("").max(100).optional(),
         linkedin: Joi.string().allow("").max(100).optional()
+    }).optional(),
+    accountMode: Joi.string().valid("standard", "creator", "contributor").optional(),
+    professionalProfile: Joi.object({
+        headline: Joi.string().allow("").max(160).optional(),
+        availability: Joi.string().valid("open_to_work", "freelancing", "hiring", "none").optional(),
+        skills: Joi.array().items(
+            Joi.object({
+                name: Joi.string().trim().min(1).max(50).required(),
+                endorsementsCount: Joi.number().min(0).optional()
+            })
+        ).max(30).optional(),
+        experience: Joi.array().items(
+            Joi.object({
+                _id: Joi.string().optional(),
+                title: Joi.string().trim().max(100).required(),
+                company: Joi.string().trim().max(100).required(),
+                period: Joi.string().trim().max(60).allow("").optional(),
+                description: Joi.string().trim().max(500).allow("").optional()
+            })
+        ).max(20).optional(),
+        education: Joi.array().items(
+            Joi.object({
+                _id: Joi.string().optional(),
+                school: Joi.string().trim().max(120).required(),
+                degree: Joi.string().trim().max(120).required(),
+                year: Joi.string().trim().max(30).allow("").optional()
+            })
+        ).max(15).optional(),
+        portfolio: Joi.array().items(
+            Joi.object({
+                _id: Joi.string().optional(),
+                title: Joi.string().trim().max(100).required(),
+                url: Joi.string().trim().max(400).required(),
+                description: Joi.string().trim().max(300).allow("").optional(),
+                tags: Joi.array().items(Joi.string().trim().max(30)).max(8).optional()
+            })
+        ).max(15).optional(),
+        resumeUrl: Joi.string().allow("").max(500).optional()
     }).optional()
 });
 

@@ -46,6 +46,16 @@ export default function SettingsScreen() {
   const [instagram, setInstagram] = useState((user as any)?.socials?.instagram || '');
   const [github, setGithub] = useState((user as any)?.socials?.github || '');
   const [isPrivate, setIsPrivate] = useState(Boolean(user?.isPrivate));
+  const [accountMode, setAccountMode] = useState<string>((user as any)?.accountMode || 'standard');
+  const [careerHeadline, setCareerHeadline] = useState<string>((user as any)?.professionalProfile?.headline || '');
+  const [careerAvailability, setCareerAvailability] = useState<string>((user as any)?.professionalProfile?.availability || 'none');
+  const [careerSkillsText, setCareerSkillsText] = useState<string>(
+    Array.isArray((user as any)?.professionalProfile?.skills)
+      ? (user as any).professionalProfile.skills.map((s: any) => s.name).join(', ')
+      : ''
+  );
+  const [careerResumeUrl, setCareerResumeUrl] = useState<string>((user as any)?.professionalProfile?.resumeUrl || '');
+  const [savingCareer, setSavingCareer] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState<'avatar' | 'banner' | null>(null);
 
@@ -135,6 +145,39 @@ export default function SettingsScreen() {
       Alert.alert('Error', err.response?.data?.message || 'Failed to update profile.');
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleSaveCareer = async () => {
+    setSavingCareer(true);
+    try {
+      const existingSkills = Array.isArray((user as any)?.professionalProfile?.skills)
+        ? (user as any).professionalProfile.skills
+        : [];
+      const countMap = new Map(existingSkills.map((s: any) => [String(s.name || '').toLowerCase(), s.endorsementsCount || 0]));
+      const skills = careerSkillsText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 25)
+        .map((name) => ({ name, endorsementsCount: Number(countMap.get(name.toLowerCase()) || 0) }));
+
+      await api.put('/api/v1/auth/profile', {
+        accountMode,
+        professionalProfile: {
+          ...((user as any)?.professionalProfile || {}),
+          headline: careerHeadline.trim(),
+          availability: careerAvailability,
+          skills,
+          resumeUrl: careerResumeUrl.trim(),
+        },
+      });
+      await refreshUser();
+      Alert.alert('Saved', 'Career profile updated.');
+    } catch (err: any) {
+      Alert.alert('Error', err.response?.data?.message || 'Failed to save career profile.');
+    } finally {
+      setSavingCareer(false);
     }
   };
 
@@ -321,6 +364,67 @@ export default function SettingsScreen() {
             ) : (
               <Text style={styles.primaryBtnText}>Save Profile</Text>
             )}
+          </TouchableOpacity>
+        </View>
+
+        <Text style={styles.sectionTitle}>Career &amp; Contributor Profile</Text>
+        <View style={styles.card}>
+          <Text style={styles.label}>Account Mode</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+            {(['standard', 'creator', 'contributor'] as const).map((mode) => (
+              <TouchableOpacity
+                key={mode}
+                onPress={() => setAccountMode(mode)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 8,
+                  borderRadius: 10,
+                  alignItems: 'center',
+                  backgroundColor: accountMode === mode ? ZuvoTheme.primary : ZuvoTheme.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: ZuvoTheme.border,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: accountMode === mode ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary, textTransform: 'capitalize' }}>
+                  {mode}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={styles.label}>Availability</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
+            {(['none', 'open_to_work', 'freelancing', 'hiring'] as const).map((avail) => (
+              <TouchableOpacity
+                key={avail}
+                onPress={() => setCareerAvailability(avail)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                  borderRadius: 10,
+                  backgroundColor: careerAvailability === avail ? '#10B981' : ZuvoTheme.surfaceElevated,
+                  borderWidth: 1,
+                  borderColor: ZuvoTheme.border,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: careerAvailability === avail ? '#000' : ZuvoTheme.secondary }}>
+                  {avail.replace(/_/g, ' ').toUpperCase()}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          <Text style={styles.label}>Professional Headline</Text>
+          <TextInput style={styles.input} value={careerHeadline} onChangeText={setCareerHeadline} placeholder="Senior Full-Stack Engineer" placeholderTextColor={ZuvoTheme.muted} />
+
+          <Text style={styles.label}>Skills (comma separated)</Text>
+          <TextInput style={styles.input} value={careerSkillsText} onChangeText={setCareerSkillsText} placeholder="React Native, TypeScript, Node.js" placeholderTextColor={ZuvoTheme.muted} />
+
+          <Text style={styles.label}>Resume / CV URL</Text>
+          <TextInput style={styles.input} value={careerResumeUrl} onChangeText={setCareerResumeUrl} autoCapitalize="none" placeholder="https://..." placeholderTextColor={ZuvoTheme.muted} />
+
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleSaveCareer} disabled={savingCareer}>
+            {savingCareer ? <ActivityIndicator color={ZuvoTheme.primaryForeground} /> : <Text style={styles.primaryBtnText}>Save Career Profile</Text>}
           </TouchableOpacity>
         </View>
 

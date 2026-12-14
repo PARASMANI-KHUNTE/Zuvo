@@ -90,7 +90,44 @@ const userSchema = new mongoose.Schema({
     socials: {
         twitter: String,
         instagram: String,
-        github: String
+        github: String,
+        linkedin: String
+    },
+    accountMode: {
+        type: String,
+        enum: ["standard", "creator", "contributor"],
+        default: "standard"
+    },
+    professionalProfile: {
+        headline: { type: String, trim: true, maxlength: 160, default: "" },
+        availability: {
+            type: String,
+            enum: ["open_to_work", "freelancing", "hiring", "none"],
+            default: "none"
+        },
+        skills: [{
+            _id: false,
+            name: { type: String, trim: true, maxlength: 50 },
+            endorsementsCount: { type: Number, default: 0, min: 0 }
+        }],
+        experience: [{
+            title: { type: String, trim: true, maxlength: 100 },
+            company: { type: String, trim: true, maxlength: 100 },
+            period: { type: String, trim: true, maxlength: 60 },
+            description: { type: String, trim: true, maxlength: 500, default: "" }
+        }],
+        education: [{
+            school: { type: String, trim: true, maxlength: 120 },
+            degree: { type: String, trim: true, maxlength: 120 },
+            year: { type: String, trim: true, maxlength: 30, default: "" }
+        }],
+        portfolio: [{
+            title: { type: String, trim: true, maxlength: 100 },
+            url: { type: String, trim: true, maxlength: 400 },
+            description: { type: String, trim: true, maxlength: 300, default: "" },
+            tags: { type: [String], default: [] }
+        }],
+        resumeUrl: { type: String, trim: true, maxlength: 500, default: "" }
     },
     isPrivate: {
         type: Boolean,

@@ -12,7 +12,32 @@ async function attachRichPostMetadata(posts, viewerId, injected = {}) {
 
     const Post = injected.Post || models.Post();
     const PollVote = injected.PollVote || models.PollVote();
+    const Organization = injected.Organization || models.Organization();
+    const Community = injected.Community || models.Community();
     const svc = injected.internalServices || internalServices;
+
+    // 0. Collect Organization and Community badges
+    const orgIds = [...new Set(posts.map((p) => p?.organizationId).filter(Boolean).map((id) => id.toString()).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))];
+    const communityIds = [...new Set(posts.map((p) => p?.communityId).filter(Boolean).map((id) => id.toString()).filter((id) => /^[0-9a-fA-F]{24}$/.test(id)))];
+
+    const orgMap = new Map();
+    const communityMap = new Map();
+    if (orgIds.length > 0 && Organization?.find) {
+        try {
+            const orgs = await Organization.find({ _id: { $in: orgIds }, isDeleted: { $ne: true } }).select("name slug logo verified").lean();
+            for (const o of orgs || []) orgMap.set(o._id.toString(), o);
+        } catch (err) {
+            logger.warn(`attachRichPostMetadata org lookup skipped: ${err.message}`);
+        }
+    }
+    if (communityIds.length > 0 && Community?.find) {
+        try {
+            const coms = await Community.find({ _id: { $in: communityIds }, isDeleted: { $ne: true } }).select("name slug icon").lean();
+            for (const c of coms || []) communityMap.set(c._id.toString(), c);
+        } catch (err) {
+            logger.warn(`attachRichPostMetadata community lookup skipped: ${err.message}`);
+        }
+    }
 
     // 1. Collect referenced post IDs for quote/repost previews
     const refIds = [...new Set(
@@ -71,9 +96,14 @@ async function attachRichPostMetadata(posts, viewerId, injected = {}) {
         const pid = (p._id || p.id || "").toString();
         const quoted = p.quotedPostId ? refMap.get(p.quotedPostId.toString()) || null : null;
         const repostOf = p.repostOfPostId ? refMap.get(p.repostOfPostId.toString()) || null : null;
+        const org = p.organizationId ? orgMap.get(p.organizationId.toString()) || null : null;
+        const community = p.communityId ? communityMap.get(p.communityId.toString()) || null : null;
         return {
             ...p,
             postType: p.postType || "article",
+            authorType: p.authorType || "user",
+            ...(org ? { organization: org } : {}),
+            ...(community ? { community } : {}),
             ...(quoted ? { quotedPost: quoted } : {}),
             ...(repostOf ? { repostOfPost: repostOf } : {}),
             ...(voteMap.has(pid) ? { viewerPollVote: voteMap.get(pid) } : { viewerPollVote: null }),

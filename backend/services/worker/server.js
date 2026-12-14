@@ -577,9 +577,32 @@ const handleTask = async (task) => {
             break;
         case "MODERATE_CONTENT":
             try {
+                let blockedKeywords = Array.isArray(task.blockedKeywords) ? task.blockedKeywords : [];
+                let toxicityThreshold = Number(task.toxicityThreshold) || 0.75;
+                if (task.communityId) {
+                    try {
+                        const Community = models.Community();
+                        const com = await Community.findById(task.communityId).select("automodSettings").lean();
+                        if (com?.automodSettings) {
+                            if (Array.isArray(com.automodSettings.blockedKeywords)) {
+                                blockedKeywords = com.automodSettings.blockedKeywords;
+                            }
+                            if (com.automodSettings.aiToxicityThreshold) {
+                                toxicityThreshold = Number(com.automodSettings.aiToxicityThreshold);
+                            }
+                        }
+                    } catch {
+                        // continue with defaults
+                    }
+                }
                 const textRes = await internalServices.callAiMl(
                     "/internal/ml/moderate/text",
-                    { text: task.text || "", contentType: task.contentType || "post" },
+                    {
+                        text: task.text || "",
+                        contentType: task.contentType || "post",
+                        blockedKeywords,
+                        toxicityThreshold,
+                    },
                     { score: 0, moderationStatus: "approved" }
                 );
                 let finalScore = textRes?.score || 0;

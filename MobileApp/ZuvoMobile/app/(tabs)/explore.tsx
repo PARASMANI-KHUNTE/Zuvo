@@ -8,22 +8,31 @@ import { useZuvoTheme } from '@/context/ThemeContext';
 import { useWorkspace } from '@/context/WorkspaceContext';
 import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../../utils/media';
-import api from '../../utils/api';
+import api, { getActiveOrgContext, setActiveOrgContext, subscribeOrgContext } from '../../utils/api';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const { theme } = useZuvoTheme();
-  const { config, builtinPresets, savedPresets, applyPreset } = useWorkspace();
+  const { config, builtinPresets, savedPresets, applyPreset, isModuleEnabled } = useWorkspace();
   const [insights, setInsights] = useState<any | null>(null);
+  const [myOrgs, setMyOrgs] = useState<any[]>([]);
+  const [actingOrg, setActingOrg] = useState<{ orgId: string | null; orgName: string | null }>(() => getActiveOrgContext());
 
   useEffect(() => {
-    if (!user) return;
+    const unsub = subscribeOrgContext(() => setActingOrg(getActiveOrgContext()));
+    if (!user) return unsub;
     api.get('/api/v1/auth/me/creator-insights?window=30d')
       .then((res) => {
         if (res.data?.success) setInsights(res.data.data);
       })
       .catch(() => {});
+    api.get('/api/v1/orgs/mine')
+      .then((res) => {
+        if (res.data?.success) setMyOrgs(res.data.data || []);
+      })
+      .catch(() => setMyOrgs([]));
+    return unsub;
   }, [user]);
 
   const handleLogout = () => {
@@ -46,6 +55,9 @@ export default function ProfileScreen() {
 
   const settingsItems = [
     { id: '0', title: 'View Public Profile', icon: 'person-circle-outline', onPress: () => user?.username ? router.push(`/profile/${user.username}` as Href) : router.push('/settings' as Href) },
+    ...(isModuleEnabled('communities') ? [{ id: 'communities', title: 'Communities', icon: 'people-outline', onPress: () => router.push('/communities' as Href) }] : []),
+    ...(isModuleEnabled('business_tools') ? [{ id: 'orgs', title: 'Organizations', icon: 'business-outline', onPress: () => router.push('/orgs' as Href) }] : []),
+    ...(isModuleEnabled('jobs') ? [{ id: 'jobs', title: 'Jobs Board', icon: 'briefcase-outline', onPress: () => router.push('/jobs' as Href) }] : []),
     { id: 'workspace', title: 'Workspace & Presets', icon: 'grid-outline', onPress: () => router.push('/settings' as Href) },
     { id: 'saved', title: 'Saved Posts', icon: 'bookmark-outline', onPress: () => router.push('/saved' as Href) },
     ...(user?.role === 'admin' ? [{ id: 'admin', title: 'Admin Console', icon: 'shield-outline', onPress: () => router.push('/admin' as Href) }] : []),
@@ -85,6 +97,51 @@ export default function ProfileScreen() {
             <Text style={[styles.editProfileBtnText, { color: theme.primary }]}>Edit Profile</Text>
           </TouchableOpacity>
         </View>
+
+        {/* Quick Acting-As Org Switcher */}
+        {myOrgs.length > 0 ? (
+          <View style={{ paddingHorizontal: 20, paddingTop: 18 }}>
+            <Text style={[styles.sectionTitle, { color: theme.primary, marginBottom: 10 }]}>Acting Identity</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              <TouchableOpacity
+                onPress={() => setActiveOrgContext(null, null)}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  backgroundColor: !actingOrg.orgId ? theme.primary : theme.surface,
+                  borderColor: !actingOrg.orgId ? theme.primary : theme.borderStrong,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '700', color: !actingOrg.orgId ? theme.primaryForeground : theme.primary }}>
+                  Personal
+                </Text>
+              </TouchableOpacity>
+              {myOrgs.map((org) => {
+                const active = actingOrg.orgId === org._id;
+                return (
+                  <TouchableOpacity
+                    key={org._id}
+                    onPress={() => setActiveOrgContext(org._id, org.name)}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      backgroundColor: active ? theme.primary : theme.surface,
+                      borderColor: active ? theme.primary : theme.borderStrong,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? theme.primaryForeground : theme.primary }}>
+                      {org.name} ({org.viewerRole})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {/* Quick Workspace Preset Bar */}
         <View style={{ paddingHorizontal: 20, paddingTop: 18 }}>

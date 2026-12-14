@@ -33,6 +33,15 @@ interface ProfileUser {
   bio?: string;
   location?: string;
   website?: string;
+  accountMode?: string;
+  professionalProfile?: {
+    headline?: string;
+    availability?: string;
+    resumeUrl?: string;
+    skills?: { name: string; endorsementsCount?: number }[];
+    experience?: { title: string; company: string; period?: string; description?: string }[];
+    portfolio?: { title: string; url: string; description?: string }[];
+  };
 }
 
 interface RelUser {
@@ -61,7 +70,9 @@ export default function UserProfileScreen() {
   const [posts, setPosts] = useState<any[]>([]);
   const [likedPosts, setLikedPosts] = useState<any[]>([]);
   const [drafts, setDrafts] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'posts' | 'media' | 'likes' | 'drafts'>('posts');
+  const [endorsements, setEndorsements] = useState<any[]>([]);
+  const [recommendations, setRecommendations] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState<'posts' | 'career' | 'media' | 'likes' | 'drafts'>('posts');
   const [reportOpen, setReportOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -94,11 +105,13 @@ export default function UserProfileScreen() {
           api.get(`/api/v1/interactions/relationships/${userId}`),
           api.get(`/api/v1/blogs?author=${userId}`),
           api.get(`/api/v1/interactions/liked-posts/${userId}`),
+          api.get(`/api/v1/interactions/endorsements/${userId}`),
+          api.get(`/api/v1/interactions/recommendations/${userId}`),
         ];
         if (isSelf) {
           calls.push(api.get('/api/v1/blogs?author=me&status=draft&limit=50'));
         }
-        const [relRes, postsRes, likedRes, draftsRes] = await Promise.allSettled(calls);
+        const [relRes, postsRes, likedRes, endRes, recRes, draftsRes] = await Promise.allSettled(calls);
         if (relRes?.status === 'fulfilled' && relRes.value.data?.data) {
           setStats((prev: any) => ({ ...prev, ...relRes.value.data.data }));
         }
@@ -107,6 +120,12 @@ export default function UserProfileScreen() {
         }
         if (likedRes?.status === 'fulfilled') {
           setLikedPosts(likedRes.value.data?.data || []);
+        }
+        if (endRes?.status === 'fulfilled') {
+          setEndorsements(endRes.value.data?.data || []);
+        }
+        if (recRes?.status === 'fulfilled') {
+          setRecommendations(recRes.value.data?.data || []);
         }
         if (draftsRes && draftsRes.status === 'fulfilled') {
           setDrafts(draftsRes.value.data?.data || []);
@@ -348,8 +367,8 @@ export default function UserProfileScreen() {
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
-            {(isOwnProfile ? (['posts', 'media', 'likes', 'drafts'] as const) : (['posts', 'media', 'likes'] as const)).map((t) => (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+            {(isOwnProfile ? (['posts', 'career', 'media', 'likes', 'drafts'] as const) : (['posts', 'career', 'media', 'likes'] as const)).map((t) => (
               <TouchableOpacity
                 key={t}
                 onPress={() => setActiveTab(t)}
@@ -367,7 +386,94 @@ export default function UserProfileScreen() {
                 </Text>
               </TouchableOpacity>
             ))}
-          </View>
+          </ScrollView>
+
+          {activeTab === 'career' && (
+            <View style={{ gap: 12 }}>
+              {profile.professionalProfile?.availability && profile.professionalProfile.availability !== 'none' ? (
+                <View style={{ alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, backgroundColor: 'rgba(16,185,129,0.18)', borderWidth: 1, borderColor: 'rgba(16,185,129,0.4)' }}>
+                  <Text style={{ color: '#34D399', fontSize: 11, fontWeight: '700' }}>
+                    {profile.professionalProfile.availability.replace(/_/g, ' ').toUpperCase()}
+                  </Text>
+                </View>
+              ) : null}
+              {profile.professionalProfile?.headline ? (
+                <View style={styles.postCard}>
+                  <Text style={styles.postTitle}>{profile.professionalProfile.headline}</Text>
+                  {profile.professionalProfile.resumeUrl ? (
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
+                      onPress={() => Linking.openURL(profile.professionalProfile!.resumeUrl!).catch(() => {})}
+                    >
+                      <Text style={styles.primaryBtnText}>View Resume / CV</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ) : null}
+
+              <View style={styles.postCard}>
+                <Text style={styles.postTitle}>Skills &amp; Endorsements</Text>
+                {(!profile.professionalProfile?.skills || profile.professionalProfile.skills.length === 0) ? (
+                  <Text style={styles.emptySub}>No skills added yet.</Text>
+                ) : (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    {profile.professionalProfile.skills.map((sk) => {
+                      const found = endorsements.find((e) => e.skill === sk.name.toLowerCase());
+                      const count = found ? found.count : sk.endorsementsCount || 0;
+                      const viewerEndorsed = Boolean(found?.viewerEndorsed);
+                      return (
+                        <TouchableOpacity
+                          key={sk.name}
+                          disabled={isOwnProfile}
+                          onPress={async () => {
+                            try {
+                              const res = await api.post('/api/v1/interactions/endorse', {
+                                targetUserId: profile._id || profile.id,
+                                skill: sk.name,
+                              });
+                              if (res.data?.success) {
+                                loadProfile(true);
+                              }
+                            } catch (err: any) {
+                              Alert.alert('Info', err?.response?.data?.message || 'Could not endorse skill.');
+                            }
+                          }}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: 99,
+                            backgroundColor: viewerEndorsed ? 'rgba(16,185,129,0.2)' : ZuvoTheme.surfaceElevated,
+                            borderWidth: 1,
+                            borderColor: viewerEndorsed ? '#10B981' : ZuvoTheme.border,
+                          }}
+                        >
+                          <Text style={{ color: ZuvoTheme.primary, fontSize: 12, fontWeight: '600' }}>{sk.name}</Text>
+                          <Text style={{ color: '#34D399', fontSize: 11, fontWeight: '700' }}>+{count}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+
+              {recommendations.length > 0 ? (
+                <View style={styles.postCard}>
+                  <Text style={styles.postTitle}>Recommendations ({recommendations.length})</Text>
+                  {recommendations.map((rec) => (
+                    <View key={rec._id} style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderColor: ZuvoTheme.border }}>
+                      <Text style={{ color: ZuvoTheme.primary, fontSize: 12, fontWeight: '700' }}>
+                        {rec.author?.name || 'Zuvo Member'} · {rec.relationship}
+                      </Text>
+                      <Text style={styles.postExcerpt}>{rec.content}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          )}
 
           {activeTab === 'posts' && (
             posts.length === 0 ? (

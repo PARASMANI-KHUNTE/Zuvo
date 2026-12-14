@@ -77,6 +77,7 @@ const CHAT_SERVICE_URL = process.env.CHAT_SERVICE_URL || "http://localhost:8007"
 const REALTIME_SERVICE_URL = process.env.REALTIME_SERVICE_URL || "http://localhost:8004";
 const WORKER_SERVICE_URL = process.env.WORKER_SERVICE_URL || "http://localhost:8010";
 const AI_ML_SERVICE_URL = process.env.AI_ML_SERVICE_URL || "http://localhost:8008";
+const COMMUNITY_ORG_SERVICE_URL = process.env.COMMUNITY_ORG_SERVICE_URL || "http://localhost:8012";
 
 
 // Route grouping
@@ -155,6 +156,9 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/feed", FEED_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/search", SEARCH_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/chat", CHAT_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/notifications", REALTIME_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/orgs", COMMUNITY_ORG_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/jobs", COMMUNITY_ORG_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/communities", COMMUNITY_ORG_SERVICE_URL)));
 
 // Behaviour Event Ingestion (non-blocking -> Redis Streams)
 app.post(

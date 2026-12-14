@@ -4,7 +4,7 @@ import Image from "next/image";
 import {
     User, Camera, Lock, Bell, Palette, LayoutGrid,
     Globe, Trash2, CheckCircle2, AlertTriangle,
-    Loader2, Twitter, Instagram, Github, MapPin, AlertCircle, Save
+    Loader2, Twitter, Instagram, Github, MapPin, AlertCircle, Save, Briefcase
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
@@ -17,6 +17,7 @@ import BlockedUsersPanel from "@/app/components/settings/BlockedUsersPanel";
 import NotificationPrefsPanel from "@/app/components/settings/NotificationPrefsPanel";
 import AppearancePanel from "@/app/components/settings/AppearancePanel";
 import WorkspacePanel from "@/app/components/settings/WorkspacePanel";
+import CareerProfilePanel from "@/app/components/settings/CareerProfilePanel";
 import imageCompression from "browser-image-compression";
 
 const compressImage = async (file: File): Promise<File> => {
@@ -35,6 +36,7 @@ const compressImage = async (file: File): Promise<File> => {
 
 const SETTINGS_TABS = [
     { id: "account", label: "Account Overview", icon: User },
+    { id: "career", label: "Career & Portfolio", icon: Briefcase },
     { id: "workspace", label: "Customize Workspace", icon: LayoutGrid },
     { id: "appearance", label: "Appearance & Theme", icon: Palette },
     { id: "privacy", label: "Privacy & Security", icon: Lock },
@@ -539,6 +541,10 @@ export default function SettingsPage() {
 
                 {activeTab === "appearance" && (
                     <AppearancePanel />
+                )}
+
+                {activeTab === "career" && (
+                    <CareerProfilePanel />
                 )}
 
             </div>

@@ -56,11 +56,36 @@ export const refreshAccessToken = (): Promise<string | null> => {
     return refreshPromise;
 };
 
-// Request Interceptor for Correlation ID
+// Active Organization "Act As" context header helper
+let activeOrgId: string | null = null;
+let activeOrgName: string | null = null;
+const orgListeners = new Set<() => void>();
+
+export function setActiveOrgContext(orgId: string | null, orgName: string | null = null) {
+    activeOrgId = orgId || null;
+    activeOrgName = orgId ? orgName || "Organization" : null;
+    orgListeners.forEach((cb) => cb());
+}
+
+export function getActiveOrgContext() {
+    return { orgId: activeOrgId, orgName: activeOrgName };
+}
+
+export function subscribeOrgContext(cb: () => void) {
+    orgListeners.add(cb);
+    return () => { orgListeners.delete(cb); };
+}
+
+// Request Interceptor for Correlation ID + X-Act-As-Org
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     const requestId = crypto.randomUUID();
     if (config.headers) {
         config.headers["X-Request-ID"] = requestId;
+        if (activeOrgId) {
+            config.headers["X-Act-As-Org"] = activeOrgId;
+        } else {
+            delete config.headers["X-Act-As-Org"];
+        }
     }
     return config;
 });
