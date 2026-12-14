@@ -692,6 +692,52 @@ const handleTask = async (task) => {
                 logger.warn(`LIVE_VOD_ARCHIVE failed for ${task.streamId}: ${vodErr.message}`);
             }
             break;
+        case "LISTING_INDEX":
+            try {
+                if (!task.listingId) {
+                    throw new Error("LISTING_INDEX missing listingId");
+                }
+                const Listing = models.Listing();
+                const listing = await Listing.findById(task.listingId).lean();
+                if (!listing || listing.isDeleted) break;
+
+                await internalServices.callAiMl(
+                    "/internal/ai/listings/embed",
+                    {
+                        listingId: listing._id.toString(),
+                        title: listing.title,
+                        description: listing.description,
+                        category: listing.category,
+                        listingType: listing.listingType,
+                        amount: listing.pricing?.amount || 0,
+                        city: listing.location?.city || "",
+                    },
+                    null
+                );
+
+                const imageHashes = (listing.media || []).map((m) => m.imageHash).filter(Boolean);
+                const riskRes = await internalServices.callAiMl(
+                    "/internal/ml/fraud/listing-risk",
+                    {
+                        title: listing.title,
+                        description: listing.description,
+                        category: listing.category,
+                        amount: listing.pricing?.amount || 0,
+                        imageHashes,
+                    },
+                    { score: 0, moderationStatus: "approved" }
+                );
+                if (riskRes && riskRes.moderationStatus) {
+                    await Listing.findByIdAndUpdate(listing._id, {
+                        moderationStatus: riskRes.moderationStatus,
+                        scamScore: Number(riskRes.score || 0),
+                    });
+                }
+            } catch (lstErr) {
+                logger.warn(`LISTING_INDEX failed for ${task.listingId}: ${lstErr.message}`);
+                throw lstErr;
+            }
+            break;
         case "LIKE_TOGGLE":
             logger.info(`Syncing like for post ${task.postId}`);
             try {

@@ -40,7 +40,7 @@ exports.getConversations = asyncHandler(async (req, res) => {
         .sort({ updatedAt: -1 })
         .skip(skip)
         .limit(limit)
-        .select('participants lastMessage isGroup groupName groupAdmin theme ephemeralMode updatedAt createdAt')
+        .select('participants lastMessage isGroup groupName groupAdmin theme ephemeralMode contextType contextRefId updatedAt createdAt')
         .lean();
 
     // Batched participant profile lookup
@@ -98,7 +98,7 @@ exports.getMessages = asyncHandler(async (req, res) => {
         .sort({ createdAt: 1 })
         .skip(skip)
         .limit(limit)
-        .select('sender content attachments messageType replyToMessageId replyPreview reactions voiceMeta systemEvent viewOnce viewedBy expiresAt createdAt conversationId')
+        .select('sender content attachments messageType replyToMessageId replyPreview reactions voiceMeta systemEvent callMeta metadata viewOnce viewedBy expiresAt createdAt conversationId')
         .lean();
 
     // Batched sender profile lookup

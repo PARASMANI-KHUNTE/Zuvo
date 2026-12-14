@@ -60,6 +60,7 @@ export default function ProfileScreen() {
     ...(isModuleEnabled('jobs') ? [{ id: 'jobs', title: 'Jobs Board', icon: 'briefcase-outline', onPress: () => router.push('/jobs' as Href) }] : []),
     ...(isModuleEnabled('calls') ? [{ id: 'spaces', title: 'Audio Spaces', icon: 'radio-outline', onPress: () => router.push('/spaces' as Href) }] : []),
     ...(isModuleEnabled('live') ? [{ id: 'live', title: 'Go Live Streams', icon: 'videocam-outline', onPress: () => router.push('/live' as Href) }] : []),
+    ...(isModuleEnabled('marketplace') ? [{ id: 'marketplace', title: 'Marketplace', icon: 'bag-handle-outline', onPress: () => router.push('/marketplace' as Href) }] : []),
     { id: 'workspace', title: 'Workspace & Presets', icon: 'grid-outline', onPress: () => router.push('/settings' as Href) },
     { id: 'saved', title: 'Saved Posts', icon: 'bookmark-outline', onPress: () => router.push('/saved' as Href) },
     ...(user?.role === 'admin' ? [{ id: 'admin', title: 'Admin Console', icon: 'shield-outline', onPress: () => router.push('/admin' as Href) }] : []),

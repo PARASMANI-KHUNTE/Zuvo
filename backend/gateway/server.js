@@ -76,6 +76,7 @@ const WORKER_SERVICE_URL = process.env.WORKER_SERVICE_URL || "http://localhost:8
 const AI_ML_SERVICE_URL = process.env.AI_ML_SERVICE_URL || "http://localhost:8008";
 const COMMUNITY_ORG_SERVICE_URL = process.env.COMMUNITY_ORG_SERVICE_URL || "http://localhost:8012";
 const LIVE_SERVICE_URL = process.env.LIVE_SERVICE_URL || "http://localhost:8011";
+const MARKETPLACE_SERVICE_URL = process.env.MARKETPLACE_SERVICE_URL || "http://localhost:8009";
 
 
 // Route grouping
@@ -161,6 +162,7 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/calls", LIVE_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/spaces", LIVE_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/api/v1/streams", LIVE_SERVICE_URL)));
 app.use(createProxyMiddleware(proxyConfig("/webhooks/livekit", LIVE_SERVICE_URL)));
+app.use(createProxyMiddleware(proxyConfig("/api/v1/marketplace", MARKETPLACE_SERVICE_URL)));
 
 // Behaviour Event Ingestion (non-blocking -> Redis Streams)
 app.post(

@@ -16,7 +16,7 @@ def _cosine(a: List[float], b: List[float]) -> float:
 
 class VectorStore:
     def __init__(self):
-        self._memory: Dict[str, Dict[str, Any]] = {}
+        self._collections_mem: Dict[str, Dict[str, Dict[str, Any]]] = {}
         self._client: Optional[QdrantClient] = None
         try:
             self._client = QdrantClient(url=settings.QDRANT_URL, timeout=2.0)
@@ -32,53 +32,89 @@ class VectorStore:
         except Exception:
             return False
 
-    def _ensure_collection(self):
+    def _ensure_collection(self, collection_name: Optional[str] = None):
+        target = collection_name or settings.QDRANT_COLLECTION
         if not self._client:
             return False
         try:
             collections = [c.name for c in self._client.get_collections().collections]
-            if settings.QDRANT_COLLECTION not in collections:
+            if target not in collections:
                 self._client.create_collection(
-                    collection_name=settings.QDRANT_COLLECTION,
+                    collection_name=target,
                     vectors_config=VectorParams(size=EMBED_DIM, distance=Distance.COSINE),
                 )
             return True
         except Exception:
             return False
 
-    def upsert(self, item_id: str, vector: List[float], payload: Dict[str, Any]):
-        self._memory[item_id] = {"id": item_id, "vector": vector, "payload": payload}
-        if self._ensure_collection():
+    def upsert(self, item_id: str, vector: List[float], payload: Dict[str, Any], collection_name: Optional[str] = None):
+        target = collection_name or settings.QDRANT_COLLECTION
+        bucket = self._collections_mem.setdefault(target, {})
+        bucket[item_id] = {"id": item_id, "vector": vector, "payload": payload}
+        if self._ensure_collection(target):
             try:
-                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, item_id))
+                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{target}:{item_id}"))
                 self._client.upsert(
-                    collection_name=settings.QDRANT_COLLECTION,
-                    points=[PointStruct(id=point_id, vector=vector, payload={"postId": item_id, **payload})],
+                    collection_name=target,
+                    points=[PointStruct(id=point_id, vector=vector, payload={"postId": item_id, "itemId": item_id, **payload})],
                 )
             except Exception:
                 pass
 
-    def search(self, vector: List[float], limit: int = 10, exclude_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        if self._ensure_collection():
+    @staticmethod
+    def _matches_filters(payload: Dict[str, Any], filters: Optional[Dict[str, Any]] = None) -> bool:
+        if not filters:
+            return True
+        if filters.get("category") and str(payload.get("category", "")).lower() != str(filters["category"]).lower():
+            return False
+        if filters.get("listingType") and str(payload.get("listingType", "")).lower() != str(filters["listingType"]).lower():
+            return False
+        if filters.get("city") and str(filters["city"]).lower() not in str(payload.get("city", "")).lower():
+            return False
+        price_max = filters.get("priceMax")
+        if price_max is not None:
+            try:
+                if float(payload.get("amount", 0)) > float(price_max):
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
+
+    def search(
+        self,
+        vector: List[float],
+        limit: int = 10,
+        exclude_id: Optional[str] = None,
+        collection_name: Optional[str] = None,
+        filters: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        target = collection_name or settings.QDRANT_COLLECTION
+        if self._ensure_collection(target):
             try:
                 hits = self._client.search(
-                    collection_name=settings.QDRANT_COLLECTION,
+                    collection_name=target,
                     query_vector=vector,
-                    limit=limit + (1 if exclude_id else 0),
+                    limit=max(limit * 3, limit + 10),
                 )
                 results = []
                 for h in hits:
-                    pid = (h.payload or {}).get("postId") or str(h.id)
+                    payload = h.payload or {}
+                    pid = payload.get("itemId") or payload.get("postId") or str(h.id)
                     if exclude_id and pid == exclude_id:
                         continue
-                    results.append({"id": pid, "score": float(h.score), "payload": h.payload or {}})
+                    if not self._matches_filters(payload, filters):
+                        continue
+                    results.append({"id": pid, "score": float(h.score), "payload": payload})
                 return results[:limit]
             except Exception:
                 pass
 
+        bucket = self._collections_mem.get(target, {})
         scored = []
-        for item_id, entry in self._memory.items():
+        for item_id, entry in bucket.items():
             if exclude_id and item_id == exclude_id:
+                continue
+            if not self._matches_filters(entry["payload"], filters):
                 continue
             score = _cosine(vector, entry["vector"])
             scored.append({"id": item_id, "score": round(score, 4), "payload": entry["payload"]})

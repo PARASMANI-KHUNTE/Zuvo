@@ -39,6 +39,7 @@ services:
       - WORKER_SERVICE_URL=http://worker:8010
       - COMMUNITY_ORG_SERVICE_URL=http://community-org:8012
       - LIVE_SERVICE_URL=http://live:8011
+      - MARKETPLACE_SERVICE_URL=http://marketplace:8009
       - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL:-http://localhost:7880}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
       - REDIS_URL=redis://redis:6379
@@ -313,6 +314,26 @@ services:
       - mongodb
       - redis
       - livekit
+      - jaeger
+
+  marketplace:
+    build:
+      context: .
+      dockerfile: ./services/marketplace/Dockerfile
+    ports:
+      - "8009:8009"
+    environment:
+      - PORT=8009
+      - MONGODB_URI=mongodb://mongodb:27017/Zuvo
+      - REDIS_URL=redis://redis:6379
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET:-dev-access-secret}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN:-dev-internal-token}
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
+      - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+    depends_on:
+      - mongodb
+      - redis
+      - ai-ml
       - jaeger
 
 volumes:

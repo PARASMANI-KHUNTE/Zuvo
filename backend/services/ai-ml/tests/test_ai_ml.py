@@ -87,3 +87,51 @@ def test_moderation_and_fraud_and_rank():
     )
     assert rank.status_code == 200
     assert rank.json()["data"][0]["id"] == "high"
+
+
+def test_marketplace_listings_semantic_search_and_scam_detection():
+    emb = client.post(
+        "/internal/ai/listings/embed",
+        headers=_headers(),
+        json={
+            "listingId": "lst_1",
+            "title": "2BHK furnished flat near Koramangala",
+            "description": "Sunlit balcony apartment with parking",
+            "category": "apartments",
+            "listingType": "rent",
+            "amount": 24000,
+            "city": "bengaluru",
+        },
+    )
+    assert emb.status_code == 200
+    assert emb.json()["data"]["dimensions"] == 128
+
+    search_res = client.post(
+        "/internal/ai/listings/search",
+        headers=_headers(),
+        json={
+            "query": "2BHK furnished flat Koramangala",
+            "listingType": "rent",
+            "priceMax": 25000,
+            "city": "bengaluru",
+            "limit": 5,
+        },
+    )
+    assert search_res.status_code == 200
+    assert any(hit["id"] == "lst_1" for hit in search_res.json()["data"])
+
+    scam = client.post(
+        "/internal/ml/fraud/listing-risk",
+        headers=_headers(),
+        json={
+            "title": "Cheap apartment",
+            "description": "Telegram me and send wire transfer gift card only",
+            "category": "apartments",
+            "amount": 5,
+            "knownImageHashes": ["hash123"],
+            "imageHashes": ["hash123"],
+        },
+    )
+    assert scam.status_code == 200
+    assert scam.json()["data"]["moderationStatus"] == "flagged_hidden"
+    assert "off_platform_payment_lure" in scam.json()["data"]["reasons"]
