@@ -6,6 +6,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import Navbar from "./Navbar";
 import Sidebar from "./Sidebar";
 import { ModalProvider, useModals } from "@/context/ModalContext";
+import { CallProvider } from "@/context/CallContext";
 import ComposeModal from "./ComposeModal";
 import Image from "next/image";
 import Link from "next/link";
@@ -21,6 +22,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 
     return (
         <ModalProvider>
+          <CallProvider>
             {!isAuthPage && !isShortsPage && <Navbar />}
 
             {/* Mobile Bottom Nav */}
@@ -62,6 +64,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
             {/* Minimalist Ambient Backdrop */}
             <div className="fixed inset-0 -z-10 bg-background pointer-events-none" />
             <div className="fixed top-0 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[400px] -z-10 bg-[radial-gradient(ellipse_80%_50%_at_50%_-10%,_rgba(255,255,255,0.02),_transparent)] pointer-events-none" />
+          </CallProvider>
         </ModalProvider>
     );
 }

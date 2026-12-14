@@ -58,6 +58,8 @@ export default function ProfileScreen() {
     ...(isModuleEnabled('communities') ? [{ id: 'communities', title: 'Communities', icon: 'people-outline', onPress: () => router.push('/communities' as Href) }] : []),
     ...(isModuleEnabled('business_tools') ? [{ id: 'orgs', title: 'Organizations', icon: 'business-outline', onPress: () => router.push('/orgs' as Href) }] : []),
     ...(isModuleEnabled('jobs') ? [{ id: 'jobs', title: 'Jobs Board', icon: 'briefcase-outline', onPress: () => router.push('/jobs' as Href) }] : []),
+    ...(isModuleEnabled('calls') ? [{ id: 'spaces', title: 'Audio Spaces', icon: 'radio-outline', onPress: () => router.push('/spaces' as Href) }] : []),
+    ...(isModuleEnabled('live') ? [{ id: 'live', title: 'Go Live Streams', icon: 'videocam-outline', onPress: () => router.push('/live' as Href) }] : []),
     { id: 'workspace', title: 'Workspace & Presets', icon: 'grid-outline', onPress: () => router.push('/settings' as Href) },
     { id: 'saved', title: 'Saved Posts', icon: 'bookmark-outline', onPress: () => router.push('/saved' as Href) },
     ...(user?.role === 'admin' ? [{ id: 'admin', title: 'Admin Console', icon: 'shield-outline', onPress: () => router.push('/admin' as Href) }] : []),

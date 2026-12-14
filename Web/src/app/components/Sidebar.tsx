@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import Image from "next/image";
-import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown, Users, Building2, Briefcase } from "lucide-react";
+import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown, Users, Building2, Briefcase, Radio, Video } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { safeImageSrc } from "@/lib/media";
 import apiClient, { getActiveOrgContext, setActiveOrgContext, subscribeOrgContext } from "@/lib/api";
@@ -129,6 +129,22 @@ export default function Sidebar() {
                         label="Jobs"
                         active={pathname.startsWith("/jobs")}
                         onClick={() => router.push("/jobs")}
+                    />
+                )}
+                {isModuleEnabled("calls") && (
+                    <SidebarItem
+                        icon={<Radio className="w-4 h-4" />}
+                        label="Audio Spaces"
+                        active={pathname.startsWith("/spaces")}
+                        onClick={() => router.push("/spaces")}
+                    />
+                )}
+                {isModuleEnabled("live") && (
+                    <SidebarItem
+                        icon={<Video className="w-4 h-4" />}
+                        label="Go Live"
+                        active={pathname.startsWith("/live")}
+                        onClick={() => router.push("/live")}
                     />
                 )}
 

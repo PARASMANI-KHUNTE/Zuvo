@@ -13,7 +13,7 @@ const messageSchema = new mongoose.Schema({
     },
     messageType: {
         type: String,
-        enum: ["text", "media", "voice", "system"],
+        enum: ["text", "media", "voice", "system", "call_log"],
         default: "text"
     },
     content: {
@@ -51,6 +51,13 @@ const messageSchema = new mongoose.Schema({
     systemEvent: {
         type: mongoose.Schema.Types.Mixed,
         default: null
+    },
+    callMeta: {
+        _id: false,
+        callSessionId: { type: mongoose.Schema.Types.ObjectId, ref: "CallSession", default: null },
+        callType: { type: String, enum: ["audio", "video"], default: "audio" },
+        callStatus: { type: String, enum: ["completed", "missed", "declined"], default: "completed" },
+        durationSec: { type: Number, default: 0, min: 0 }
     },
     viewOnce: {
         type: Boolean,

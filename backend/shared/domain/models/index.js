@@ -23,6 +23,8 @@ const JobPosting = require("./JobPosting");
 const JobApplication = require("./JobApplication");
 const SkillEndorsement = require("./SkillEndorsement");
 const Recommendation = require("./Recommendation");
+const CallSession = require("./CallSession");
+const LiveStream = require("./LiveStream");
 
 module.exports = {
     User: () => User,
@@ -48,5 +50,7 @@ module.exports = {
     JobPosting: () => JobPosting,
     JobApplication: () => JobApplication,
     SkillEndorsement: () => SkillEndorsement,
-    Recommendation: () => Recommendation
+    Recommendation: () => Recommendation,
+    CallSession: () => CallSession,
+    LiveStream: () => LiveStream
 };

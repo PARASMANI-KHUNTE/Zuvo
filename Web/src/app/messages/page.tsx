@@ -8,6 +8,7 @@ import {
 import { useChat, Message } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { useCall } from "@/context/CallContext";
 import { useRouter, useSearchParams } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
@@ -25,6 +26,7 @@ import ModuleGuard from "@/app/components/ModuleGuard";
 
 function MessagesContent() {
     const { user } = useAuth();
+    const { startCall } = useCall();
     const { isModuleEnabled } = useWorkspace();
     const callsEnabled = isModuleEnabled("calls");
     const voiceNotesEnabled = isModuleEnabled("voice_notes");
@@ -453,8 +455,14 @@ function MessagesContent() {
                                 </button>
                                 {callsEnabled && (
                                     <>
-                                        <Phone className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Calling module active — WebRTC engine launches in Phase 4", "info")} />
-                                        <Video className="w-4 h-4 cursor-pointer hover:text-white transition-colors" onClick={() => toast("Video calling module active — WebRTC engine launches in Phase 4", "info")} />
+                                        <Phone
+                                            className="w-4 h-4 cursor-pointer hover:text-white transition-colors"
+                                            onClick={() => activeChat && startCall(activeChat._id, "audio", activeChat.groupName || getOtherParticipant(activeChat.participants)?.name || "Voice Call")}
+                                        />
+                                        <Video
+                                            className="w-4 h-4 cursor-pointer hover:text-white transition-colors"
+                                            onClick={() => activeChat && startCall(activeChat._id, "video", activeChat.groupName || getOtherParticipant(activeChat.participants)?.name || "Video Call")}
+                                        />
                                     </>
                                 )}
                                 <button
