@@ -1,8 +1,9 @@
 "use client";
 import React, { useState, useRef } from "react";
-import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye, BarChart2, MessageSquarePlus, FileText, Zap } from "lucide-react";
+import { Image as ImageIcon, Loader2, X, Plus, Sparkles, Eye, BarChart2, MessageSquarePlus, FileText, Zap, Building2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import apiClient, { getActiveOrgContext } from "@/lib/api";
+import apiClient from "@/lib/api";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import Image from "next/image";
@@ -23,6 +24,7 @@ const SUGGESTED_TAGS = ["tech", "engineering", "ai", "design", "thoughts", "code
 export default function CreatePost({ onSuccess, initialExpanded = false, onCancel, compactHeader = false, communityId, communityFlairs = [] }: CreatePostProps) {
     const { user } = useAuth();
     const { toast } = useToast();
+    const actingOrg = useActingOrg();
     const [isExpanded, setIsExpanded] = useState(initialExpanded);
     const [postType, setPostType] = useState<"micro" | "thread" | "poll" | "article">("micro");
     const [postFlair, setPostFlair] = useState("");
@@ -187,32 +189,45 @@ export default function CreatePost({ onSuccess, initialExpanded = false, onCance
         await submitWithStatus("published");
     };
 
-    const userAvatar = safeImageSrc(user?.avatar, "https://api.dicebear.com/7.x/avataaars/svg?seed=me");
+    const userAvatar = safeImageSrc(
+        actingOrg.orgId && actingOrg.logo ? actingOrg.logo : user?.avatar,
+        "https://api.dicebear.com/7.x/avataaars/svg?seed=me"
+    );
 
     const cardClass = compactHeader
         ? "p-1"
-        : "bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] hover:border-white/[0.14] rounded-xl p-4 transition-all";
+        : `bg-[#111113]/80 backdrop-blur-xl border rounded-xl p-4 transition-all ${actingOrg.orgId ? "border-sky-500/35 hover:border-sky-400/50" : "border-white/[0.08] hover:border-white/[0.14]"}`;
 
     return (
         <div className={cardClass}>
             {!isExpanded ? (
                 <div onClick={() => setIsExpanded(true)} className="flex items-center gap-3 cursor-text">
-                    <div className="w-8 h-8 rounded-full bg-zinc-800 border border-white/10 flex-shrink-0 overflow-hidden relative">
-                        <Image src={userAvatar} alt="user" fill unoptimized className="object-cover" />
+                    <div className={`w-8 h-8 rounded-full bg-zinc-800 border flex-shrink-0 overflow-hidden relative flex items-center justify-center ${actingOrg.orgId ? "border-sky-400/60" : "border-white/10"}`}>
+                        {actingOrg.orgId && !actingOrg.logo ? (
+                            <Building2 className="w-4 h-4 text-sky-300" />
+                        ) : (
+                            <Image src={userAvatar} alt="user" fill unoptimized className="object-cover" />
+                        )}
                     </div>
-                    <div className="w-full bg-zinc-900/60 border border-white/[0.06] rounded-lg px-4 py-2 text-zinc-500 text-xs hover:border-white/[0.12] transition-colors">
-                        Share an update, insight, or note...
+                    <div className="w-full bg-zinc-900/60 border border-white/[0.06] rounded-lg px-4 py-2 text-zinc-400 text-xs hover:border-white/[0.12] transition-colors">
+                        {actingOrg.orgId
+                            ? `Post an update as ${actingOrg.orgName}...`
+                            : "Share an update, insight, or note..."}
                     </div>
                 </div>
             ) : (
                 <form onSubmit={handleSubmit} className="space-y-3.5 pt-1">
                     <div className="flex items-center justify-between gap-2 flex-wrap px-0.5">
                         <div className="flex items-center gap-2">
-                            <div className="w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border border-white/10 relative">
-                                <Image src={userAvatar} alt="avatar" fill unoptimized className="object-cover" />
+                            <div className={`w-5 h-5 rounded-full overflow-hidden bg-zinc-800 border relative flex items-center justify-center ${actingOrg.orgId ? "border-sky-400/60" : "border-white/10"}`}>
+                                {actingOrg.orgId && !actingOrg.logo ? (
+                                    <Building2 className="w-3 h-3 text-sky-300" />
+                                ) : (
+                                    <Image src={userAvatar} alt="avatar" fill unoptimized className="object-cover" />
+                                )}
                             </div>
-                            <span className="text-xs font-medium text-zinc-400">
-                                {getActiveOrgContext().orgId ? `${getActiveOrgContext().orgName} (Org)` : user?.name}
+                            <span className={`text-xs font-medium ${actingOrg.orgId ? "text-sky-300" : "text-zinc-400"}`}>
+                                {actingOrg.orgId ? `${actingOrg.orgName} (Organization)` : user?.name}
                             </span>
                             {communityId && communityFlairs.length > 0 && (
                                 <select

@@ -2,7 +2,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Building2, Shield, Users, Briefcase, Loader2, UserPlus, Trash2, Check } from "lucide-react";
-import apiClient, { getActiveOrgContext, setActiveOrgContext } from "@/lib/api";
+import apiClient, { setActiveOrgContext } from "@/lib/api";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import { useToast } from "@/context/ToastContext";
 import PostCard from "@/app/components/PostCard";
 import { safeFormatDate } from "@/lib/date";
@@ -55,9 +56,10 @@ export default function OrgDetailPage() {
         loadOrg();
     }, [loadOrg]);
 
+    const actingOrg = useActingOrg();
     const canManageRoles = ["OWNER", "ADMIN"].includes(org?.viewerRole);
     const canManageJobs = ["OWNER", "ADMIN", "RECRUITER"].includes(org?.viewerRole);
-    const isActing = org && getActiveOrgContext().orgId === org._id;
+    const isActing = Boolean(org && actingOrg.orgId === org._id);
 
     const handleInvite = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -159,9 +161,12 @@ export default function OrgDetailPage() {
                             <button
                                 type="button"
                                 onClick={() => {
-                                    setActiveOrgContext(isActing ? null : org._id, isActing ? null : org.name);
+                                    setActiveOrgContext(
+                                        isActing ? null : org._id,
+                                        isActing ? null : org.name,
+                                        isActing ? undefined : { slug: org.slug, role: org.viewerRole, logo: org.logo }
+                                    );
                                     toast(isActing ? "Switched to Personal" : `Acting as ${org.name}`, "info");
-                                    router.refresh();
                                 }}
                                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 border ${
                                     isActing

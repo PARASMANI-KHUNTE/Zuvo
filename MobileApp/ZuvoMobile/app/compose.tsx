@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import api from '../utils/api';
+import { ActingOrgBanner } from '../components/ActingOrgBanner';
 import Markdown from '../components/markdown';
 import { ZuvoTheme } from '@/constants/theme';
 
@@ -228,6 +229,7 @@ export default function ComposeScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+        <ActingOrgBanner />
         {pickedAssets.map((asset, idx) => {
           const isVideo = asset.type === 'video' || (asset.mimeType || '').startsWith('video/');
           return (

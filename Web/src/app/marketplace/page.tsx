@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import ModuleGuard from "@/app/components/ModuleGuard";
 
 export default function MarketplacePage() {
     const router = useRouter();
     const { user } = useAuth();
     const { toast } = useToast();
+    const actingOrg = useActingOrg();
 
     const [listings, setListings] = useState<any[]>([]);
     const [listingType, setListingType] = useState<"" | "sell" | "rent" | "service">("");
@@ -138,7 +140,14 @@ export default function MarketplacePage() {
 
                 {createOpen && (
                     <form onSubmit={handleCreateListing} className="bg-[#111113]/90 border border-white/[0.12] rounded-xl p-5 space-y-3">
-                        <h2 className="text-sm font-semibold text-white">Create Marketplace Listing</h2>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <h2 className="text-sm font-semibold text-white">Create Marketplace Listing</h2>
+                            {actingOrg.orgId && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/35 text-sky-300 text-[11px] font-semibold">
+                                    Publishing as {actingOrg.orgName}
+                                </span>
+                            )}
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <select
                                 value={form.listingType}

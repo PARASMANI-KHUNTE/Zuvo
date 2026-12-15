@@ -1,13 +1,14 @@
 "use client";
 import React, { useState } from "react";
 import Image from "next/image";
-import { Search, Bell, MessageSquare, Loader2, Shield } from "lucide-react";
+import { Search, Bell, MessageSquare, Loader2, Shield, Building2 } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useSocket } from "@/context/SocketContext";
 import { useToast } from "@/context/ToastContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import { motion, useAnimation } from "framer-motion";
 import Link from "next/link";
 import apiClient from "@/lib/api";
@@ -20,6 +21,7 @@ export default function Navbar() {
     const { socket } = useSocket();
     const { toast } = useToast();
     const { isModuleEnabled } = useWorkspace();
+    const actingOrg = useActingOrg();
     const [unread, setUnread] = useState(0);
     const controls = useAnimation();
     const searchInputRef = React.useRef<HTMLInputElement>(null);
@@ -99,7 +101,7 @@ export default function Navbar() {
     const userAvatar = safeImageSrc(user?.avatar, fallbackAvatar);
 
     return (
-        <header className="fixed top-0 left-0 right-0 z-50 bg-[#09090b]/80 backdrop-blur-xl border-b border-white/[0.08]">
+        <header className={`fixed top-0 left-0 right-0 z-50 bg-[#09090b]/85 backdrop-blur-xl border-b transition-colors ${actingOrg.orgId ? "border-sky-500/40" : "border-white/[0.08]"}`}>
             <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
                 {/* Logo */}
                 <Link href="/" className="flex items-center gap-2.5 group">
@@ -170,14 +172,29 @@ export default function Navbar() {
 
                             <div className="h-4 w-[1px] bg-white/[0.1] mx-1" />
 
+                            {actingOrg.orgId && (
+                                <Link
+                                    href={actingOrg.slug ? `/orgs/${actingOrg.slug}` : "/orgs"}
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-sky-300 text-[11px] font-semibold hover:bg-sky-500/25 transition-colors max-w-[160px]"
+                                    title={`Acting as ${actingOrg.orgName}`}
+                                >
+                                    <Building2 className="w-3 h-3 flex-shrink-0" />
+                                    <span className="truncate">{actingOrg.orgName}</span>
+                                </Link>
+                            )}
+
                             <Link
-                                href={`/profile/${user?.username}`}
+                                href={actingOrg.orgId ? (actingOrg.slug ? `/orgs/${actingOrg.slug}` : "/orgs") : `/profile/${user?.username}`}
                                 className="flex items-center gap-2 p-1 rounded-full hover:bg-white/[0.06] transition-colors"
-                                title="My Profile"
-                                aria-label="My Profile"
+                                title={actingOrg.orgId ? `Acting as ${actingOrg.orgName}` : "My Profile"}
+                                aria-label={actingOrg.orgId ? `Acting as ${actingOrg.orgName}` : "My Profile"}
                             >
-                                <div className="w-7 h-7 rounded-full bg-zinc-800 border border-white/10 overflow-hidden relative">
-                                    <Image src={userAvatar} alt="profile" fill unoptimized className="object-cover" />
+                                <div className={`w-7 h-7 rounded-full bg-zinc-800 border overflow-hidden relative flex items-center justify-center ${actingOrg.orgId ? "border-sky-400 ring-2 ring-sky-500/30" : "border-white/10"}`}>
+                                    {actingOrg.orgId && !actingOrg.logo ? (
+                                        <Building2 className="w-3.5 h-3.5 text-sky-300" />
+                                    ) : (
+                                        <Image src={actingOrg.orgId && actingOrg.logo ? safeImageSrc(actingOrg.logo, userAvatar) : userAvatar} alt="profile" fill unoptimized className="object-cover" />
+                                    )}
                                 </div>
                             </Link>
                         </>
