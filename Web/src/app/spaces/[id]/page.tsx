@@ -95,9 +95,13 @@ export default function SpaceRoomPage() {
     };
 
     const handlePromote = async (targetUserId: string, action: "promote" | "demote") => {
-        await apiClient.patch(`/spaces/${id}/speakers/${targetUserId}`, { action });
-        toast(action === "promote" ? "Speaker added to stage" : "Moved to listeners", "success");
-        joinAudioRoom();
+        try {
+            await apiClient.patch(`/spaces/${id}/speakers/${targetUserId}`, { action });
+            toast(action === "promote" ? "Speaker added to stage" : "Moved to listeners", "success");
+            joinAudioRoom();
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to update speaker role", "error");
+        }
     };
 
     const handleToggleMic = async () => {

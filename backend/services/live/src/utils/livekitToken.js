@@ -91,7 +91,7 @@ async function triggerHlsEgress(roomName, streamId, env = process.env) {
     const cfg = getLiveKitConfig(env);
     const defaultHls = `${cfg.hlsBaseUrl.replace(/\/$/, "")}/hls/${roomName}/index.m3u8`;
     if (env.LIVEKIT_EGRESS_ENABLED !== "true") {
-        return { egressId: `local-${streamId}`, hlsUrl: defaultHls };
+        return { egressId: `local-${streamId}`, hlsUrl: "" };
     }
     try {
         const httpBase = cfg.internalUrl.replace(/^ws:/i, "http:").replace(/^wss:/i, "https:").replace(/\/$/, "");
@@ -117,7 +117,7 @@ async function triggerHlsEgress(roomName, streamId, env = process.env) {
             hlsUrl: defaultHls,
         };
     } catch {
-        return { egressId: "", hlsUrl: defaultHls };
+        return { egressId: "", hlsUrl: "" };
     }
 }
 
