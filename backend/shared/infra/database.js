@@ -1,15 +1,31 @@
 const mongoose = require("mongoose");
 const logger = require("./logger");
 
+function resolveMongoUri(rawUri, dbName = "zuvo") {
+    const uri = String(rawUri || "mongodb://localhost:27017").trim();
+    const cleanDb = String(dbName || "zuvo").trim();
+    try {
+        const parsed = new URL(uri);
+        const pathPart = parsed.pathname.replace(/^\/+|\/+$/g, "");
+        if (!pathPart) {
+            parsed.pathname = `/${cleanDb}`;
+            return parsed.toString();
+        }
+        return uri;
+    } catch {
+        const stripped = uri.split("?")[0];
+        const hasPathDb = /^mongodb(\+srv)?:\/\/[^/]+\/[^/?]+/i.test(stripped);
+        if (hasPathDb || stripped.includes("?")) return uri;
+        return uri.endsWith("/") ? `${uri}${cleanDb}` : `${uri}/${cleanDb}`;
+    }
+}
+
 const connectDB = async () => {
     try {
         const uri = (process.env.MONGODB_URI || process.env.MONGO_URI || "mongodb://localhost:27017").trim();
         const dbName = (process.env.DB_NAME || "zuvo").trim();
 
-        let mongoURI = uri;
-        if (!uri.includes(dbName) && !uri.split('/').pop().includes('?')) {
-            mongoURI = uri.endsWith('/') ? `${uri}${dbName}` : `${uri}/${dbName}`;
-        }
+        const mongoURI = resolveMongoUri(uri, dbName);
 
         await mongoose.connect(mongoURI, {
             maxPoolSize: 10,
@@ -32,4 +48,5 @@ const connectDB = async () => {
 };
 
 module.exports = connectDB;
+module.exports.resolveMongoUri = resolveMongoUri;
 
