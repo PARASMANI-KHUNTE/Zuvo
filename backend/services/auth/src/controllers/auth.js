@@ -1,7 +1,6 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { asyncHandler, MessageBus, logger, models, audit, workspaceManifest } = require("@zuvo/shared");
-const { escapeRegex } = require("../../../shared/utils/regex");
+const { asyncHandler, MessageBus, logger, models, audit, workspaceManifest, escapeRegex } = require("@zuvo/shared");
 const { evaluateAuthRisk } = require("../utils/fraudRisk");
 const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
 const User = models.User();

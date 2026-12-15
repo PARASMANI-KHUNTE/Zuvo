@@ -34,6 +34,7 @@ const workspaceManifest = require("./domain/workspaceManifest");
 const chatThemes = require("./domain/chatThemes");
 const richPosts = require("./domain/richPosts");
 const contextAuth = require("./domain/contextAuth");
+const { escapeRegex } = require("./utils/regex");
 
 module.exports = {
     // Infra
@@ -75,5 +76,6 @@ module.exports = {
     workspaceManifest,
     chatThemes,
     richPosts,
-    contextAuth
+    contextAuth,
+    escapeRegex
 };
