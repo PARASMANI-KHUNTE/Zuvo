@@ -52,18 +52,42 @@ const emitTokenRefreshed = (token: string) => {
   tokenRefreshListeners.forEach((listener) => listener(token));
 };
 
-let activeOrgId: string | null = null;
-let activeOrgName: string | null = null;
+export interface ActiveOrgContextState {
+  orgId: string | null;
+  orgName: string | null;
+  slug: string | null;
+  role: string | null;
+  logo: string | null;
+}
+
+let activeOrgState: ActiveOrgContextState = {
+  orgId: null,
+  orgName: null,
+  slug: null,
+  role: null,
+  logo: null,
+};
 const orgListeners = new Set<() => void>();
 
-export function setActiveOrgContext(orgId: string | null, orgName: string | null = null) {
-  activeOrgId = orgId || null;
-  activeOrgName = orgId ? orgName || 'Organization' : null;
+export function setActiveOrgContext(
+  orgId: string | null,
+  orgName: string | null = null,
+  meta?: { slug?: string | null; role?: string | null; logo?: string | null }
+) {
+  activeOrgState = orgId
+    ? {
+        orgId: String(orgId),
+        orgName: orgName || 'Organization',
+        slug: meta?.slug || null,
+        role: meta?.role || null,
+        logo: meta?.logo || null,
+      }
+    : { orgId: null, orgName: null, slug: null, role: null, logo: null };
   orgListeners.forEach((cb) => cb());
 }
 
-export function getActiveOrgContext() {
-  return { orgId: activeOrgId, orgName: activeOrgName };
+export function getActiveOrgContext(): ActiveOrgContextState {
+  return activeOrgState;
 }
 
 export function subscribeOrgContext(cb: () => void) {
@@ -79,8 +103,8 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
-    if (activeOrgId) {
-      config.headers['X-Act-As-Org'] = activeOrgId;
+    if (activeOrgState.orgId) {
+      config.headers['X-Act-As-Org'] = activeOrgState.orgId;
     } else if (config.headers && 'X-Act-As-Org' in config.headers) {
       delete config.headers['X-Act-As-Org'];
     }

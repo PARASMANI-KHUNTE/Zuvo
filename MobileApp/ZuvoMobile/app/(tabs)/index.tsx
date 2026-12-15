@@ -14,6 +14,7 @@ import { ZuvoTheme } from '@/constants/theme';
 import { FeedPostCard, FeedPostItem } from '../../components/FeedPostCard';
 import { SkeletonLoader } from '../../components/SkeletonLoader';
 import { StoryBar } from '../../components/StoryBar';
+import { ActingOrgBanner } from '../../components/ActingOrgBanner';
 
 const { width } = Dimensions.get('window');
 
@@ -162,6 +163,8 @@ export default function HomeScreen() {
           )}
         </TouchableOpacity>
       </View>
+
+      <ActingOrgBanner />
 
       <FlatList
         data={!showFeed || loading || error ? [] : feed}

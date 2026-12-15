@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import ModuleGuard from "@/app/components/ModuleGuard";
 
 export default function LiveStreamsDirectoryPage() {
     const router = useRouter();
     const { user } = useAuth();
     const { toast } = useToast();
+    const actingOrg = useActingOrg();
 
     const [streams, setStreams] = useState<any[]>([]);
     const [tab, setTab] = useState<"live" | "ended">("live");
@@ -43,7 +45,12 @@ export default function LiveStreamsDirectoryPage() {
         if (!title.trim()) return;
         setStarting(true);
         try {
-            const res = await apiClient.post("/streams", { title: title.trim(), category, slowModeSec });
+            const res = await apiClient.post("/streams", {
+                title: title.trim(),
+                category,
+                slowModeSec,
+                ...(actingOrg.orgId ? { organizationId: actingOrg.orgId } : {}),
+            });
             const streamId = res.data?.data?.stream?._id;
             if (streamId) {
                 toast("Stream broadcast studio live!", "success");
@@ -98,7 +105,14 @@ export default function LiveStreamsDirectoryPage() {
 
                 {goLiveOpen && (
                     <form onSubmit={handleGoLive} className="bg-[#111113]/90 border border-rose-500/30 rounded-xl p-5 space-y-3">
-                        <h2 className="text-sm font-semibold text-white">Configure Broadcast</h2>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <h2 className="text-sm font-semibold text-white">Configure Broadcast</h2>
+                            {actingOrg.orgId && (
+                                <span className="px-2.5 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/35 text-sky-300 text-[11px] font-semibold">
+                                    Broadcasting as {actingOrg.orgName}
+                                </span>
+                            )}
+                        </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <input
                                 required

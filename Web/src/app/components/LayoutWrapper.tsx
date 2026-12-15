@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import Navbar from "./Navbar";
 import Sidebar from "./Sidebar";
+import ActingOrgBanner from "./ActingOrgBanner";
 import { ModalProvider, useModals } from "@/context/ModalContext";
 import { CallProvider } from "@/context/CallContext";
 import ComposeModal from "./ComposeModal";
@@ -51,6 +52,7 @@ export default function LayoutWrapper({ children }: { children: React.ReactNode 
 
                             {/* Main Content Area */}
                             <main className="flex-1 min-w-0 max-w-full">
+                                {!loading && isAuthenticated && <ActingOrgBanner />}
                                 {children}
                             </main>
                         </div>

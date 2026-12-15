@@ -14,7 +14,8 @@ import { Href, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import api, { getActiveOrgContext, setActiveOrgContext } from '../utils/api';
+import api, { setActiveOrgContext, subscribeOrgContext, getActiveOrgContext } from '../utils/api';
+import { ActingOrgBanner } from '../components/ActingOrgBanner';
 import { ZuvoTheme } from '@/constants/theme';
 import { useZuvoTheme } from '@/context/ThemeContext';
 
@@ -48,7 +49,9 @@ export default function OrgsScreen() {
   };
 
   useEffect(() => {
+    const unsub = subscribeOrgContext(() => setActingOrgId(getActiveOrgContext().orgId));
     loadData();
+    return unsub;
   }, []);
 
   const handleCreate = async () => {
@@ -72,8 +75,11 @@ export default function OrgsScreen() {
 
   const toggleActAs = (org: any) => {
     const nextId = actingOrgId === org._id ? null : org._id;
-    setActiveOrgContext(nextId, nextId ? org.name : null);
-    setActingOrgId(nextId);
+    setActiveOrgContext(
+      nextId,
+      nextId ? org.name : null,
+      nextId ? { slug: org.slug, role: org.viewerRole, logo: org.logo } : undefined
+    );
   };
 
   return (
@@ -90,6 +96,7 @@ export default function OrgsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        <ActingOrgBanner />
         {myOrgs.length > 0 ? (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>YOUR ORGANIZATIONS</Text>

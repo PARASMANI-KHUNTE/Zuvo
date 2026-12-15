@@ -126,7 +126,7 @@ export default function ProfileScreen() {
                 return (
                   <TouchableOpacity
                     key={org._id}
-                    onPress={() => setActiveOrgContext(org._id, org.name)}
+                    onPress={() => setActiveOrgContext(org._id, org.name, { slug: org.slug, role: org.viewerRole, logo: org.logo })}
                     style={{
                       paddingHorizontal: 12,
                       paddingVertical: 8,

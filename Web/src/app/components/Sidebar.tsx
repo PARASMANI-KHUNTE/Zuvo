@@ -4,7 +4,8 @@ import Image from "next/image";
 import { Home, Compass, Bell, MessageSquare, Settings, LogOut, User, Plus, Bookmark, LayoutGrid, Check, ChevronDown, Users, Building2, Briefcase, Radio, Video, ShoppingBag } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { safeImageSrc } from "@/lib/media";
-import apiClient, { getActiveOrgContext, setActiveOrgContext, subscribeOrgContext } from "@/lib/api";
+import apiClient, { setActiveOrgContext } from "@/lib/api";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import { useAuth } from "@/context/AuthContext";
 import { useModals } from "@/context/ModalContext";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -19,10 +20,9 @@ export default function Sidebar() {
     const { toast } = useToast();
     const [presetOpen, setPresetOpen] = useState(false);
     const [myOrgs, setMyOrgs] = useState<any[]>([]);
-    const [actingOrg, setActingOrg] = useState<{ orgId: string | null; orgName: string | null }>(() => getActiveOrgContext());
+    const actingOrg = useActingOrg();
 
     useEffect(() => {
-        const unsub = subscribeOrgContext(() => setActingOrg(getActiveOrgContext()));
         if (user) {
             apiClient.get("/orgs/mine")
                 .then((res) => setMyOrgs(Array.isArray(res.data?.data) ? res.data.data : []))
@@ -30,7 +30,6 @@ export default function Sidebar() {
         } else {
             setMyOrgs([]);
         }
-        return unsub;
     }, [user]);
 
     const activePreset =
@@ -171,19 +170,30 @@ export default function Sidebar() {
 
             {/* Quick Preset Switcher + Act-As Identity Switcher */}
             {myOrgs.length > 0 && (
-                <div className="bg-[#111113]/80 backdrop-blur-xl border border-white/[0.08] rounded-xl p-2 space-y-1">
-                    <label className="block px-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                        Acting As
-                    </label>
+                <div className={`backdrop-blur-xl rounded-xl p-2.5 space-y-1.5 border transition-colors ${actingOrg.orgId ? "bg-sky-950/35 border-sky-500/40" : "bg-[#111113]/80 border-white/[0.08]"}`}>
+                    <div className="flex items-center justify-between px-1">
+                        <label className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Acting As
+                        </label>
+                        {actingOrg.orgId && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[9px] font-bold uppercase">
+                                Org Mode
+                            </span>
+                        )}
+                    </div>
                     <select
                         value={actingOrg.orgId || ""}
                         onChange={(e) => {
                             const nextId = e.target.value || null;
                             const found = myOrgs.find((o) => o._id === nextId);
-                            setActiveOrgContext(nextId, found?.name || null);
+                            setActiveOrgContext(
+                                nextId,
+                                found?.name || null,
+                                found ? { slug: found.slug, role: found.viewerRole, logo: found.logo } : undefined
+                            );
                             toast(found ? `Now acting as ${found.name}` : "Switched to Personal identity", "info");
                         }}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.08] text-xs text-white focus:outline-none"
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-white/[0.1] text-xs text-white focus:outline-none"
                     >
                         <option value="">Personal (@{user?.username || "me"})</option>
                         {myOrgs.map((org) => (
@@ -192,6 +202,15 @@ export default function Sidebar() {
                             </option>
                         ))}
                     </select>
+                    {actingOrg.orgId && actingOrg.slug && (
+                        <button
+                            type="button"
+                            onClick={() => router.push(`/orgs/${actingOrg.slug}`)}
+                            className="w-full text-left px-1.5 py-1 rounded text-[11px] text-sky-300 hover:bg-sky-500/15 font-medium truncate"
+                        >
+                            Open {actingOrg.orgName} Studio &rarr;
+                        </button>
+                    )}
                 </div>
             )}
 

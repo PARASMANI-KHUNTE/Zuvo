@@ -2,7 +2,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Building2, Plus, Loader2, Shield, ArrowRight, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
-import apiClient, { getActiveOrgContext, setActiveOrgContext } from "@/lib/api";
+import apiClient, { setActiveOrgContext } from "@/lib/api";
+import { useActingOrg } from "@/hooks/useActingOrg";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import ModuleGuard from "@/app/components/ModuleGuard";
@@ -16,7 +17,8 @@ export default function OrgsPage() {
     const [myOrgs, setMyOrgs] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState("");
-    const [actingOrgId, setActingOrgId] = useState<string | null>(() => getActiveOrgContext().orgId);
+    const actingOrg = useActingOrg();
+    const actingOrgId = actingOrg.orgId;
     const [createOpen, setCreateOpen] = useState(false);
     const [creating, setCreating] = useState(false);
     const [form, setForm] = useState({ name: "", tagline: "", industry: "", location: "", size: "11-50", website: "" });
@@ -60,8 +62,11 @@ export default function OrgsPage() {
 
     const toggleActAs = (org: any) => {
         const nextId = actingOrgId === org._id ? null : org._id;
-        setActiveOrgContext(nextId, nextId ? org.name : null);
-        setActingOrgId(nextId);
+        setActiveOrgContext(
+            nextId,
+            nextId ? org.name : null,
+            nextId ? { slug: org.slug, role: org.viewerRole, logo: org.logo } : undefined
+        );
         toast(nextId ? `Acting as ${org.name}` : "Switched back to Personal profile", "info");
     };
 
