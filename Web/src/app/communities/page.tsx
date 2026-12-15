@@ -24,6 +24,9 @@ export default function CommunitiesPage() {
         try {
             const res = await apiClient.get(`/communities${query ? `?q=${encodeURIComponent(query)}` : ""}`);
             setCommunities(res.data?.data || []);
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to load communities", "error");
+            setCommunities([]);
         } finally {
             setLoading(false);
         }

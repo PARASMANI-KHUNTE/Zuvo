@@ -53,10 +53,13 @@ export default function MarketplacePage() {
             }
             const res = await apiClient.get(`/marketplace?${params.toString()}`);
             setListings(res.data?.data || []);
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to load marketplace listings", "error");
+            setListings([]);
         } finally {
             setLoading(false);
         }
-    }, [listingType, q, category, maxPrice, coords, radiusKm]);
+    }, [listingType, q, category, maxPrice, coords, radiusKm, toast]);
 
     useEffect(() => {
         loadListings();

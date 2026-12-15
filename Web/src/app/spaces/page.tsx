@@ -24,10 +24,13 @@ export default function SpacesPage() {
         try {
             const res = await apiClient.get("/spaces");
             setSpaces(res.data?.data || []);
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to load audio spaces", "error");
+            setSpaces([]);
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [toast]);
 
     useEffect(() => {
         loadSpaces();

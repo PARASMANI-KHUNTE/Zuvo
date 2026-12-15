@@ -30,6 +30,7 @@ export default function LiveStreamRoomPage() {
     const mediaStageRef = useRef<HTMLDivElement>(null);
     const videoElRef = useRef<HTMLVideoElement>(null);
     const roomRef = useRef<Room | null>(null);
+    const hlsRef = useRef<Hls | null>(null);
 
     const viewerId = (user?._id || user?.id || "").toString();
 
@@ -73,12 +74,27 @@ export default function LiveStreamRoomPage() {
                 }
             }
 
-            // HLS playback fallback for ended VOD or CDN stream
-            const hlsSource = data.stream?.recordingUrl || data.stream?.hlsUrl;
-            if (hlsSource && videoElRef.current && Hls.isSupported() && hlsSource.endsWith(".m3u8")) {
-                const hls = new Hls();
-                hls.loadSource(hlsSource);
-                hls.attachMedia(videoElRef.current);
+            // HLS / VOD playback fallback for ended recordings or configured HLS egress CDN
+            const vodSource = data.stream?.recordingUrl || data.stream?.hlsUrl;
+            if (hlsRef.current) {
+                hlsRef.current.destroy();
+                hlsRef.current = null;
+            }
+            if (vodSource && videoElRef.current) {
+                if (vodSource.endsWith(".m3u8") && Hls.isSupported()) {
+                    const hls = new Hls({ enableWorker: true });
+                    hlsRef.current = hls;
+                    hls.on(Hls.Events.ERROR, (_event, errData) => {
+                        if (errData?.fatal) {
+                            hls.destroy();
+                            if (hlsRef.current === hls) hlsRef.current = null;
+                        }
+                    });
+                    hls.loadSource(vodSource);
+                    hls.attachMedia(videoElRef.current);
+                } else {
+                    videoElRef.current.src = vodSource;
+                }
             }
         } catch {
             setStream(null);
@@ -91,6 +107,8 @@ export default function LiveStreamRoomPage() {
         loadAndConnect();
         return () => {
             roomRef.current?.disconnect();
+            hlsRef.current?.destroy();
+            hlsRef.current = null;
         };
     }, [loadAndConnect]);
 
@@ -153,21 +171,33 @@ export default function LiveStreamRoomPage() {
     };
 
     const handleRequestCohost = async () => {
-        await apiClient.post(`/streams/${id}/cohost/request`);
-        toast("Co-host request sent to broadcaster", "info");
+        try {
+            await apiClient.post(`/streams/${id}/cohost/request`);
+            toast("Co-host request sent to broadcaster", "info");
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to request co-host", "error");
+        }
     };
 
     const handleApproveCohost = async (targetUserId: string) => {
-        await apiClient.post(`/streams/${id}/cohost/approve`, { userId: targetUserId, approve: true });
-        setCohostRequests((prev) => prev.filter((u) => u._id !== targetUserId));
-        toast("Co-host added to stage", "success");
+        try {
+            await apiClient.post(`/streams/${id}/cohost/approve`, { userId: targetUserId, approve: true });
+            setCohostRequests((prev) => prev.filter((u) => u._id !== targetUserId));
+            toast("Co-host added to stage", "success");
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to approve co-host", "error");
+        }
     };
 
     const handleEndStream = async () => {
-        await apiClient.post(`/streams/${id}/end`, {
-            recordingUrl: stream?.recordingUrl || stream?.hlsUrl || "",
-        });
-        router.push("/live");
+        try {
+            await apiClient.post(`/streams/${id}/end`, {
+                recordingUrl: stream?.recordingUrl || stream?.hlsUrl || "",
+            });
+            router.push("/live");
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to end stream", "error");
+        }
     };
 
     if (loading) {
@@ -184,9 +214,8 @@ export default function LiveStreamRoomPage() {
                 {/* Video Stage */}
                 <div className="lg:col-span-2 space-y-4">
                     <div className="relative aspect-video bg-black rounded-2xl overflow-hidden border border-white/[0.1]">
-                        <div ref={mediaStageRef} className="absolute inset-0 flex items-center justify-center">
-                            <video ref={videoElRef} controls playsInline className="w-full h-full object-cover" />
-                        </div>
+                        <video ref={videoElRef} controls playsInline className="w-full h-full object-cover" />
+                        <div ref={mediaStageRef} className="absolute inset-0 pointer-events-none flex items-center justify-center" />
                         <div className="absolute top-3 left-3 flex items-center gap-2">
                             <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase ${stream.status === "live" ? "bg-rose-500 text-white" : "bg-zinc-800 text-zinc-200"}`}>
                                 {stream.status === "live" ? "LIVE" : "ENDED / VOD"}

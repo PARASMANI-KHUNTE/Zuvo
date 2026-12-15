@@ -26,10 +26,13 @@ export default function LiveStreamsDirectoryPage() {
         try {
             const res = await apiClient.get(`/streams?status=${tab}`);
             setStreams(res.data?.data || []);
+        } catch (err: any) {
+            toast(err.response?.data?.message || "Failed to load live streams", "error");
+            setStreams([]);
         } finally {
             setLoading(false);
         }
-    }, [tab]);
+    }, [tab, toast]);
 
     useEffect(() => {
         loadStreams();

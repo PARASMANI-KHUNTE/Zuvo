@@ -29,6 +29,7 @@ process.env.SERVICE_NAME = "gateway";
 
 const app = express();
 const server = http.createServer(app);
+server.setMaxListeners(30);
 const enableSecurityMiddleware = process.env.ENABLE_SECURITY_MIDDLEWARE === "true";
 const enableVersioning = process.env.ENABLE_VERSIONING === "true";
 const enableContractValidation = process.env.ENABLE_CONTRACT_VALIDATION === "true";
