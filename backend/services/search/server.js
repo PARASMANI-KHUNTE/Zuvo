@@ -3,8 +3,11 @@ const compression = require("compression");
 const dotenv = require("dotenv");
 const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, attachPostViewerState, attachViewerFollowStatus, HealthCheck, rateLimiter } = require("@zuvo/shared");
 const { mergeHybridResults } = require("./src/utils/hybridSearch");
+const { normalizeExplorePins, aggregateTrendingTags } = require("./src/utils/exploreDiscovery");
 const { escapeRegex } = require("../../shared/utils/regex");
 const Post = models.Post();
+const Listing = models.Listing();
+const Relationship = models.Relationship();
 
 dotenv.config();
 process.env.SERVICE_NAME = "search-service";
@@ -305,30 +308,103 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
  * @route   GET /api/v1/search/trending
  * @access  Public
  */
+app.get("/api/v1/search/explore", optionalAuth, rateLimiter(3600, 600), async (req, res, next) => {
+    try {
+        const category = String(req.query.category || "all").toLowerCase().trim();
+        const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(48, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+        const viewerId = (req.user?._id || req.user?.id || "").toString();
+
+        let excludedAuthorIds = [];
+        if (viewerId && /^[0-9a-fA-F]{24}$/.test(viewerId)) {
+            const rels = await Relationship.find({
+                $or: [
+                    { follower: viewerId, status: { $in: ["blocked", "muted"] } },
+                    { following: viewerId, status: "blocked" },
+                ],
+            }).select("follower following").lean().catch(() => []);
+            const hiddenSet = new Set();
+            for (const r of rels) {
+                const f = r.follower?.toString();
+                const t = r.following?.toString();
+                if (f && f !== viewerId) hiddenSet.add(f);
+                if (t && t !== viewerId) hiddenSet.add(t);
+            }
+            excludedAuthorIds = [...hiddenSet];
+        }
+
+        const postQuery = {
+            status: "published",
+            isDeleted: { $ne: true },
+            moderationStatus: { $ne: "flagged_hidden" },
+            $or: [{ "media.0": { $exists: true } }, { image: { $exists: true, $ne: "" } }],
+            ...(excludedAuthorIds.length > 0 ? { author: { $nin: excludedAuthorIds } } : {}),
+        };
+
+        const listingQuery = {
+            availability: "active",
+            isDeleted: { $ne: true },
+            moderationStatus: { $ne: "flagged_hidden" },
+            "media.0": { $exists: true },
+            ...(excludedAuthorIds.length > 0 ? { sellerId: { $nin: excludedAuthorIds } } : {}),
+        };
+
+        const [rawPosts, rawListings] = await Promise.all([
+            category === "marketplace"
+                ? Promise.resolve([])
+                : Post.find(postQuery)
+                    .select("title content slug tags author media image likesCount commentsCount repostsCount moderationStatus createdAt")
+                    .sort({ createdAt: -1 })
+                    .limit(120)
+                    .lean(),
+            category === "shorts"
+                ? Promise.resolve([])
+                : Listing.find(listingQuery)
+                    .select("title description category listingType pricing media location sellerId savesCount availability moderationStatus createdAt")
+                    .sort({ createdAt: -1 })
+                    .limit(40)
+                    .lean(),
+        ]);
+
+        let hydratedPosts = await attachAuthorProfiles(rawPosts, internalServices);
+        if (viewerId && hydratedPosts.length > 0) {
+            hydratedPosts = await attachPostViewerState(hydratedPosts, viewerId);
+        }
+
+        let hydratedListings = rawListings;
+        const sellerIds = [...new Set(rawListings.map((l) => l.sellerId?.toString()).filter(Boolean))];
+        if (sellerIds.length > 0) {
+            const sellerMap = await internalServices.getUsersProfiles(sellerIds).catch(() => ({}));
+            hydratedListings = rawListings.map((l) => ({
+                ...l,
+                seller: sellerMap?.[l.sellerId?.toString()] || null,
+            }));
+        }
+
+        const result = normalizeExplorePins(hydratedPosts, hydratedListings, { category, page, limit });
+        res.status(200).json({ success: true, ...result });
+    } catch (err) {
+        next(err);
+    }
+});
+
 app.get("/api/v1/search/trending", async (req, res, next) => {
     try {
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
         const trendingPosts = await Post.find({
             status: "published",
             isDeleted: { $ne: true },
             moderationStatus: { $ne: "flagged_hidden" },
-            createdAt: { $gte: sevenDaysAgo }
+            createdAt: { $gte: thirtyDaysAgo }
         })
             .sort({ likesCount: -1, createdAt: -1 })
-            .limit(5)
-            .select('tags title likesCount commentsCount')
+            .limit(40)
+            .select("tags title likesCount commentsCount createdAt")
             .lean();
 
-        // Map to simpler format for sidebars
-        const trends = trendingPosts.map(p => ({
-            id: p._id,
-            tag: (Array.isArray(p.tags) && p.tags[0]) || "General",
-            title: p.title,
-            postsCount: (p.likesCount || 0) + (p.commentsCount || 0) // Using sum as "engagement" score
-        }));
-
+        const trends = aggregateTrendingTags(trendingPosts, 10);
         res.status(200).json({ success: true, data: trends });
     } catch (err) {
         next(err);
