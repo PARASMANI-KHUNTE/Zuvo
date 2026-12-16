@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Users, Plus, Loader2, ArrowRight, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
@@ -19,7 +19,7 @@ export default function CommunitiesPage() {
     const [creating, setCreating] = useState(false);
     const [form, setForm] = useState({ name: "", description: "", category: "tech", visibility: "public", flairsText: "Discussion, Question, Showcase" });
 
-    const loadCommunities = async (query = "") => {
+    const loadCommunities = useCallback(async (query = "") => {
         setLoading(true);
         try {
             const res = await apiClient.get(`/communities${query ? `?q=${encodeURIComponent(query)}` : ""}`);
@@ -30,11 +30,11 @@ export default function CommunitiesPage() {
         } finally {
             setLoading(false);
         }
-    };
+    }, [toast]);
 
     useEffect(() => {
         loadCommunities();
-    }, [user]);
+    }, [loadCommunities, user]);
 
     const handleCreate = async (e: React.FormEvent) => {
         e.preventDefault();
