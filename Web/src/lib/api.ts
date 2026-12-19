@@ -1,6 +1,6 @@
 import axios, { InternalAxiosRequestConfig, AxiosResponse } from "axios";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api/v1";
 
 const apiClient = axios.create({
     baseURL: API_BASE_URL,
@@ -23,6 +23,13 @@ const NO_REFRESH_PATHS = [
 ];
 
 let refreshPromise: Promise<string | null> | null = null;
+let lastRefreshedUser: unknown = null;
+
+export const consumeLastRefreshedUser = (): unknown => {
+    const user = lastRefreshedUser;
+    lastRefreshedUser = null;
+    return user;
+};
 
 const makeRequestId = (): string => {
     if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -45,10 +52,15 @@ export const refreshAccessToken = (): Promise<string | null> => {
             )
             .then((res) => {
                 const token: string | null = res.data?.accessToken || null;
+                lastRefreshedUser = res.data?.user || null;
                 if (token) {
                     // AuthContext listens for this and updates its tokenRef/state,
                     // which also refreshes the socket connection.
-                    window.dispatchEvent(new CustomEvent("zuvo:token-refreshed", { detail: { accessToken: token } }));
+                    window.dispatchEvent(
+                        new CustomEvent("zuvo:token-refreshed", {
+                            detail: { accessToken: token, user: res.data?.user || null },
+                        })
+                    );
                 }
                 return token;
             })

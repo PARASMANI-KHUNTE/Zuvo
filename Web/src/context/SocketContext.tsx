@@ -5,7 +5,7 @@ import { useAuth } from "./AuthContext";
 import { useToast } from "./ToastContext";
 import { refreshAccessToken } from "@/lib/api";
 
-const SOCKET_URL = process.env.NEXT_PUBLIC_REALTIME_URL || "http://localhost:5000";
+const SOCKET_URL = process.env.NEXT_PUBLIC_REALTIME_URL || "http://127.0.0.1:5000";
 
 interface SocketContextType {
     socket: Socket | null;

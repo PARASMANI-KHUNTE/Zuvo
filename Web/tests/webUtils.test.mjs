@@ -94,4 +94,18 @@ describe("Web utility & security unit tests (#175)", () => {
             assert.ok(navSrc.includes(`href="${href}"`), `MobileNav missing ${href}`);
         }
     });
+
+    it("Web landing reload avoids blocking guest spinner and /auth/me waterfall (#192)", () => {
+        const apiSrc = fs.readFileSync(path.join(webRoot, "src/lib/api.ts"), "utf8");
+        assert.match(apiSrc, /127\.0\.0\.1:5000\/api\/v1/);
+        assert.match(apiSrc, /consumeLastRefreshedUser/);
+
+        const socketSrc = fs.readFileSync(path.join(webRoot, "src/context/SocketContext.tsx"), "utf8");
+        assert.match(socketSrc, /127\.0\.0\.1:5000/);
+
+        const authSrc = fs.readFileSync(path.join(webRoot, "src/context/AuthContext.tsx"), "utf8");
+        assert.match(authSrc, /useState\(false\)/);
+        assert.match(authSrc, /zuvo_has_session/);
+        assert.match(authSrc, /consumeLastRefreshedUser\(\)/);
+    });
 });
