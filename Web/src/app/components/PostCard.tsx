@@ -84,6 +84,13 @@ const PostCard = React.memo(function PostCard({
     const [insightsOpen, setInsightsOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
+    useEffect(() => { setLikes(initialLikes); }, [initialLikes]);
+    useEffect(() => { setIsLiked(initialIsLiked); }, [initialIsLiked]);
+    useEffect(() => { setIsSaved(initialIsSaved); }, [initialIsSaved]);
+    useEffect(() => { setReposts(initialReposts); }, [initialReposts]);
+    useEffect(() => { setPollState(initialPoll); }, [initialPoll]);
+    useEffect(() => { setVotedOptionId(initialPollVote); }, [initialPollVote]);
+
     const handlePollVote = async (e: React.MouseEvent, optionId: string) => {
         e.stopPropagation();
         if (votingPoll || votedOptionId) return;

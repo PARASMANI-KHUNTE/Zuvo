@@ -11,7 +11,7 @@ import { CallProvider } from "@/context/CallContext";
 import ComposeModal from "./ComposeModal";
 import Image from "next/image";
 import Link from "next/link";
-import { Home, Compass, Bell, User, Search, Plus, MoreHorizontal, Bookmark, MessageSquare, Settings, Shield, LogOut, X } from "lucide-react";
+import { Home, Compass, Bell, User, Search, Plus, MoreHorizontal, Bookmark, MessageSquare, Settings, Shield, LogOut, X, Users, Building2, Briefcase, ShoppingBag, Radio, Tv } from "lucide-react";
 import { safeImageSrc } from "@/lib/media";
 
 export default function LayoutWrapper({ children }: { children: React.ReactNode }) {
@@ -139,6 +139,60 @@ function MobileNav({ user, pathname, onLogout }: { user: any; pathname: string |
                                     <path d="m10 8 6 4-6 4V8Z" />
                                     <rect width="16" height="20" x="4" y="2" rx="2" ry="2" />
                                 </svg> Shorts
+                            </Link>
+                            )}
+                            {isModuleEnabled("communities") && (
+                            <Link
+                                href="/communities"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Users className="w-4 h-4 text-zinc-400" /> Communities
+                            </Link>
+                            )}
+                            {isModuleEnabled("business_tools") && (
+                            <Link
+                                href="/orgs"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Building2 className="w-4 h-4 text-zinc-400" /> Organizations
+                            </Link>
+                            )}
+                            {isModuleEnabled("jobs") && (
+                            <Link
+                                href="/jobs"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Briefcase className="w-4 h-4 text-zinc-400" /> Jobs
+                            </Link>
+                            )}
+                            {isModuleEnabled("marketplace") && (
+                            <Link
+                                href="/marketplace"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <ShoppingBag className="w-4 h-4 text-zinc-400" /> Marketplace
+                            </Link>
+                            )}
+                            {isModuleEnabled("live") && (
+                            <Link
+                                href="/live"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Tv className="w-4 h-4 text-zinc-400" /> Live
+                            </Link>
+                            )}
+                            {isModuleEnabled("calls") && (
+                            <Link
+                                href="/spaces"
+                                onClick={() => setMoreOpen(false)}
+                                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-zinc-200"
+                            >
+                                <Radio className="w-4 h-4 text-zinc-400" /> Spaces
                             </Link>
                             )}
                             <Link

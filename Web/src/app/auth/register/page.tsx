@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 
-const GOOGLE_OAUTH_URL = `${process.env.NEXT_PUBLIC_API_URL?.replace("/api/v1", "") ?? "http://localhost:5000"}/api/v1/auth/google`;
+const GOOGLE_OAUTH_URL = `${(process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api/v1").replace(/\/api\/v1\/?$/, "")}/api/v1/auth/google`;
 
 export default function RegisterPage() {
     const router = useRouter();

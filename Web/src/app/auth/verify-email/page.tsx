@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState, Suspense } from "react";
+import React, { useEffect, useRef, useState, Suspense } from "react";
 import { motion } from "framer-motion";
 import { CheckCircle2, XCircle, Loader2, ArrowRight } from "lucide-react";
 import Link from "next/link";
@@ -12,17 +12,20 @@ function VerifyEmailContent() {
 
     const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
     const [message, setMessage] = useState("");
+    const processedRef = useRef(false);
 
     useEffect(() => {
+        if (processedRef.current) return;
         if (!token) {
             setStatus("error");
             setMessage("No verification token found. Please check your email link.");
             return;
         }
+        processedRef.current = true;
 
         const verify = async () => {
             try {
-                const res = await apiClient.get(`/auth/verify-email?token=${token}`);
+                const res = await apiClient.get(`/auth/verify-email?token=${encodeURIComponent(token)}`);
                 setMessage(res.data.message || "Email verified successfully!");
                 setStatus("success");
             } catch (err: any) {

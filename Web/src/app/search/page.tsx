@@ -15,8 +15,11 @@ function SearchResults() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const query = searchParams.get("q") || "";
+    const initialType = searchParams.get("type");
     const [searchInput, setSearchInput] = useState(query);
-    const [activeTab, setActiveTab] = useState<"top" | "latest" | "people" | "media">("top");
+    const [activeTab, setActiveTab] = useState<"top" | "latest" | "people" | "media">(
+        initialType === "users" ? "people" : initialType === "media" ? "media" : initialType === "latest" ? "latest" : "top"
+    );
     const [results, setResults] = useState<{ posts: any[], users: any[] }>({ posts: [], users: [] });
     const [followMap, setFollowMap] = useState<Record<string, "following" | "requested" | "none">>({});
     const [loading, setLoading] = useState(false);

@@ -26,7 +26,7 @@ function CallbackContent() {
             console.error("OAuth Callback: Error from backend:", error);
             setStatus("error");
             setMessage("Authentication failed: " + error);
-            setTimeout(() => router.push("/auth/login?error=" + error), 2000);
+            setTimeout(() => router.push(`/auth/login?error=${encodeURIComponent(error)}`), 2000);
             return;
         }
 
@@ -54,10 +54,6 @@ function CallbackContent() {
                     setStatus("success");
                     setMessage(`Welcome back, ${userData.name || "User"}!`);
                     login(userData, activeToken as string);
-
-                    setTimeout(() => {
-                        window.location.href = userData.hasSetUsername === false ? "/auth/onboarding" : "/";
-                    }, 500);
                 } else {
                     throw new Error("Profile fetch failed");
                 }

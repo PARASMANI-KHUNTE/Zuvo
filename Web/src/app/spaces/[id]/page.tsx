@@ -71,17 +71,30 @@ export default function SpaceRoomPage() {
     useEffect(() => {
         if (!socket || !id) return;
         socket.emit("stream:join", id);
-        const reload = () => { joinAudioRoom(); };
-        socket.on("space:speaker_updated", reload);
-        socket.on("space:hand_toggled", reload);
-        socket.on("space:ended", () => {
+        const onSpeakerUpdated = () => { joinAudioRoom(); };
+        const onHandToggled = (payload: any) => {
+            if (!payload?.userId) return;
+            setSpace((prev: any) => {
+                if (!prev) return prev;
+                const current: string[] = Array.isArray(prev.handRaisedIds) ? prev.handRaisedIds.map(String) : [];
+                const next = payload.raised
+                    ? Array.from(new Set([...current, String(payload.userId)]))
+                    : current.filter((uid) => uid !== String(payload.userId));
+                return { ...prev, handRaisedIds: next };
+            });
+        };
+        const onEnded = () => {
             toast("Audio Space has ended", "info");
             router.push("/spaces");
-        });
+        };
+        socket.on("space:speaker_updated", onSpeakerUpdated);
+        socket.on("space:hand_toggled", onHandToggled);
+        socket.on("space:ended", onEnded);
         return () => {
             socket.emit("stream:leave", id);
-            socket.off("space:speaker_updated", reload);
-            socket.off("space:hand_toggled", reload);
+            socket.off("space:speaker_updated", onSpeakerUpdated);
+            socket.off("space:hand_toggled", onHandToggled);
+            socket.off("space:ended", onEnded);
         };
     }, [socket, id, joinAudioRoom, router, toast]);
 

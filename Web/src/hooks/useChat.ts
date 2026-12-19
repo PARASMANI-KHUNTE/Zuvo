@@ -110,23 +110,31 @@ export const useChat = (conversationId?: string) => {
         }
     }, [socket, isConnected, conversationId]);
 
-    // Fetch initial messages for active conversation
+    // Fetch initial messages for active conversation (with AbortController against rapid switches)
     useEffect(() => {
         if (!conversationId || !user) return;
+        const controller = new AbortController();
+        let active = true;
         const fetchMessages = async () => {
             setLoading(true);
             try {
-                const res = await apiClient.get(`/chat/messages/${conversationId}`);
-                if (res.data.success) {
+                const res = await apiClient.get(`/chat/messages/${conversationId}`, { signal: controller.signal });
+                if (active && res.data.success) {
                     setMessages(res.data.data);
                 }
-            } catch (err) {
-                console.error("Failed to fetch messages", err);
+            } catch (err: any) {
+                if (err?.code !== "ERR_CANCELED" && err?.name !== "CanceledError") {
+                    console.error("Failed to fetch messages", err);
+                }
             } finally {
-                setLoading(false);
+                if (active) setLoading(false);
             }
         };
         fetchMessages();
+        return () => {
+            active = false;
+            controller.abort();
+        };
     }, [conversationId, user]);
 
     // Socket listeners for chat-specific events
@@ -153,10 +161,15 @@ export const useChat = (conversationId?: string) => {
             fetchConversations();
         };
 
+        let typingTimeout: ReturnType<typeof setTimeout> | null = null;
         const handleTyping = ({ conversationId: incomingConvId, userId: typingUserId, isTyping: typingStatus }: { conversationId?: string, userId: string, isTyping: boolean }) => {
             if (incomingConvId && incomingConvId !== conversationId) return;
             if (typingUserId !== (user?.id || user?._id)) {
                 setIsTyping(typingStatus);
+                if (typingTimeout) clearTimeout(typingTimeout);
+                if (typingStatus) {
+                    typingTimeout = setTimeout(() => setIsTyping(false), 4000);
+                }
             }
         };
 
@@ -188,6 +201,7 @@ export const useChat = (conversationId?: string) => {
         socket.on("chat:view_once_opened", handleViewOnceOpened);
 
         return () => {
+            if (typingTimeout) clearTimeout(typingTimeout);
             socket.off("chat:message", handleNewMessage);
             socket.off("chat:typing", handleTyping);
             socket.off("chat:theme_updated", handleThemeUpdated);

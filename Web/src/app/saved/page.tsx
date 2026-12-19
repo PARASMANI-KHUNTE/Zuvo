@@ -2,6 +2,7 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { Bookmark, RefreshCw } from "lucide-react";
 import apiClient from "@/lib/api";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import PostCard from "@/app/components/PostCard";
 import PostSkeleton from "@/app/components/PostSkeleton";
@@ -76,7 +77,15 @@ export default function SavedBookmarksPage() {
                 </div>
             )}
 
-            {!error && posts.length === 0 ? (
+            {!isAuthenticated ? (
+                <div className="bg-zinc-900/40 border border-white/[0.06] rounded-2xl p-10 text-center space-y-3">
+                    <Bookmark className="w-8 h-8 text-zinc-600 mx-auto" />
+                    <p className="text-sm text-zinc-300 font-medium">Sign in to view your saved posts</p>
+                    <Link href="/auth/login" className="inline-flex btn-primary text-xs px-4 py-2">
+                        Sign In
+                    </Link>
+                </div>
+            ) : !error && posts.length === 0 ? (
                 <div className="bg-zinc-900/40 border border-white/[0.06] rounded-2xl p-10 text-center">
                     <Bookmark className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
                     <p className="text-sm text-zinc-300 font-medium">No saved posts yet</p>

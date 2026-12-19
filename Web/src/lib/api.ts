@@ -24,6 +24,13 @@ const NO_REFRESH_PATHS = [
 
 let refreshPromise: Promise<string | null> | null = null;
 
+const makeRequestId = (): string => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+    return `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+};
+
 /**
  * Exchange the httpOnly refresh cookie for a fresh access token.
  * Single-flight: concurrent 401s share one refresh request.
@@ -34,7 +41,7 @@ export const refreshAccessToken = (): Promise<string | null> => {
             .post(
                 `${API_BASE_URL}/auth/refresh-token`,
                 {},
-                { withCredentials: true, headers: { "X-Request-ID": crypto.randomUUID() } }
+                { withCredentials: true, headers: { "X-Request-ID": makeRequestId() } }
             )
             .then((res) => {
                 const token: string | null = res.data?.accessToken || null;
@@ -45,8 +52,11 @@ export const refreshAccessToken = (): Promise<string | null> => {
                 }
                 return token;
             })
-            .catch(() => {
-                window.dispatchEvent(new CustomEvent("zuvo:session-expired"));
+            .catch((err) => {
+                const status = err?.response?.status;
+                if (status === 401 || status === 403) {
+                    window.dispatchEvent(new CustomEvent("zuvo:session-expired"));
+                }
                 return null;
             })
             .finally(() => {
@@ -76,7 +86,7 @@ let activeOrgState: ActiveOrgContextState = {
 let orgHydrated = false;
 const orgListeners = new Set<() => void>();
 
-export function hydrateActiveOrgContext(): ActiveOrgContextState {
+export function hydrateActiveOrgContext(notify = true): ActiveOrgContextState {
     if (!orgHydrated && typeof window !== "undefined") {
         orgHydrated = true;
         try {
@@ -91,7 +101,9 @@ export function hydrateActiveOrgContext(): ActiveOrgContextState {
                         role: parsed.role ? String(parsed.role) : null,
                         logo: parsed.logo ? String(parsed.logo) : null,
                     };
-                    orgListeners.forEach((cb) => cb());
+                    if (notify) {
+                        orgListeners.forEach((cb) => cb());
+                    }
                 }
             }
         } catch {
@@ -142,14 +154,20 @@ export function subscribeOrgContext(cb: () => void) {
 
 // Request Interceptor for Correlation ID + X-Act-As-Org
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-    hydrateActiveOrgContext();
-    const requestId = crypto.randomUUID();
+    hydrateActiveOrgContext(false);
+    const requestId = makeRequestId();
     if (config.headers) {
         config.headers["X-Request-ID"] = requestId;
-        if (activeOrgState.orgId) {
-            config.headers["X-Act-As-Org"] = activeOrgState.orgId;
-        } else {
-            delete config.headers["X-Act-As-Org"];
+        const hasExplicitOrgHeader =
+            typeof config.headers.has === "function"
+                ? config.headers.has("X-Act-As-Org")
+                : Object.prototype.hasOwnProperty.call(config.headers, "X-Act-As-Org");
+        if (!hasExplicitOrgHeader) {
+            if (activeOrgState.orgId) {
+                config.headers["X-Act-As-Org"] = activeOrgState.orgId;
+            } else {
+                delete config.headers["X-Act-As-Org"];
+            }
         }
     }
     return config;
