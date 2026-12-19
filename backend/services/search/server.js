@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, attachPostViewerState, attachViewerFollowStatus, HealthCheck, rateLimiter } = require("@zuvo/shared");
+const { models, logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, optionalAuth, internalServices, attachAuthorProfiles, attachPostViewerState, attachViewerFollowStatus, HealthCheck, rateLimiter, communityVisibility } = require("@zuvo/shared");
 const { mergeHybridResults } = require("./src/utils/hybridSearch");
 const { normalizeExplorePins, aggregateTrendingTags } = require("./src/utils/exploreDiscovery");
 const { escapeRegex } = require("../../shared/utils/regex");
@@ -114,6 +114,12 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
         let results = { posts: [], users: [] };
         let postAuthorIds = new Set();
 
+        const searchViewerId = (req.user?._id || req.user?.id || "").toString();
+        const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(searchViewerId, {
+            isAdmin: req.user?.role === "admin",
+        });
+        const communityVisibilityFilter = hiddenCommunityIds.length > 0 ? { communityId: { $nin: hiddenCommunityIds } } : {};
+
         if (type === "posts" || type === "all") {
             const parsedLimit = parseInt(limit);
             const [posts, semanticHits] = await Promise.all([
@@ -121,6 +127,7 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
                     isDeleted: { $ne: true },
                     status: "published",
                     moderationStatus: { $ne: "flagged_hidden" },
+                    ...communityVisibilityFilter,
                     $or: [
                         { title: searchRegex },
                         { content: searchRegex },
@@ -151,7 +158,8 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
                     _id: { $in: extraIds },
                     isDeleted: { $ne: true },
                     status: "published",
-                    moderationStatus: { $ne: "flagged_hidden" }
+                    moderationStatus: { $ne: "flagged_hidden" },
+                    ...communityVisibilityFilter,
                 })
                     .select("title content slug tags author media image likesCount commentsCount createdAt")
                     .lean()
@@ -250,10 +258,18 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
             return res.status(400).json({ success: false, message: "Invalid post id" });
         }
         const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 5, 1), 20);
-        const target = await Post.findById(postId).select("title content tags").lean();
+        const target = await Post.findById(postId).select("title content tags communityId").lean();
         if (!target) {
             return res.status(404).json({ success: false, message: "Post not found" });
         }
+        const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(
+            (req.user?._id || req.user?.id || "").toString(),
+            { isAdmin: req.user?.role === "admin" }
+        );
+        if (target.communityId && hiddenCommunityIds.includes(target.communityId.toString())) {
+            return res.status(404).json({ success: false, message: "Post not found" });
+        }
+        const relatedCommunityFilter = hiddenCommunityIds.length > 0 ? { communityId: { $nin: hiddenCommunityIds } } : {};
 
         const hits = await internalServices.callAiMl(
             "/internal/ai/related",
@@ -269,7 +285,8 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
                 _id: { $in: hitIds },
                 isDeleted: { $ne: true },
                 status: "published",
-                moderationStatus: { $ne: "flagged_hidden" }
+                moderationStatus: { $ne: "flagged_hidden" },
+                ...relatedCommunityFilter
             })
                 .select("title slug tags author media likesCount commentsCount createdAt")
                 .limit(limit)
@@ -280,7 +297,8 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
                 tags: { $in: target.tags },
                 isDeleted: { $ne: true },
                 status: "published",
-                moderationStatus: { $ne: "flagged_hidden" }
+                moderationStatus: { $ne: "flagged_hidden" },
+                ...relatedCommunityFilter
             })
                 .select("title slug tags author media likesCount commentsCount createdAt")
                 .sort({ createdAt: -1 })
@@ -333,12 +351,17 @@ app.get("/api/v1/search/explore", optionalAuth, rateLimiter(3600, 600), async (r
             excludedAuthorIds = [...hiddenSet];
         }
 
+        const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(viewerId, {
+            isAdmin: req.user?.role === "admin",
+        });
+
         const postQuery = {
             status: "published",
             isDeleted: { $ne: true },
             moderationStatus: { $ne: "flagged_hidden" },
             $or: [{ "media.0": { $exists: true } }, { image: { $exists: true, $ne: "" } }],
             ...(excludedAuthorIds.length > 0 ? { author: { $nin: excludedAuthorIds } } : {}),
+            ...(hiddenCommunityIds.length > 0 ? { communityId: { $nin: hiddenCommunityIds } } : {}),
         };
 
         const listingQuery = {
@@ -393,10 +416,12 @@ app.get("/api/v1/search/trending", async (req, res, next) => {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
+        const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(null);
         const trendingPosts = await Post.find({
             status: "published",
             isDeleted: { $ne: true },
             moderationStatus: { $ne: "flagged_hidden" },
+            ...(hiddenCommunityIds.length > 0 ? { communityId: { $nin: hiddenCommunityIds } } : {}),
             createdAt: { $gte: thirtyDaysAgo }
         })
             .sort({ likesCount: -1, createdAt: -1 })

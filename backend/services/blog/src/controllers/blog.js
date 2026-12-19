@@ -1,4 +1,4 @@
-const { asyncHandler, MessageBus, audit, internalServices, redisClient, richPosts, models, logger } = require("@zuvo/shared");
+const { asyncHandler, MessageBus, audit, internalServices, redisClient, richPosts, models, logger, communityVisibility } = require("@zuvo/shared");
 const { findPostByIdOrSlug } = require("../utils/findPostByIdOrSlug");
 const Post = models.Post();
 const PollVote = models.PollVote();
@@ -198,8 +198,16 @@ exports.getPosts = asyncHandler(async (req, res, next) => {
     if (req.query.organizationId && /^[0-9a-fA-F]{24}$/.test(String(req.query.organizationId))) {
         filter.organizationId = String(req.query.organizationId);
     }
+    const isAdmin = req.user?.role === "admin";
+    const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(requesterId, { isAdmin });
     if (req.query.communityId && /^[0-9a-fA-F]{24}$/.test(String(req.query.communityId))) {
-        filter.communityId = String(req.query.communityId);
+        const requestedCommunityId = String(req.query.communityId);
+        if (hiddenCommunityIds.includes(requestedCommunityId)) {
+            return res.status(403).json({ success: false, message: "Private community membership required" });
+        }
+        filter.communityId = requestedCommunityId;
+    } else if (hiddenCommunityIds.length > 0) {
+        filter.communityId = { $nin: hiddenCommunityIds };
     }
     if (rawAuthor) {
         if (!/^[0-9a-fA-F]{24}$/.test(String(rawAuthor))) {
@@ -257,6 +265,9 @@ exports.getPost = asyncHandler(async (req, res, next) => {
         (post.moderationStatus === "flagged_hidden" && !isAdmin) ||
         (post.status !== "published" && !isOwner && !isAdmin)
     ) {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    if (post.communityId && !(await communityVisibility.canAccessCommunityContent(post.communityId, requesterId, { isAdmin }))) {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
 

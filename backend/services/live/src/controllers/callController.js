@@ -93,8 +93,13 @@ exports.initiateCall = asyncHandler(async (req, res) => {
     });
 });
 
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+
 // @route POST /api/v1/calls/:id/accept
 exports.acceptCall = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid call ID" });
+    }
     const userId = (req.user._id || req.user.id).toString();
     const call = await CallSession.findById(req.params.id);
     if (!call) {
@@ -153,6 +158,9 @@ exports.acceptCall = asyncHandler(async (req, res) => {
 
 // @route POST /api/v1/calls/:id/end
 exports.endCall = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid call ID" });
+    }
     const userId = (req.user._id || req.user.id).toString();
     const reason = ["ended", "declined", "missed"].includes(req.body?.reason) ? req.body.reason : "ended";
 
@@ -265,6 +273,9 @@ exports.createSpace = asyncHandler(async (req, res) => {
 
 // @route POST /api/v1/spaces/:id/join
 exports.joinSpace = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid space ID" });
+    }
     const userId = (req.user._id || req.user.id).toString();
     const space = await LiveStream.findOne({ _id: req.params.id, kind: "audio_space" });
     if (!space || space.status !== "live") {
@@ -307,6 +318,9 @@ exports.joinSpace = asyncHandler(async (req, res) => {
 
 // @route POST /api/v1/spaces/:id/hand
 exports.toggleRaiseHand = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid space ID" });
+    }
     const userId = (req.user._id || req.user.id).toString();
     const space = await LiveStream.findOne({ _id: req.params.id, kind: "audio_space", status: "live" });
     if (!space) {
@@ -333,6 +347,9 @@ exports.toggleRaiseHand = asyncHandler(async (req, res) => {
 
 // @route PATCH /api/v1/spaces/:id/speakers/:userId
 exports.updateSpaceSpeaker = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || "")) || !OBJECT_ID_RE.test(String(req.params.userId || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid space or user ID" });
+    }
     const actorId = (req.user._id || req.user.id).toString();
     const targetUserId = String(req.params.userId);
     const { action = "promote" } = req.body || {};
@@ -368,13 +385,18 @@ exports.updateSpaceSpeaker = asyncHandler(async (req, res) => {
         targetUserId,
         action,
         canPublish: action === "promote",
+        token: targetToken,
     });
 
-    res.status(200).json({ success: true, data: { speakerIds: space.speakerIds, token: targetToken } });
+    // Deliver token strictly via target user's private socket room
+    res.status(200).json({ success: true, data: { speakerIds: space.speakerIds } });
 });
 
 // @route POST /api/v1/spaces/:id/end
 exports.endSpace = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid space ID" });
+    }
     const actorId = (req.user._id || req.user.id).toString();
     const space = await LiveStream.findOne({ _id: req.params.id, kind: "audio_space" });
     if (!space) {

@@ -1,4 +1,4 @@
-const { asyncHandler, models, audit, MessageBus, internalServices, redisClient } = require("@zuvo/shared");
+const { asyncHandler, models, audit, MessageBus, internalServices, redisClient, contextAuth, escapeRegex } = require("@zuvo/shared");
 const { createEscrowIntent } = require("../adapters/paymentAdapter");
 
 const Listing = models.Listing();
@@ -50,7 +50,8 @@ exports.listListings = asyncHandler(async (req, res) => {
         filter.category = String(req.query.category).trim().toLowerCase();
     }
     if (req.query.city) {
-        filter["location.city"] = { $regex: String(req.query.city).trim(), $options: "i" };
+        const safeCity = escapeRegex(String(req.query.city).trim().slice(0, 80));
+        filter["location.city"] = { $regex: safeCity, $options: "i" };
     }
     if (req.query.sellerId && OBJECT_ID_RE.test(String(req.query.sellerId))) {
         filter.sellerId = String(req.query.sellerId);
@@ -68,7 +69,10 @@ exports.listListings = asyncHandler(async (req, res) => {
     const lng = req.query.lng !== undefined ? Number(req.query.lng) : null;
     const radiusKm = Math.min(200, Math.max(1, Number(req.query.radiusKm) || 25));
 
-    if (lat !== null && lng !== null && !Number.isNaN(lat) && !Number.isNaN(lng)) {
+    if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return res.status(400).json({ success: false, message: "lat must be in [-90, 90] and lng must be in [-180, 180]" });
+        }
         filter.location = {
             $geoWithin: {
                 $centerSphere: [[lng, lat], radiusKm / 6378.1],
@@ -76,7 +80,7 @@ exports.listListings = asyncHandler(async (req, res) => {
         };
     }
 
-    const q = String(req.query.q || "").trim();
+    const q = String(req.query.q || "").trim().slice(0, 80);
     let semanticIds = [];
     if (q) {
         const semHits = await internalServices
@@ -94,10 +98,11 @@ exports.listListings = asyncHandler(async (req, res) => {
             )
             .catch(() => []);
         semanticIds = Array.isArray(semHits) ? semHits.map((h) => h.id).filter(Boolean) : [];
+        const safeQ = escapeRegex(q);
         const orClauses = [
-            { title: { $regex: q, $options: "i" } },
-            { description: { $regex: q, $options: "i" } },
-            { category: { $regex: q, $options: "i" } },
+            { title: { $regex: safeQ, $options: "i" } },
+            { description: { $regex: safeQ, $options: "i" } },
+            { category: { $regex: safeQ, $options: "i" } },
         ];
         if (semanticIds.length > 0) {
             const validSemantic = semanticIds.filter((id) => OBJECT_ID_RE.test(String(id)));
@@ -439,10 +444,19 @@ exports.respondToOffer = asyncHandler(async (req, res) => {
 
     const isSeller = listing.sellerId.toString() === actorId;
     const isSender = message.sender.toString() === actorId;
-    const isOrgManager = Boolean(
-        listing.organizationId &&
-            (await OrganizationMember.exists({ orgId: listing.organizationId, userId: actorId, status: "ACTIVE" }))
-    );
+    let isOrgManager = false;
+    if (listing.organizationId) {
+        const orgMember = await OrganizationMember.findOne({
+            orgId: listing.organizationId,
+            userId: actorId,
+            status: "ACTIVE",
+        })
+            .select("role permissions")
+            .lean();
+        isOrgManager = Boolean(
+            orgMember && contextAuth.hasOrgPermission(orgMember.role, orgMember.permissions, ["marketplace:manage"])
+        );
+    }
 
     if (action === "accepted" || action === "countered") {
         // Strictly prevent buyer from self-accepting or self-countering their own offer (#147, #122)

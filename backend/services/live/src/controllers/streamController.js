@@ -1,4 +1,4 @@
-const { asyncHandler, models, redisClient, MessageBus } = require("@zuvo/shared");
+const { asyncHandler, models, redisClient, MessageBus, communityVisibility } = require("@zuvo/shared");
 const { getLiveKitConfig, mintLiveKitToken, verifyLiveKitWebhook, triggerHlsEgress } = require("../utils/livekitToken");
 
 const LiveStream = models.LiveStream();
@@ -26,7 +26,15 @@ async function isBlockedBetween(userA, userB) {
 // @route GET /api/v1/streams
 exports.listStreams = asyncHandler(async (req, res) => {
     const status = req.query.status === "ended" ? "ended" : "live";
-    const streams = await LiveStream.find({ kind: "video_stream", status })
+    const viewerId = (req.user?._id || req.user?.id || "").toString();
+    const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(viewerId, {
+        isAdmin: req.user?.role === "admin",
+    });
+    const streamFilter = { kind: "video_stream", status };
+    if (hiddenCommunityIds.length > 0) {
+        streamFilter.communityId = { $nin: hiddenCommunityIds };
+    }
+    const streams = await LiveStream.find(streamFilter)
         .sort({ viewerCount: -1, createdAt: -1 })
         .limit(30)
         .lean();
@@ -41,13 +49,30 @@ exports.listStreams = asyncHandler(async (req, res) => {
     });
 });
 
+const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
+
+function sanitizeRecordingUrl(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    try {
+        const u = new URL(trimmed);
+        return u.protocol === "https:" || u.protocol === "http:" ? u.toString() : "";
+    } catch {
+        return "";
+    }
+}
+
 // @route POST /api/v1/streams
 exports.createStream = asyncHandler(async (req, res) => {
     const hostId = (req.user._id || req.user.id).toString();
-    const { title, category = "general", organizationId = null, communityId = null, slowModeSec = 0 } = req.body || {};
+    const { title, category = "general", slowModeSec = 0 } = req.body || {};
     if (!title || String(title).trim().length < 2) {
         return res.status(400).json({ success: false, message: "Stream title is required" });
     }
+
+    const verifiedOrgId = req.orgContext?.orgId || null;
+    const verifiedCommunityId = req.communityContext?.communityId || null;
 
     const roomName = `stream_${hostId}_${Date.now()}`;
     const stream = await LiveStream.create({
@@ -55,8 +80,8 @@ exports.createStream = asyncHandler(async (req, res) => {
         title: String(title).trim().slice(0, 140),
         category: String(category || "general").trim().slice(0, 40),
         hostId,
-        organizationId: organizationId && /^[0-9a-fA-F]{24}$/.test(String(organizationId)) ? organizationId : null,
-        communityId: communityId && /^[0-9a-fA-F]{24}$/.test(String(communityId)) ? communityId : null,
+        organizationId: verifiedOrgId,
+        communityId: verifiedCommunityId,
         roomName,
         slowModeSec: Math.min(60, Math.max(0, Number(slowModeSec) || 0)),
         viewerCount: 1,
@@ -90,9 +115,21 @@ exports.createStream = asyncHandler(async (req, res) => {
 
 // @route GET /api/v1/streams/:id
 exports.getStream = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id))) {
+        return res.status(400).json({ success: false, message: "Invalid stream ID" });
+    }
     const viewerId = (req.user?._id || req.user?.id || "").toString();
     const stream = await LiveStream.findOne({ _id: req.params.id, kind: "video_stream" }).lean();
     if (!stream) {
+        return res.status(404).json({ success: false, message: "Live stream not found" });
+    }
+
+    if (
+        stream.communityId &&
+        !(await communityVisibility.canAccessCommunityContent(stream.communityId, viewerId, {
+            isAdmin: req.user?.role === "admin",
+        }))
+    ) {
         return res.status(404).json({ success: false, message: "Live stream not found" });
     }
 
@@ -103,19 +140,21 @@ exports.getStream = asyncHandler(async (req, res) => {
     const host = await User.findById(stream.hostId).select("name username avatar").lean();
     const canPublish = Boolean(
         viewerId &&
+            stream.status === "live" &&
             (stream.hostId.toString() === viewerId ||
                 (stream.coHostIds || []).some((id) => id.toString() === viewerId))
     );
 
-    const token = viewerId
-        ? mintLiveKitToken({
-              identity: viewerId,
-              name: req.user?.name || req.user?.username || "Viewer",
-              roomName: stream.roomName,
-              canPublish,
-              canSubscribe: true,
-          })
-        : null;
+    const token =
+        viewerId && stream.status === "live"
+            ? mintLiveKitToken({
+                  identity: viewerId,
+                  name: req.user?.name || req.user?.username || "Viewer",
+                  roomName: stream.roomName,
+                  canPublish,
+                  canSubscribe: true,
+              })
+            : null;
 
     res.status(200).json({
         success: true,
@@ -130,9 +169,20 @@ exports.getStream = asyncHandler(async (req, res) => {
 
 // @route POST /api/v1/streams/:id/cohost/request
 exports.requestCohost = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid stream ID" });
+    }
     const userId = (req.user._id || req.user.id).toString();
     const stream = await LiveStream.findOne({ _id: req.params.id, kind: "video_stream", status: "live" });
     if (!stream) {
+        return res.status(404).json({ success: false, message: "Live stream not found" });
+    }
+    if (
+        stream.communityId &&
+        !(await communityVisibility.canAccessCommunityContent(stream.communityId, userId, {
+            isAdmin: req.user?.role === "admin",
+        }))
+    ) {
         return res.status(404).json({ success: false, message: "Live stream not found" });
     }
     if (await isBlockedBetween(userId, stream.hostId.toString())) {
@@ -156,8 +206,15 @@ exports.requestCohost = asyncHandler(async (req, res) => {
 
 // @route POST /api/v1/streams/:id/cohost/approve
 exports.approveCohost = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid stream ID" });
+    }
     const hostId = (req.user._id || req.user.id).toString();
     const { userId: targetUserId, approve = true } = req.body || {};
+
+    if (!targetUserId || !OBJECT_ID_RE.test(String(targetUserId))) {
+        return res.status(400).json({ success: false, message: "Valid userId is required" });
+    }
 
     const stream = await LiveStream.findOne({ _id: req.params.id, kind: "video_stream", status: "live" });
     if (!stream) {
@@ -195,11 +252,15 @@ exports.approveCohost = asyncHandler(async (req, res) => {
         token,
     });
 
-    res.status(200).json({ success: true, data: { coHostIds: stream.coHostIds, token } });
+    // Do NOT return another user's LiveKit publisher token to the caller HTTP response
+    res.status(200).json({ success: true, data: { coHostIds: stream.coHostIds } });
 });
 
 // @route POST /api/v1/streams/:id/end
 exports.endStream = asyncHandler(async (req, res) => {
+    if (!OBJECT_ID_RE.test(String(req.params.id || ""))) {
+        return res.status(400).json({ success: false, message: "Invalid stream ID" });
+    }
     const hostId = (req.user._id || req.user.id).toString();
     const stream = await LiveStream.findOne({ _id: req.params.id, kind: "video_stream" });
     if (!stream) {
@@ -216,13 +277,16 @@ exports.endStream = asyncHandler(async (req, res) => {
     await publishStreamEvent({ event: "stream:ended", streamId: stream._id.toString() });
 
     if (stream.recordingUrl || req.body?.recordingUrl) {
-        await MessageBus.publish("zuvo_tasks", {
-            type: "LIVE_VOD_ARCHIVE",
-            streamId: stream._id.toString(),
-            hostId,
-            title: stream.title,
-            recordingUrl: req.body?.recordingUrl || stream.recordingUrl,
-        }).catch(() => null);
+        const safeUrl = sanitizeRecordingUrl(req.body?.recordingUrl) || sanitizeRecordingUrl(stream.recordingUrl);
+        if (safeUrl) {
+            await MessageBus.publish("zuvo_tasks", {
+                type: "LIVE_VOD_ARCHIVE",
+                streamId: stream._id.toString(),
+                hostId,
+                title: stream.title,
+                recordingUrl: safeUrl,
+            }).catch(() => null);
+        }
     }
 
     res.status(200).json({ success: true, data: stream });

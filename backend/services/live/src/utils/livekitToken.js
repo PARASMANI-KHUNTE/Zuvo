@@ -3,12 +3,18 @@ const jwt = require("jsonwebtoken");
 const axios = require("axios");
 
 function getLiveKitConfig(env = process.env) {
+    const isProd = env.NODE_ENV === "production";
+    const apiKey = env.LIVEKIT_API_KEY || (isProd ? "" : "devkey");
+    const apiSecret = env.LIVEKIT_API_SECRET || (isProd ? "" : "devsecretdevsecretdevsecretdevsecret");
+    if (isProd && (!apiKey || !apiSecret)) {
+        throw new Error("LIVEKIT_API_KEY and LIVEKIT_API_SECRET must be configured in production");
+    }
     return {
-        apiKey: env.LIVEKIT_API_KEY || "devkey",
-        apiSecret: env.LIVEKIT_API_SECRET || "devsecretdevsecretdevsecretdevsecret",
+        apiKey,
+        apiSecret,
         internalUrl: env.LIVEKIT_URL || "http://localhost:7880",
         publicUrl: env.LIVEKIT_PUBLIC_URL || "ws://localhost:7880",
-        hlsBaseUrl: env.HLS_CDN_BASE_URL || env.MEDIA_PUBLIC_BASE_URL || "http://localhost:5000",
+        hlsBaseUrl: env.HLS_CDN_BASE_URL || env.MEDIA_PUBLIC_BASE_URL || (isProd ? "" : "http://localhost:5000"),
     };
 }
 
@@ -76,8 +82,8 @@ function verifyLiveKitWebhook(rawBody, authHeader, env = process.env) {
 
         const rawBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(String(rawBody || ""), "utf8");
         const bodySha256 = crypto.createHash("sha256").update(rawBuffer).digest("base64");
-        if (claims.sha256 && !timingSafeEqualStrings(claims.sha256, bodySha256)) {
-            return { valid: false, reason: "Body digest mismatch" };
+        if (!claims.sha256 || !timingSafeEqualStrings(claims.sha256, bodySha256)) {
+            return { valid: false, reason: "Missing or mismatched body digest" };
         }
 
         const event = JSON.parse(rawBuffer.toString("utf8") || "{}");

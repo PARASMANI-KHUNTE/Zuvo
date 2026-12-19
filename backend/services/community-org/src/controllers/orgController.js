@@ -1,4 +1,4 @@
-const { asyncHandler, models, audit, contextAuth, richPosts } = require("@zuvo/shared");
+const { asyncHandler, models, audit, contextAuth, richPosts, escapeRegex } = require("@zuvo/shared");
 
 const Organization = models.Organization();
 const OrganizationMember = models.OrganizationMember();
@@ -87,13 +87,14 @@ exports.getMyOrgs = asyncHandler(async (req, res) => {
 
 // @route GET /api/v1/orgs
 exports.listOrgs = asyncHandler(async (req, res) => {
-    const q = String(req.query.q || "").trim();
+    const q = String(req.query.q || "").trim().slice(0, 80);
     const filter = { isDeleted: { $ne: true } };
     if (q) {
+        const safeQ = escapeRegex(q);
         filter.$or = [
-            { name: { $regex: q, $options: "i" } },
-            { industry: { $regex: q, $options: "i" } },
-            { tagline: { $regex: q, $options: "i" } },
+            { name: { $regex: safeQ, $options: "i" } },
+            { industry: { $regex: safeQ, $options: "i" } },
+            { tagline: { $regex: safeQ, $options: "i" } },
         ];
     }
 
@@ -252,9 +253,17 @@ exports.updateOrgMemberRole = asyncHandler(async (req, res) => {
         return res.status(400).json({ success: false, message: "Invalid target user ID" });
     }
 
+    if (!OBJECT_ID_RE.test(targetUserId)) {
+        return res.status(400).json({ success: false, message: "Invalid target user ID" });
+    }
+
     const member = await OrganizationMember.findOne({ orgId: req.orgContext.orgId, userId: targetUserId });
     if (!member) {
         return res.status(404).json({ success: false, message: "Organization member not found" });
+    }
+
+    if (member.role === "OWNER" && req.orgContext.role !== "OWNER") {
+        return res.status(403).json({ success: false, message: "Only an OWNER can remove an OWNER membership" });
     }
 
     if (member.role === "OWNER" && req.orgContext.role !== "OWNER") {
@@ -291,7 +300,37 @@ exports.updateOrgMemberRole = asyncHandler(async (req, res) => {
         member.status = status;
     }
     if (Array.isArray(permissions)) {
-        member.permissions = permissions.map((p) => String(p).trim()).filter(Boolean).slice(0, 20);
+        const allowedPerms = new Set(
+            Object.values(contextAuth.ORG_ROLE_PERMISSIONS)
+                .flat()
+                .filter((p) => p !== "*")
+        );
+        const requestedPerms = [...new Set(permissions.map((p) => String(p).trim()).filter(Boolean))].slice(0, 20);
+        const isOwner = req.orgContext.role === "OWNER";
+        for (const perm of requestedPerms) {
+            if (perm === "*") {
+                if (!isOwner) {
+                    return res.status(403).json({
+                        success: false,
+                        message: "Only an OWNER can grant wildcard permissions",
+                    });
+                }
+                continue;
+            }
+            if (!allowedPerms.has(perm)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Invalid organization permission: ${perm}`,
+                });
+            }
+            if ((perm === "org:manage" || perm === "org:roles") && !isOwner) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Only an OWNER can grant organization management permissions",
+                });
+            }
+        }
+        member.permissions = requestedPerms;
     }
 
     await member.save();
@@ -324,9 +363,17 @@ exports.removeOrgMember = asyncHandler(async (req, res) => {
     const actorId = (req.user._id || req.user.id).toString();
     const targetUserId = String(req.params.userId);
 
+    if (!OBJECT_ID_RE.test(targetUserId)) {
+        return res.status(400).json({ success: false, message: "Invalid target user ID" });
+    }
+
     const member = await OrganizationMember.findOne({ orgId: req.orgContext.orgId, userId: targetUserId });
     if (!member) {
         return res.status(404).json({ success: false, message: "Organization member not found" });
+    }
+
+    if (member.role === "OWNER" && req.orgContext.role !== "OWNER") {
+        return res.status(403).json({ success: false, message: "Only an OWNER can remove an OWNER membership" });
     }
 
     if (member.role === "OWNER") {
