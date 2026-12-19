@@ -24,10 +24,10 @@ git clone https://github.com/PARASMANI-KHUNTE/Zuvo.git
 cd Zuvo
 
 # Start the complete stack (MongoDB, Redis, Qdrant, LiveKit, Gateway, and 13 microservices)
-docker compose up -d
+docker compose -f backend/docker-compose.yml up -d
 
 # Verify containers are healthy
-docker compose ps
+docker compose -f backend/docker-compose.yml ps
 ```
 
 ### 3. Run Automated Tests
