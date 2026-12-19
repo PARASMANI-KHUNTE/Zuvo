@@ -39,7 +39,7 @@ app.use(passport.initialize());
 const INTERNAL_AUTH_PATH_RE = /^\/v1\/auth\/internal(?:\/|$)/i;
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: Math.max(10, Number.parseInt(process.env.RATE_LIMIT_MAX || "100", 10) || 100),
+    max: Math.max(10, Number.parseInt(process.env.RATE_LIMIT_MAX || "300", 10) || 300),
     skip: (req) => INTERNAL_AUTH_PATH_RE.test(req.path || "") && Boolean(req.headers["x-internal-token"]),
     message: "Too many requests from this IP, please try again after 15 minutes"
 });

@@ -18,18 +18,20 @@ const { performance } = require("node:perf_hooks");
 
 function parseArgs(argv) {
     const opts = {
-        baseUrl: (process.env.API_ORIGIN || "http://localhost:5000").replace(/\/+$/, ""),
+        baseUrl: (process.env.API_ORIGIN || "http://127.0.0.1:5000").replace(/\/+$/, ""),
         email: process.env.LOAD_TEST_EMAIL || "",
         password: process.env.LOAD_TEST_PASSWORD || "",
         stages: [10, 25, 50, 100],
         durationSec: 8,
         timeoutMs: 8000,
+        mode: "read",
         json: false,
     };
     for (const arg of argv) {
         if (arg.startsWith("--base-url=")) opts.baseUrl = arg.slice(11).replace(/\/+$/, "");
         else if (arg.startsWith("--email=")) opts.email = arg.slice(8);
         else if (arg.startsWith("--password=")) opts.password = arg.slice(11);
+        else if (arg.startsWith("--mode=")) opts.mode = arg.slice(7) === "mixed" ? "mixed" : "read";
         else if (arg.startsWith("--stages=")) {
             opts.stages = arg
                 .slice(9)
@@ -108,12 +110,13 @@ async function obtainToken(baseUrl, email, password, timeoutMs) {
     }
 }
 
-function buildEndpoints(baseUrl, token) {
+function buildEndpoints(baseUrl, token, mode = "read") {
     const authHeaders = token ? { Authorization: `Bearer ${token}` } : null;
     const list = [
         { name: "health", url: `${baseUrl}/health`, headers: {} },
         { name: "explore", url: `${baseUrl}/api/v1/search/explore?limit=12`, headers: {} },
         { name: "search", url: `${baseUrl}/api/v1/search?q=design&type=all`, headers: {} },
+        { name: "trending", url: `${baseUrl}/api/v1/search/trending`, headers: {} },
         { name: "blogs", url: `${baseUrl}/api/v1/blogs?limit=10`, headers: {} },
         { name: "marketplace", url: `${baseUrl}/api/v1/marketplace?limit=10`, headers: {} },
         { name: "orgs", url: `${baseUrl}/api/v1/orgs`, headers: {} },
@@ -127,6 +130,20 @@ function buildEndpoints(baseUrl, token) {
             { name: "unread", url: `${baseUrl}/api/v1/notifications/unread-count`, headers: authHeaders },
             { name: "stories", url: `${baseUrl}/api/v1/stories/feed`, headers: authHeaders }
         );
+        if (mode === "mixed") {
+            list.push(
+                { name: "feed_for_you", url: `${baseUrl}/api/v1/feed/for-you?limit=10`, headers: authHeaders },
+                {
+                    name: "events_batch",
+                    url: `${baseUrl}/api/v1/events/batch`,
+                    method: "POST",
+                    headers: { ...authHeaders, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        events: [{ type: "post_impression", postId: "507f1f77bcf86cd799439011", tags: ["loadtest"] }],
+                    }),
+                }
+            );
+        }
     }
     return list;
 }
@@ -134,6 +151,7 @@ function buildEndpoints(baseUrl, token) {
 async function runStage(vus, durationSec, endpoints, timeoutMs) {
     const endAt = Date.now() + durationSec * 1000;
     const latencies = [];
+    const perEndpoint = new Map();
     const statusCounts = {};
     const errors = {};
     let total = 0;
@@ -145,9 +163,24 @@ async function runStage(vus, durationSec, endpoints, timeoutMs) {
         let cursor = vuIdx % endpoints.length;
         while (Date.now() < endAt) {
             const ep = endpoints[cursor++ % endpoints.length];
-            const res = await timedFetch(ep.url, { headers: ep.headers }, timeoutMs);
+            const res = await timedFetch(
+                ep.url,
+                { method: ep.method || "GET", headers: ep.headers, ...(ep.body ? { body: ep.body } : {}) },
+                timeoutMs
+            );
             total += 1;
             latencies.push(res.ms);
+            let bucket = perEndpoint.get(ep.name);
+            if (!bucket) {
+                bucket = { count: 0, ok: 0, rateLimited: 0, errors: 0, samples: [] };
+                perEndpoint.set(ep.name, bucket);
+            }
+            bucket.count += 1;
+            bucket.samples.push(res.ms);
+            if (res.ok) bucket.ok += 1;
+            if (res.status === 429) bucket.rateLimited += 1;
+            if (res.status >= 500 || res.status === 0) bucket.errors += 1;
+
             statusCounts[String(res.status)] = (statusCounts[String(res.status)] || 0) + 1;
             if (res.ok) okCount += 1;
             if (res.status === 429) rateLimited += 1;
@@ -160,18 +193,31 @@ async function runStage(vus, durationSec, endpoints, timeoutMs) {
     await Promise.all(Array.from({ length: vus }, (_, i) => worker(i)));
     const elapsedSec = Math.max(0.001, (performance.now() - startWall) / 1000);
 
+    const endpointStats = {};
+    for (const [name, b] of perEndpoint.entries()) {
+        endpointStats[name] = {
+            count: b.count,
+            ok: b.ok,
+            rateLimited: b.rateLimited,
+            errors: b.errors,
+            latencyMs: summarizeLatencies(b.samples),
+        };
+    }
+
     return {
         vus,
         durationSec: Number(elapsedSec.toFixed(2)),
         totalRequests: total,
         okRequests: okCount,
         rps: Number((total / elapsedSec).toFixed(1)),
+        okRps: Number((okCount / elapsedSec).toFixed(1)),
         serverErrors: serverErrCount,
         errorRatePct: total ? Number(((serverErrCount / total) * 100).toFixed(2)) : 0,
         rateLimited,
         latencyMs: summarizeLatencies(latencies),
         statusCounts,
         errors,
+        endpointStats,
     };
 }
 
@@ -239,7 +285,7 @@ async function runFailureProbes(baseUrl, timeoutMs) {
 async function main() {
     const opts = parseArgs(process.argv.slice(2));
     const token = await obtainToken(opts.baseUrl, opts.email, opts.password, opts.timeoutMs);
-    const endpoints = buildEndpoints(opts.baseUrl, token);
+    const endpoints = buildEndpoints(opts.baseUrl, token, opts.mode);
 
     const stageResults = [];
     for (const vus of opts.stages) {
@@ -249,6 +295,7 @@ async function main() {
     const probes = await runFailureProbes(opts.baseUrl, opts.timeoutMs);
     const report = {
         baseUrl: opts.baseUrl,
+        mode: opts.mode,
         authenticated: Boolean(token),
         stages: stageResults,
         failureProbes: probes,
@@ -257,10 +304,10 @@ async function main() {
     if (opts.json) {
         console.log(JSON.stringify(report, null, 2));
     } else {
-        console.log(`Zuvo Staged Load Report (${opts.baseUrl}, auth=${report.authenticated})`);
+        console.log(`Zuvo Staged Load Report (${opts.baseUrl}, mode=${opts.mode}, auth=${report.authenticated})`);
         for (const s of stageResults) {
             console.log(
-                `  VUs=${s.vus} | req=${s.totalRequests} | RPS=${s.rps} | p50=${s.latencyMs.p50}ms p95=${s.latencyMs.p95}ms p99=${s.latencyMs.p99}ms | err=${s.errorRatePct}% | 429=${s.rateLimited}`
+                `  VUs=${s.vus} | req=${s.totalRequests} | RPS=${s.rps} (okRPS=${s.okRps}) | p50=${s.latencyMs.p50}ms p95=${s.latencyMs.p95}ms p99=${s.latencyMs.p99}ms | err=${s.errorRatePct}% | 429=${s.rateLimited}`
             );
         }
         console.log("Failure & Security Probes:");

@@ -20,7 +20,13 @@ initTracing("gateway");
 const http = require("http");
 const { createProxyMiddleware } = require("http-proxy-middleware");
 
-const proxyAgent = new http.Agent({ keepAlive: true, maxSockets: 50, keepAliveMsecs: 30000 });
+const proxyAgent = new http.Agent({
+    keepAlive: true,
+    maxSockets: Math.max(50, Number.parseInt(process.env.GATEWAY_MAX_SOCKETS || "256", 10) || 256),
+    maxFreeSockets: 64,
+    keepAliveMsecs: 30000,
+    timeout: 30000,
+});
 
 dotenv.config();
 
@@ -31,6 +37,9 @@ const app = express();
 app.set("trust proxy", 1);
 const server = http.createServer(app);
 server.setMaxListeners(30);
+// Exceed standard client/proxy idle keep-alive windows to prevent stale socket hangs
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 const enableSecurityMiddleware = process.env.ENABLE_SECURITY_MIDDLEWARE === "true";
 const enableVersioning = process.env.ENABLE_VERSIONING === "true";
 const enableContractValidation = process.env.ENABLE_CONTRACT_VALIDATION === "true";

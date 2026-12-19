@@ -25,7 +25,7 @@ describe("Staged Load & Failure Test Runner (#177)", () => {
         assert.equal(percentile([], 95), 0);
     });
 
-    it("includes authenticated feed/stories/unread endpoints only when a JWT is provided", () => {
+    it("includes authenticated feed/stories/unread endpoints only when a JWT is provided and mixed adds writes", () => {
         const publicEps = buildEndpoints("http://localhost:5000", null);
         assert.ok(!publicEps.some((e) => e.name === "feed"));
         assert.ok(publicEps.some((e) => e.name === "explore"));
@@ -35,5 +35,10 @@ describe("Staged Load & Failure Test Runner (#177)", () => {
         assert.ok(authEps.some((e) => e.name === "feed"));
         assert.ok(authEps.some((e) => e.name === "stories"));
         assert.ok(authEps.some((e) => e.name === "unread"));
+        assert.ok(!authEps.some((e) => e.name === "events_batch"));
+
+        const mixedEps = buildEndpoints("http://localhost:5000", "jwt-token", "mixed");
+        assert.ok(mixedEps.some((e) => e.name === "events_batch"));
+        assert.ok(mixedEps.some((e) => e.name === "feed_for_you"));
     });
 });

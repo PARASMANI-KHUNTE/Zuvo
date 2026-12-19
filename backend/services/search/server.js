@@ -74,7 +74,10 @@ app.use(express.json());
  * @route   GET /api/v1/search?q=query&type=posts|users|all&page=1&limit=10
  * @access  Public
  */
-app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res, next) => {
+const SEARCH_RATE_LIMIT_MAX = Math.max(100, Number.parseInt(process.env.SEARCH_RATE_LIMIT_MAX || "1000", 10) || 1000);
+const EXPLORE_RATE_LIMIT_MAX = Math.max(100, Number.parseInt(process.env.EXPLORE_RATE_LIMIT_MAX || "1200", 10) || 1200);
+
+app.get("/api/v1/search", optionalAuth, rateLimiter(3600, SEARCH_RATE_LIMIT_MAX), async (req, res, next) => {
     try {
         const { q, type = "all", sort = "top", page = 1, limit = 10 } = req.query;
         const normalizedSort = String(sort).toLowerCase() === "latest" ? "latest" : "top";
@@ -251,7 +254,7 @@ app.get("/api/v1/search", optionalAuth, rateLimiter(3600, 500), async (req, res,
     }
 });
 
-app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, res, next) => {
+app.get("/api/v1/search/related/:postId", rateLimiter(3600, SEARCH_RATE_LIMIT_MAX), async (req, res, next) => {
     try {
         const { postId } = req.params;
         if (!/^[0-9a-fA-F]{24}$/.test(String(postId))) {
@@ -326,7 +329,7 @@ app.get("/api/v1/search/related/:postId", rateLimiter(3600, 500), async (req, re
  * @route   GET /api/v1/search/trending
  * @access  Public
  */
-app.get("/api/v1/search/explore", optionalAuth, rateLimiter(3600, 600), async (req, res, next) => {
+app.get("/api/v1/search/explore", optionalAuth, rateLimiter(3600, EXPLORE_RATE_LIMIT_MAX), async (req, res, next) => {
     try {
         const category = String(req.query.category || "all").toLowerCase().trim();
         const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
