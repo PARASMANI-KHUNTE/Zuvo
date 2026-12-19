@@ -1,6 +1,6 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
-import apiClient, { refreshAccessToken, setActiveOrgContext } from "@/lib/api";
+import apiClient, { consumeLastRefreshedUser, refreshAccessToken, setActiveOrgContext } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
 
 interface User {
@@ -65,10 +65,34 @@ const normalizeAuthUser = (raw: User | null): User | null => {
     return { ...raw, ...(resolvedId ? { id: resolvedId, _id: resolvedId } : {}) };
 };
 
+const SESSION_HINT_KEY = "zuvo_has_session";
+
+const setSessionHint = (active: boolean) => {
+    if (typeof window === "undefined") return;
+    try {
+        if (active) {
+            window.localStorage.setItem(SESSION_HINT_KEY, "1");
+        } else {
+            window.localStorage.removeItem(SESSION_HINT_KEY);
+        }
+    } catch {
+        // ignore storage errors
+    }
+};
+
+const hasSessionHint = (): boolean => {
+    if (typeof window === "undefined") return false;
+    try {
+        return window.localStorage.getItem(SESSION_HINT_KEY) === "1";
+    } catch {
+        return false;
+    }
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [accessToken, setAccessToken] = useState<string | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
     const { toast } = useToast();
     // Keep a ref so the axios interceptor always sees the latest token
     const tokenRef = useRef<string | null>(null);
@@ -90,14 +114,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // the API client's 401 interceptor (also triggers a socket reconnect).
     useEffect(() => {
         const onRefreshed = (event: Event) => {
-            const token = (event as CustomEvent<{ accessToken: string }>).detail.accessToken;
-            tokenRef.current = token;
-            setAccessToken(token);
+            const detail = (event as CustomEvent<{ accessToken: string; user?: User | null }>).detail;
+            tokenRef.current = detail.accessToken;
+            setAccessToken(detail.accessToken);
+            if (detail.user) {
+                setUser(normalizeAuthUser(detail.user));
+                setSessionHint(true);
+            }
         };
         const onExpired = () => {
             tokenRef.current = null;
             setAccessToken(null);
             setUser(null);
+            setSessionHint(false);
         };
         window.addEventListener("zuvo:token-refreshed", onRefreshed);
         window.addEventListener("zuvo:session-expired", onExpired);
@@ -112,28 +141,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (authPromiseRef.current) return authPromiseRef.current;
 
         const executeAuth = async () => {
+            const shouldShowSpinner = hasSessionHint();
             try {
-                setLoading(true);
+                if (shouldShowSpinner) {
+                    setLoading(true);
+                }
                 // Try to refresh first (uses single-flight lock to avoid 409 Concurrent refresh)
                 const refreshedToken = await refreshAccessToken();
                 if (refreshedToken) {
                     tokenRef.current = refreshedToken;
                     setAccessToken(refreshedToken);
+                    setSessionHint(true);
 
-                    const meRes = await apiClient.get("/auth/me", {
-                        headers: { "Cache-Control": "no-cache" }
-                    });
-                    if (meRes.data.success && meRes.data.data) {
-                        setUser(normalizeAuthUser(meRes.data.data));
+                    const refreshedUser = consumeLastRefreshedUser() as User | null;
+                    if (refreshedUser && (refreshedUser.id || refreshedUser._id)) {
+                        setUser(normalizeAuthUser(refreshedUser));
                     } else {
-                        setUser(null);
-                        tokenRef.current = null;
-                        setAccessToken(null);
+                        const meRes = await apiClient.get("/auth/me", {
+                            headers: { "Cache-Control": "no-cache" }
+                        });
+                        if (meRes.data.success && meRes.data.data) {
+                            setUser(normalizeAuthUser(meRes.data.data));
+                        } else {
+                            setUser(null);
+                            tokenRef.current = null;
+                            setAccessToken(null);
+                            setSessionHint(false);
+                        }
                     }
                 } else {
                     setUser(null);
                     tokenRef.current = null;
                     setAccessToken(null);
+                    setSessionHint(false);
                 }
             } catch (err: any) {
                 if (err.response?.status !== 401) {
@@ -156,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tokenRef.current = token;
         setAccessToken(token);
         setUser(normalizeAuthUser(userData));
+        setSessionHint(true);
     };
 
     const logout = async () => {
@@ -165,6 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tokenRef.current = null;
         setAccessToken(null);
         setUser(null);
+        setSessionHint(false);
         setActiveOrgContext(null, null);
         if (typeof window !== "undefined") {
             try {
