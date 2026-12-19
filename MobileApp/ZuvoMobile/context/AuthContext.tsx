@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { jwtDecode } from 'jwt-decode';
-import { clearTokens, onSessionExpired, onTokenRefreshed, storeTokens, default as api } from '../utils/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { clearTokens, onSessionExpired, onTokenRefreshed, setActiveOrgContext, storeTokens, default as api } from '../utils/api';
 import { getAccessToken, getRefreshToken } from '../utils/tokenStorage';
 
 interface User {
@@ -181,6 +182,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // Session may already be invalid; local sign-out still proceeds.
         }
         await clearTokens();
+        setActiveOrgContext(null, null);
+        await Promise.all([
+            AsyncStorage.removeItem('zuvo_mobile_workspace_v1'),
+            AsyncStorage.removeItem('zuvo_mobile_app_theme'),
+        ]).catch(() => {});
         setAccessToken(null);
         setUser(null);
     };

@@ -61,8 +61,22 @@ export default function SpaceRoomScreen() {
   };
 
   const handlePromote = async (targetUserId: string) => {
-    await api.patch(`/api/v1/spaces/${id}/speakers/${targetUserId}`, { action: 'promote' }).catch(() => null);
-    joinRoom();
+    try {
+      const res = await api.patch(`/api/v1/spaces/${id}/speakers/${targetUserId}`, { action: 'promote' });
+      const nextSpeakerIds = res.data?.data?.speakerIds;
+      setSpace((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          ...(Array.isArray(nextSpeakerIds) ? { speakerIds: nextSpeakerIds } : {}),
+          handRaisedIds: Array.isArray(prev.handRaisedIds)
+            ? prev.handRaisedIds.filter((uid: any) => String(uid) !== String(targetUserId))
+            : [],
+        };
+      });
+    } catch (err: any) {
+      Alert.alert('Error', err?.response?.data?.message || 'Could not promote speaker.');
+    }
   };
 
   const handleEnd = async () => {

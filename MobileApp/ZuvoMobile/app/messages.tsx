@@ -209,7 +209,12 @@ export default function MessagesScreen() {
       if (!current || incoming?.conversationId !== current._id) return;
 
       setMessages(prev => {
-        if (prev.some(message => message._id === incoming._id)) return prev;
+        const existingIdx = prev.findIndex(message => message._id === incoming._id);
+        if (existingIdx !== -1) {
+          const updated = [...prev];
+          updated[existingIdx] = { ...updated[existingIdx], ...incoming };
+          return updated;
+        }
 
         const senderId = senderIdOf(incoming.sender);
         const withoutPending = senderId && senderId === currentUserId
@@ -678,8 +683,13 @@ export default function MessagesScreen() {
                   <TouchableOpacity
                     style={{ flex: 1, paddingVertical: 6, borderRadius: 8, backgroundColor: '#10B981', alignItems: 'center' }}
                     onPress={async () => {
-                      await api.patch(`/api/v1/marketplace/offers/${item._id}`, { action: 'accepted' }).catch(() => null);
-                      showToast('Offer accepted!', 'success');
+                      try {
+                        await api.patch(`/api/v1/marketplace/offers/${item._id}`, { action: 'accepted' });
+                        setMessages(prev => prev.map(m => (m._id === item._id ? { ...m, metadata: { ...m.metadata, offerStatus: 'accepted' } } : m)));
+                        showToast('Offer accepted!', 'success');
+                      } catch (err: any) {
+                        showToast(err?.response?.data?.message || 'Failed to accept offer', 'error');
+                      }
                     }}
                   >
                     <Text style={{ color: '#000', fontSize: 11, fontWeight: '800' }}>Accept</Text>
@@ -687,8 +697,13 @@ export default function MessagesScreen() {
                   <TouchableOpacity
                     style={{ flex: 1, paddingVertical: 6, borderRadius: 8, backgroundColor: '#EF4444', alignItems: 'center' }}
                     onPress={async () => {
-                      await api.patch(`/api/v1/marketplace/offers/${item._id}`, { action: 'declined' }).catch(() => null);
-                      showToast('Offer declined', 'info');
+                      try {
+                        await api.patch(`/api/v1/marketplace/offers/${item._id}`, { action: 'declined' });
+                        setMessages(prev => prev.map(m => (m._id === item._id ? { ...m, metadata: { ...m.metadata, offerStatus: 'declined' } } : m)));
+                        showToast('Offer declined', 'info');
+                      } catch (err: any) {
+                        showToast(err?.response?.data?.message || 'Failed to decline offer', 'error');
+                      }
                     }}
                   >
                     <Text style={{ color: '#FFF', fontSize: 11, fontWeight: '800' }}>Decline</Text>

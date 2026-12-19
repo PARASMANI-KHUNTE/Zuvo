@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ZuvoTheme } from '@/constants/theme';
 
@@ -17,12 +17,26 @@ const ToastContext = createContext<ToastContextType>({ showToast: () => {} });
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((message: string, kind: ToastKind = 'info') => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+    }
     setToast({ message, kind });
-    setTimeout(() => {
+    timerRef.current = setTimeout(() => {
       setToast((prev) => (prev?.message === message ? null : prev));
+      timerRef.current = null;
     }, 2800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
   }, []);
 
   return (

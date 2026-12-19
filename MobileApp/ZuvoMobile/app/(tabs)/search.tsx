@@ -235,7 +235,10 @@ export default function SearchScreen() {
         : prev
     );
     try {
-      await api.post('/api/v1/interactions/like', { postId: pin.targetId });
+      await api.post('/api/v1/interactions/like', {
+        postId: pin.targetId,
+        action: nextLiked ? 'like' : 'unlike',
+      });
     } catch {
       const revert = (p: ExplorePin) =>
         p._id === pin._id ? { ...p, isLiked: !nextLiked, likesCount: Math.max(0, (p.likesCount || 0) - delta) } : p;

@@ -134,7 +134,11 @@ export default function OrgDetailScreen() {
             <TouchableOpacity
               style={[styles.actionBtn, isActing && { backgroundColor: '#10B981' }]}
               onPress={() => {
-                setActiveOrgContext(isActing ? null : org._id, isActing ? null : org.name);
+                setActiveOrgContext(
+                  isActing ? null : org._id,
+                  isActing ? null : org.name,
+                  isActing ? undefined : { slug: org.slug, role: org.viewerRole, logo: org.logo }
+                );
                 loadOrg();
               }}
             >
