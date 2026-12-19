@@ -1,6 +1,6 @@
 "use client";
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
-import apiClient, { refreshAccessToken } from "@/lib/api";
+import apiClient, { refreshAccessToken, setActiveOrgContext } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
 
 interface User {
@@ -164,6 +164,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         tokenRef.current = null;
         setAccessToken(null);
         setUser(null);
+        setActiveOrgContext(null, null);
+        if (typeof window !== "undefined") {
+            try {
+                window.localStorage.removeItem("zuvo_workspace_config_v1");
+                window.localStorage.removeItem("zuvo_app_theme_v1");
+            } catch { /* ignore */ }
+        }
     };
 
     useEffect(() => {

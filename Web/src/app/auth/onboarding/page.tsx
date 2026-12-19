@@ -22,7 +22,7 @@ import { BUILTIN_PRESETS, MODULE_MANIFEST, ModuleId } from "@/lib/workspace";
 
 export default function OnboardingPage() {
     const router = useRouter();
-    const { user, checkAuth } = useAuth();
+    const { user, loading: authLoading, checkAuth } = useAuth();
     const { updateWorkspace } = useWorkspace();
 
     const [step, setStep] = useState<1 | 2>(1);
@@ -37,12 +37,17 @@ export default function OnboardingPage() {
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState(false);
 
-    // Redirect if already onboarded
+    // Redirect unauthenticated guests to login or already-onboarded users to home
     useEffect(() => {
-        if (user && user.hasSetUsername) {
+        if (authLoading) return;
+        if (!user) {
+            router.push("/auth/login");
+            return;
+        }
+        if (user.hasSetUsername) {
             router.push("/");
         }
-    }, [user, router]);
+    }, [user, authLoading, router]);
 
     // Live username availability validation
     useEffect(() => {
@@ -53,7 +58,7 @@ export default function OnboardingPage() {
         const timer = setTimeout(async () => {
             setStatus("checking");
             try {
-                const res = await apiClient.get(`/auth/check-username/${username}`);
+                const res = await apiClient.get(`/auth/check-username/${encodeURIComponent(username)}`);
                 setStatus(res.data.available ? "available" : "taken");
             } catch {
                 setStatus("idle");

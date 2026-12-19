@@ -17,6 +17,7 @@ export default function EditPostPage() {
     const postId = params.id as string;
     const { user, isAuthenticated, loading: authLoading } = useAuth();
     const { toast } = useToast();
+    const [postType, setPostType] = useState<string>("article");
     const [title, setTitle] = useState("");
     const [content, setContent] = useState("");
     const [tags, setTags] = useState<string[]>([]);
@@ -51,6 +52,7 @@ export default function EditPostPage() {
                     router.push(`/post/${postId}`);
                     return;
                 }
+                setPostType(post.postType || "article");
                 setTitle(post.title || "");
                 setContent(post.content || "");
                 setTags(post.tags || []);
@@ -104,7 +106,7 @@ export default function EditPostPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!content.trim() || !title.trim()) return;
+        if (!content.trim() || (postType === "article" && !title.trim())) return;
 
         setSaving(true);
         setError(null);
@@ -173,8 +175,8 @@ export default function EditPostPage() {
                         type="text"
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
-                        placeholder="Post Title"
-                        required
+                        placeholder={postType === "article" ? "Post Title" : "Optional Title"}
+                        required={postType === "article"}
                         className="w-full bg-white/5 border border-white/10 rounded-xl px-5 py-3 text-xl font-bold placeholder:text-slate-600 text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
                     />
 

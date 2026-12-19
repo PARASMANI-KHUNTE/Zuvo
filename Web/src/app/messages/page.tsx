@@ -58,6 +58,7 @@ function MessagesContent() {
     const recordDurationRef = useRef(0);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
+    const handledConvParamRef = useRef<string | null>(null);
     const { toast } = useToast();
 
     useEffect(() => {
@@ -88,7 +89,8 @@ function MessagesContent() {
 
     useEffect(() => {
         const convParam = searchParams.get("conv");
-        if (convParam && conversations.some((c) => c._id === convParam)) {
+        if (convParam && handledConvParamRef.current !== convParam && conversations.some((c) => c._id === convParam)) {
+            handledConvParamRef.current = convParam;
             setSelectedId(convParam);
             return;
         }
@@ -219,6 +221,25 @@ function MessagesContent() {
         setRecordSec(0);
     };
 
+    // Release active microphone stream/recorder tracks if user navigates away while recording
+    useEffect(() => {
+        return () => {
+            if (recordTimerRef.current) {
+                clearInterval(recordTimerRef.current);
+                recordTimerRef.current = null;
+            }
+            const rec = mediaRecorderRef.current;
+            if (rec) {
+                rec.onstop = null;
+                if (rec.state !== "inactive") {
+                    try { rec.stop(); } catch { /* ignore */ }
+                }
+                rec.stream?.getTracks().forEach((t) => t.stop());
+                mediaRecorderRef.current = null;
+            }
+        };
+    }, []);
+
     const startVoiceRecording = async () => {
         if (!selectedId || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
             toast("Voice recording is not supported in this browser.", "error");
@@ -331,7 +352,11 @@ function MessagesContent() {
                 url: uploaded.url,
                 publicId: uploaded.publicId,
                 fileType: uploaded.resourceType
-            }], { viewOnce: wasViewOnce });
+            }], {
+                viewOnce: wasViewOnce,
+                ...(replyingTo?._id ? { replyToMessageId: replyingTo._id, replyPreview: { content: replyingTo.content, senderName: replyingTo.sender?.name || "User", messageType: replyingTo.messageType } } : {}),
+            });
+            if (replyingTo) setReplyingTo(null);
             toast(wasViewOnce ? "View-once media sent" : "Image sent", "success");
         } catch (err) {
             console.error("Failed to upload image", err);

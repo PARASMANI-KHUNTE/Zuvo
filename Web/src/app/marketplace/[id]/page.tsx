@@ -157,8 +157,12 @@ export default function MarketplaceDetailPage() {
                                 <button
                                     type="button"
                                     onClick={async () => {
-                                        await apiClient.post(`/marketplace/${listing._id}/save`);
-                                        loadListing();
+                                        try {
+                                            await apiClient.post(`/marketplace/${listing._id}/save`);
+                                            loadListing();
+                                        } catch (err: any) {
+                                            toast(err.response?.data?.message || "Failed to update saved state", "error");
+                                        }
                                     }}
                                     className="px-3.5 py-2 rounded-lg bg-white/[0.06] border border-white/[0.1] text-xs text-white flex items-center gap-1.5"
                                 >

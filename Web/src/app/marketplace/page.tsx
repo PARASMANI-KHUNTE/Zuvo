@@ -35,12 +35,12 @@ export default function MarketplacePage() {
         billingUnit: "one_time",
         city: "",
         neighborhood: "",
-        lat: "12.9352",
-        lng: "77.6245",
+        lat: "",
+        lng: "",
         imageUrl: "",
     });
 
-    const loadListings = useCallback(async () => {
+    const loadListings = useCallback(async (signal?: AbortSignal) => {
         setLoading(true);
         try {
             const params = new URLSearchParams();
@@ -53,9 +53,10 @@ export default function MarketplacePage() {
                 params.set("lng", String(coords.lng));
                 params.set("radiusKm", String(radiusKm));
             }
-            const res = await apiClient.get(`/marketplace?${params.toString()}`);
+            const res = await apiClient.get(`/marketplace?${params.toString()}`, { signal });
             setListings(res.data?.data || []);
         } catch (err: any) {
+            if (err?.name === "CanceledError" || err?.code === "ERR_CANCELED") return;
             toast(err.response?.data?.message || "Failed to load marketplace listings", "error");
             setListings([]);
         } finally {
@@ -64,7 +65,14 @@ export default function MarketplacePage() {
     }, [listingType, q, category, maxPrice, coords, radiusKm, toast]);
 
     useEffect(() => {
-        loadListings();
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            loadListings(controller.signal);
+        }, 250);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
     }, [loadListings]);
 
     const handleUseMyLocation = () => {
@@ -97,7 +105,9 @@ export default function MarketplacePage() {
                 },
                 media: form.imageUrl.trim() ? [{ url: form.imageUrl.trim() }] : [],
                 location: {
-                    coordinates: [Number(form.lng) || 0, Number(form.lat) || 0],
+                    ...(form.lat.trim() && form.lng.trim() && Number.isFinite(Number(form.lat)) && Number.isFinite(Number(form.lng))
+                        ? { coordinates: [Number(form.lng), Number(form.lat)] }
+                        : {}),
                     city: form.city,
                     neighborhood: form.neighborhood,
                 },

@@ -46,6 +46,15 @@ export default function LiveStreamRoomPage() {
             setHeartsCount(data.stream?.heartsCount || 0);
             setPinnedComment(data.stream?.pinnedComment || null);
 
+            // Disconnect any existing LiveKit session & clear stale media nodes before reconnecting
+            if (roomRef.current) {
+                roomRef.current.disconnect();
+                roomRef.current = null;
+            }
+            if (mediaStageRef.current) {
+                mediaStageRef.current.innerHTML = "";
+            }
+
             // Try LiveKit connection if token present & stream live
             if (data.token && data.stream?.status === "live") {
                 try {
