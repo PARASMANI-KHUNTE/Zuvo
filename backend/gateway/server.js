@@ -50,7 +50,8 @@ app.use(cors({
 }));
 app.use(compression());
 
-// Trace & observe requests
+// Security middleware — always sanitize req.query / req.params / req.body against NoSQL operator injection
+app.use(security);
 if (enableVersioning) {
     app.use(versioning("v1"));
 }
@@ -131,17 +132,16 @@ const proxyConfig = (prefix, target) => ({
 });
 
 // Internal service routes must never be reachable through the public gateway.
-const internalPrefixes = [
-    "/api/v1/auth/internal",
-    "/api/v1/blogs/internal",
-    "/api/v1/interactions/internal",
-    "/api/v1/media/internal",
-    "/api/v1/chat/internal",
-    "/api/v1/ai/internal"
-];
+const INTERNAL_ROUTE_RE = /^\/api\/v1\/[^/]+\/internal(?:\/|$)/i;
 app.use((req, res, next) => {
-    const lowerPath = req.path.toLowerCase();
-    if (internalPrefixes.some(prefix => lowerPath === prefix || lowerPath.startsWith(`${prefix}/`))) {
+    let decodedPath = req.path || "";
+    try {
+        decodedPath = decodeURIComponent(decodedPath);
+    } catch {
+        return res.status(400).json({ success: false, message: "Malformed URL path" });
+    }
+    const normalizedPath = decodedPath.replace(/\/{2,}/g, "/");
+    if (INTERNAL_ROUTE_RE.test(normalizedPath) || normalizedPath.toLowerCase().includes("/internal/")) {
         return res.status(404).json({ success: false, message: "Not found" });
     }
     next();

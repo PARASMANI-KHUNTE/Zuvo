@@ -15,7 +15,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
-import { safeImageSrc } from "@/lib/media";
+import { safeImageSrc, safeHref } from "@/lib/media";
 import { safeFormatDistance } from "@/lib/date";
 
 export default function PostDetailPage({ params }: { params: { id: string } }) {
@@ -409,7 +409,7 @@ export default function PostDetailPage({ params }: { params: { id: string } }) {
                                             </div>
                                         ) : (
                                             <a
-                                                href={item.url}
+                                                href={safeHref(item.url)}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="flex items-center gap-3 p-4 hover:bg-white/[0.04] transition-all"

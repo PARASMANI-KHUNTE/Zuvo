@@ -5,6 +5,7 @@ import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { uploadMediaFile } from "@/lib/mediaUpload";
+import { safeHref } from "@/lib/media";
 
 export default function CareerProfilePanel() {
     const { user, setUser } = useAuth();
@@ -152,7 +153,7 @@ export default function CareerProfilePanel() {
                             Upload PDF
                         </button>
                         {resumeUrl && (
-                            <a href={resumeUrl} target="_blank" rel="noopener noreferrer" className="px-3 py-2 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs flex items-center gap-1">
+                            <a href={safeHref(resumeUrl)} target="_blank" rel="noopener noreferrer" className="px-3 py-2 rounded-lg bg-emerald-500/10 text-emerald-400 text-xs flex items-center gap-1">
                                 <FileText className="w-3.5 h-3.5" /> View CV
                             </a>
                         )}

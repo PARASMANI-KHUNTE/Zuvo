@@ -15,12 +15,11 @@ function computeExpiresAt(ephemeralMode) {
 function sanitizeMessageForViewer(msg, viewerId) {
     if (!msg?.viewOnce) return msg;
     const viewed = Array.isArray(msg.viewedBy) && msg.viewedBy.some((id) => String(id) === String(viewerId));
-    if (!viewed) return { ...msg, consumed: false };
     return {
         ...msg,
-        consumed: true,
+        consumed: viewed,
         attachments: (msg.attachments || []).map((a) => ({ ...a, url: "" })),
-        content: "Opened view-once media",
+        content: viewed ? "Opened view-once media" : "View-once media",
     };
 }
 
@@ -56,8 +55,10 @@ exports.getConversations = asyncHandler(async (req, res) => {
             if (uid) profileMap.set(uid, u);
         }
     }
+    const currentViewerId = req.user.id || req.user._id;
     const conversationsWithParticipants = conversations.map(conv => ({
         ...conv,
+        lastMessage: conv.lastMessage ? sanitizeMessageForViewer(conv.lastMessage, currentViewerId) : conv.lastMessage,
         participants: (conv.participants || []).map(pId =>
             profileMap.get(pId.toString()) || { _id: pId, name: "Unknown User", username: "unknown" }
         )
@@ -90,11 +91,18 @@ exports.getMessages = asyncHandler(async (req, res) => {
         return res.status(403).json({ success: false, message: "Not authorized to access this conversation" });
     }
 
-    const total = await Message.countDocuments({ conversationId });
+    const now = new Date();
+    const messageFilter = {
+        conversationId,
+        $or: [
+            { expiresAt: null },
+            { expiresAt: { $exists: false } },
+            { expiresAt: { $gt: now } },
+        ],
+    };
+    const total = await Message.countDocuments(messageFilter);
 
-    const messages = await Message.find({
-        conversationId
-    })
+    const messages = await Message.find(messageFilter)
         .sort({ createdAt: 1 })
         .skip(skip)
         .limit(limit)

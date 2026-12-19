@@ -403,7 +403,11 @@ export default function UserProfileScreen() {
                   {profile.professionalProfile.resumeUrl ? (
                     <TouchableOpacity
                       style={[styles.primaryBtn, { marginTop: 10, alignSelf: 'flex-start' }]}
-                      onPress={() => Linking.openURL(profile.professionalProfile!.resumeUrl!).catch(() => {})}
+                      onPress={() => {
+                        const resumeUrl = profile.professionalProfile!.resumeUrl!.trim();
+                        if (!/^(https?:)/i.test(resumeUrl)) return;
+                        Linking.openURL(resumeUrl).catch(() => {});
+                      }}
                     >
                       <Text style={styles.primaryBtnText}>View Resume / CV</Text>
                     </TouchableOpacity>

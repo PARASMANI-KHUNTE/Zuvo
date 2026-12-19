@@ -412,8 +412,16 @@ const startServer = async () => {
                     createdAt: new Date().toISOString()
                 };
 
-                // 1. Emit to room for immediate feedback
-                io.to(`room:${conversationId}`).emit("chat:message", messageData);
+                // 1. Emit to room for immediate feedback (redact view-once payloads so clients must consume via API)
+                const broadcastData = messageData.viewOnce
+                    ? {
+                          ...messageData,
+                          consumed: false,
+                          content: "View-once media",
+                          attachments: (messageData.attachments || []).map((a) => ({ ...a, url: "" })),
+                      }
+                    : messageData;
+                io.to(`room:${conversationId}`).emit("chat:message", broadcastData);
 
                 // 2. Publish to MessageBus for persistence (Worker stores raw sender ObjectId)
                 await MessageBus.publish("zuvo_tasks", {
