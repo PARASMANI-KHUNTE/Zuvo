@@ -40,9 +40,12 @@ const connectDB = async () => {
 
         const mongoURI = resolveMongoUri(uri, dbName);
 
+        const maxPoolSize = Math.max(5, Number.parseInt(process.env.MONGO_MAX_POOL_SIZE || "30", 10) || 30);
+        const minPoolSize = Math.min(maxPoolSize, Math.max(1, Number.parseInt(process.env.MONGO_MIN_POOL_SIZE || "5", 10) || 5));
+
         await mongoose.connect(mongoURI, {
-            maxPoolSize: 10,
-            minPoolSize: 2,
+            maxPoolSize,
+            minPoolSize,
             serverSelectionTimeoutMS: 5000,
             socketTimeoutMS: 45000,
             connectTimeoutMS: 10000,

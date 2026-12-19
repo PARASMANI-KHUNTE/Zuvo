@@ -54,20 +54,23 @@ node backend/load-tests/staged-load.js --base-url=http://localhost:5000 --email=
 ```
 k6 scripts (`backend/load-tests/basic-load.js`, `backend/load-tests/login-stress.js`) are also provided for teams using k6.
 
-#### Verified Local Benchmark (Docker Desktop 29.5.2, 20 containers, default rate limits)
-Run against `http://localhost:5000` seeded with dummy data (`13,678` total requests, authenticated as `alex@zuvo.dev`):
+#### Verified Local Benchmarks (Docker Desktop 29.5.2, 20 containers)
 
-| Stage (VUs) | Requests | 200 OK | 429 Rate-Limited | 5xx Errors | Client Timeouts | RPS | p50 (ms) | p95 (ms) | p99 (ms) |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **10** | 2,548 | 2,437 | 111 | 0 | 0 | 317.9 | 26.5 | 64.9 | 138.1 |
-| **25** | 3,353 | 3,071 | 277 | 0 | 5 | 276.8 | 46.7 | 85.2 | 120.7 |
-| **50** | 3,600 | 2,820 | 780 | 0 | 0 | 445.4 | 104.9 | 178.2 | 258.4 |
-| **100** | 4,177 | 3,128 | 1,049 | 0 | 0 | 513.2 | 173.6 | 271.7 | 628.3 |
+**Unthrottled `200 OK` Benchmark (`--base-url=http://127.0.0.1:5000 --mode=read`, 8s/stage, `11,588` real `200 OK` requests, `0` errors, `0` timeouts, `0` `429`s)** after tuning gateway `maxSockets: 256`, `keepAliveTimeout: 65s`, MongoDB `maxPoolSize: 30`, and configurable rate limits:
+
+| Stage (VUs) | Requests | `200 OK` RPS | Error % | Timeouts | `429`s | p50 (ms) | p95 (ms) | p99 (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **10** | 3,136 | **390.9** | 0% | 0 | 0 | 23.1 | **47.0** | **63.0** |
+| **25** | 2,854 | **354.3** | 0% | 0 | 0 | 65.7 | 122.9 | 170.2 |
+| **50** | 2,720 | **334.8** | 0% | 0 | 0 | 140.4 | 229.8 | 357.3 |
+| **100** | 2,878 | **349.0** | 0% | 0 | 0 | 224.5 | 371.8 | 2,930.4 |
+
+*Prior default-limit run (`http://localhost:5000`, `13,678` requests): `317.9 / 276.8 / 445.4 / 513.2` total RPS (including `111 / 277 / 780 / 1,049` fast `429` rejections from single-IP limits on Blog/Search/Explore, and 5 Windows `localhost` IPv6 loopback timeouts at 25 VUs).*
 
 - **Security & failure probes (`7/7` passed)**: unauthenticated `/feed` (`401`), invalid stream `ObjectId` (`400`), direct & URL-encoded `/internal/` bypass routes (`404`), invalid marketplace geo bounds (`400`), and malformed JSON (`400`).
 - **E2E smoke (`21/21` passed)** + full micro-post CRUD cycle (`create -> read -> edit -> like -> unlike -> save -> delete`).
 - **AI/ML outage resilience**: with `backend-ai-ml-1` stopped, `/feed/for-you`, `/search`, `/blogs`, and `/auth/me` all stayed `200` with zero cascading failures.
-- **Methodology note**: Single-IP runs hit the default per-IP rate limiters on `/api/v1/blogs` (`1,037`), `/api/v1/search` (`639`), and `/api/v1/search/explore` (`541`); those fast `429` rejections raise peak RPS and lower tail latency relative to a fully unthrottled DB-backed benchmark. The 5 client-side timeouts occurred only in the 25-VU stage (`max=8014.9ms`, zero gateway logs `>= 1s`). For pure backend capacity measurement, re-run with `RATE_LIMIT_MAX` raised and longer stages (`60s+`).
+- **Methodology note**: Targeting `127.0.0.1` avoids Windows Node `localhost` IPv6 (`::1`) loopback stalls in Docker Desktop. Single-host container runs still show `p99` tail queuing at `100` VUs (`2.9s`); horizontal replicas and a larger seeded DB (`10k+` posts) are recommended before high-traffic production rollout.
 
 ### 5. Interactive Endpoints
 - **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs) (disabled in production unless `ENABLE_API_DOCS=true`)

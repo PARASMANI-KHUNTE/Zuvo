@@ -42,6 +42,7 @@ services:
       - MARKETPLACE_SERVICE_URL=http://marketplace:8009
       - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL:-http://localhost:7880}
       - JAEGER_ENDPOINT=http://jaeger:14268/api/traces
+      - GATEWAY_MAX_SOCKETS=${GATEWAY_MAX_SOCKETS:-256}
       - REDIS_URL=redis://redis:6379
       - JWT_SECRET=${JWT_SECRET:-dev-access-secret}
       - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET:-dev-access-secret}
@@ -88,6 +89,8 @@ services:
       - BLOG_INTERNAL_URL=http://blog:8001
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
       - AI_ML_INTERNAL_URL=http://ai-ml:8008
+      - RATE_LIMIT_MAX=${BLOG_RATE_LIMIT_MAX:-600}
+      - MONGO_MAX_POOL_SIZE=${MONGO_MAX_POOL_SIZE:-30}
     depends_on:
       - mongodb
       - redis
@@ -208,6 +211,9 @@ services:
       - INTERACTIONS_INTERNAL_URL=http://interactions:8002
       - BLOG_INTERNAL_URL=http://blog:8001
       - AI_ML_INTERNAL_URL=http://ai-ml:8008
+      - SEARCH_RATE_LIMIT_MAX=${SEARCH_RATE_LIMIT_MAX:-1000}
+      - EXPLORE_RATE_LIMIT_MAX=${EXPLORE_RATE_LIMIT_MAX:-1200}
+      - MONGO_MAX_POOL_SIZE=${MONGO_MAX_POOL_SIZE:-30}
     depends_on:
       - mongodb
       - redis
