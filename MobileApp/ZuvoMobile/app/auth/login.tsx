@@ -76,7 +76,11 @@ export default function LoginScreen() {
             if (result.type === 'success' && (result as any).url) {
                 const { queryParams } = Linking.parse((result as any).url);
                 if (queryParams?.token) {
-                    await login(queryParams.token as string);
+                    await login(
+                        queryParams.token as string,
+                        undefined,
+                        typeof queryParams.refreshToken === 'string' ? queryParams.refreshToken : undefined
+                    );
                     router.replace('/(tabs)' as Href);
                 } else if (queryParams?.error) {
                     Alert.alert('Google Sign-In Failed', 'Could not authenticate with Google.');

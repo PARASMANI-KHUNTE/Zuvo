@@ -72,6 +72,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
         });
 
         newSocket.on('connect_error', (err) => {
+            if (version !== connectionVersion.current) return;
             console.error('[Socket] Connection error:', err.message);
             if (err.message === 'Authentication required' || err.message === 'Invalid or expired token') {
                 newSocket.disconnect();

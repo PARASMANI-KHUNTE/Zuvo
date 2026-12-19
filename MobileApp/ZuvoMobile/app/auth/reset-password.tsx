@@ -27,8 +27,9 @@ export default function ResetPasswordScreen() {
 
   const handleSubmit = async () => {
     const cleanOtp = otp.replace(/\D/g, '');
-    if (!email.trim() || cleanOtp.length !== 6 || newPassword.length < 8) {
-      setError('Enter your email, 6-digit OTP, and a password of at least 8 characters.');
+    const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(newPassword);
+    if (!email.trim() || cleanOtp.length !== 6 || !strongPassword) {
+      setError('Enter your email, 6-digit OTP, and an 8+ character password with uppercase, lowercase, and a number.');
       return;
     }
 

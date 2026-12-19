@@ -25,6 +25,7 @@ export default function EditPostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const postId = Array.isArray(id) ? id[0] : id;
 
+  const [postType, setPostType] = useState<string>('article');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
@@ -42,6 +43,7 @@ export default function EditPostScreen() {
         const res = await api.get(`/api/v1/blogs/${postId}`);
         const post = res.data?.data;
         if (post) {
+          setPostType(post.postType || 'article');
           setTitle(post.title || '');
           setContent(post.content || '');
           setStatus(post.status === 'draft' ? 'draft' : 'published');
@@ -76,8 +78,8 @@ export default function EditPostScreen() {
   };
 
   const handleSave = async () => {
-    if (!title.trim() || !content.trim() || !postId) {
-      Alert.alert('Missing details', 'Title and body are required.');
+    if ((postType === 'article' && !title.trim()) || !content.trim() || !postId) {
+      Alert.alert('Missing details', postType === 'article' ? 'Title and body are required.' : 'Body content is required.');
       return;
     }
 

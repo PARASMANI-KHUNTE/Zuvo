@@ -61,14 +61,27 @@ export default function LiveStreamRoomScreen() {
     socket.emit('stream:join', id);
     const onComment = (c: any) => setComments((prev) => [...prev.slice(-80), c]);
     const onHeart = (d: any) => { if (typeof d?.heartsCount === 'number') setHearts(d.heartsCount); };
+    const onViewers = (d: any) => {
+      if (typeof d?.viewerCount === 'number') {
+        setStream((prev: any) => (prev ? { ...prev, viewerCount: d.viewerCount } : prev));
+      }
+    };
+    const onEnded = () => {
+      Alert.alert('Stream Ended', 'The host ended this broadcast.');
+      loadStream();
+    };
     socket.on('stream:comment', onComment);
     socket.on('stream:heart', onHeart);
+    socket.on('stream:viewers', onViewers);
+    socket.on('stream:ended', onEnded);
     return () => {
       socket.emit('stream:leave', id);
       socket.off('stream:comment', onComment);
       socket.off('stream:heart', onHeart);
+      socket.off('stream:viewers', onViewers);
+      socket.off('stream:ended', onEnded);
     };
-  }, [socket, id]);
+  }, [socket, id, loadStream]);
 
   const isHost = Boolean(viewerId && stream?.hostId?.toString() === viewerId);
 
@@ -125,8 +138,12 @@ export default function LiveStreamRoomScreen() {
             <TouchableOpacity
               style={[styles.btn, { flex: 1, backgroundColor: ZuvoTheme.surface }]}
               onPress={async () => {
-                await api.post(`/api/v1/streams/${id}/cohost/request`).catch(() => null);
-                Alert.alert('Requested', 'Co-host request sent.');
+                try {
+                  await api.post(`/api/v1/streams/${id}/cohost/request`);
+                  Alert.alert('Requested', 'Co-host request sent.');
+                } catch (err: any) {
+                  Alert.alert('Error', err?.response?.data?.message || 'Could not send co-host request.');
+                }
               }}
             >
               <Text style={styles.btnText}>Request Co-Host</Text>

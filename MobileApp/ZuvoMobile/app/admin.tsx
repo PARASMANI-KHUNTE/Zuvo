@@ -164,12 +164,18 @@ export default function AdminScreen() {
   const handleSaveFeedConfig = async () => {
     setBusy(true);
     try {
+      const parseWeight = (raw: string, fallback: number) => {
+        const trimmed = raw.trim();
+        if (!trimmed) return fallback;
+        const n = Number(trimmed);
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      };
       const numericWeights = {
-        interest: Number(weights.interest) || 2.5,
-        affinity: Number(weights.affinity) || 2.0,
-        dwell: Number(weights.dwell) || 1.5,
-        engagement: Number(weights.engagement) || 1.2,
-        freshness: Number(weights.freshness) || 3.0,
+        interest: parseWeight(weights.interest, 2.5),
+        affinity: parseWeight(weights.affinity, 2.0),
+        dwell: parseWeight(weights.dwell, 1.5),
+        engagement: parseWeight(weights.engagement, 1.2),
+        freshness: parseWeight(weights.freshness, 3.0),
       };
       const pinnedPostIds = pinnedInput.split(',').map((s) => s.trim()).filter(Boolean);
       const suppressedTags = suppressedInput.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
