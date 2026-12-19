@@ -23,25 +23,42 @@ You can launch the complete ecosystem (Database, Cache, Telemetry, and Microserv
 git clone https://github.com/PARASMANI-KHUNTE/Zuvo.git
 cd Zuvo
 
-# Start MongoDB, Redis, Jaeger Tracing, and Gateway
-docker compose -f backend/docker-compose.yml up -d
+# Start the complete stack (MongoDB, Redis, Qdrant, LiveKit, Gateway, and 13 microservices)
+docker compose up -d
 
 # Verify containers are healthy
-docker compose -f backend/docker-compose.yml ps
+docker compose ps
 ```
 
 ### 3. Run Automated Tests
-Verify circuit breakers, authentication, and service isolation contracts:
+Verify circuit breakers, authentication, security hardening, and Web/Mobile utilities:
 ```bash
-cd backend
-npm test
-```
-*Result: 90+ automated unit, security, and resilience test cases across 28 test files — see [`documentation/TEST_PLAN.md`](documentation/TEST_PLAN.md) for the full strategy.*
+# Backend (170 tests across Node services)
+cd backend && npm test
 
-### 4. Interactive Endpoints
-- **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs)
+# AI/ML Service (4 pytest tests)
+cd backend/services/ai-ml && python -m pytest -q
+
+# Web (5 unit tests + typecheck + lint)
+cd Web && npm test && npx tsc --noEmit && npx eslint --max-warnings 0 src
+
+# Mobile (9 unit tests + typecheck + lint)
+cd MobileApp/ZuvoMobile && npm test && npx tsc --noEmit && npx expo lint
+```
+*Total: **188 automated tests** passing across Backend, AI/ML, Web, and Mobile — see [`documentation/TEST_PLAN.md`](documentation/TEST_PLAN.md) for the full strategy.*
+
+### 4. Staged Load & Failure Testing
+Once the stack is running, run the zero-dependency Node.js staged load & security probe runner (`10 -> 25 -> 50 -> 100` concurrent VUs):
+```bash
+node backend/load-tests/staged-load.js --base-url=http://localhost:5000 --email=alex@zuvo.dev --password="$LOAD_TEST_PASSWORD" --stages=10,25,50,100 --duration=8
+```
+k6 scripts (`backend/load-tests/basic-load.js`, `backend/load-tests/login-stress.js`) are also provided for teams using k6.
+
+### 5. Interactive Endpoints
+- **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs) (disabled in production unless `ENABLE_API_DOCS=true`)
 - **Jaeger Distributed Tracing UI**: [http://localhost:16686](http://localhost:16686)
-- **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics) (and `:8000`–`:8010/metrics`; requires `Authorization: Bearer $METRICS_SECRET` when configured; alerts in `backend/prometheus-alerts.yml`)
+- **Prometheus Metrics**: [http://localhost:5000/metrics](http://localhost:5000/metrics) (and `:8000`–`:8012/metrics`; requires `Authorization: Bearer $METRICS_SECRET` when configured; alerts in `backend/observability/prometheus-alerts.yml`)
+- **Production Compose**: [`docker-compose.prod.yml`](docker-compose.prod.yml) behind [`nginx/nginx.conf`](nginx/nginx.conf)
 - **Admin Control Center**: Web `/admin` (or `GET http://localhost:5000/admin/dlq`, `/admin/analytics`, `/admin/audit-logs` with admin JWT) & Mobile `Settings -> Admin Console`
 - **Gateway Health Check**: [http://localhost:5000/health](http://localhost:5000/health)
 
@@ -49,7 +66,7 @@ npm test
 
 ## 🏗️ System Architecture
 
-Zuvo is partitioned into **10 specialized microservices** (9 Node.js + 1 Python FastAPI AI/ML service) coordinated through an **API Gateway** and a shared infrastructure kernel (`@zuvo/shared`).
+Zuvo is partitioned into **13 specialized microservices** (12 Node.js + 1 Python FastAPI AI/ML service) coordinated through an **API Gateway**, **LiveKit** (WebRTC SFU), **Qdrant** (vector DB), and a shared infrastructure kernel (`@zuvo/shared`).
 
 ```mermaid
 graph TD
@@ -87,8 +104,13 @@ graph TD
 7. **Media Service (`services/media`)**: Streaming file uploads via Multer, Cloudinary storage, AI alt-text generation, and FFmpeg video transcoding pipelines.
 8. **Realtime Service (`services/realtime`)**: Socket.io cluster using `@socket.io/redis-adapter` for multi-node event broadcasts, typing indicators, and push updates.
 9. **Search Service (`services/search`)**: Hybrid full-text/regex + Qdrant semantic search with versioned Redis caching.
-10. **Worker Service (`services/worker`)**: Redis Streams consumer (`zuvo_tasks` / `zuvo_tasks:dlq`) for feed fan-out, notifications, search cache invalidation, AI enrichment, moderation, behaviour aggregation, GDPR scrubbing, and `/admin/*` ops APIs.
-11. **AI/ML Service (`services/ai-ml`)**: Python FastAPI service backed by Qdrant for embeddings, semantic search, related posts, writing assist, TL;DR/Q&A, smart chat replies, feed ranking, auth fraud scoring, and text/media moderation.
+10. **Worker Service (`services/worker`)**: Redis Streams consumer (`zuvo_tasks` / `zuvo_tasks:dlq`) for feed fan-out, notifications, search cache invalidation, AI enrichment, moderation, behaviour aggregation, VOD archiving, listing indexing, GDPR scrubbing, and `/admin/*` ops APIs.
+11. **AI/ML Service (`services/ai-ml`)**: Python FastAPI service backed by Qdrant for embeddings, semantic search, related posts, writing assist, TL;DR/Q&A, smart chat replies, feed ranking, auth/listing fraud scoring, and text/media moderation.
+12. **Community & Org Service (`services/community-org`, `:8012`)**: Organizations (multi-tenant RBAC with `Acting-As-Org` context), communities (public/restricted/private with moderator queues & rules), job postings, and recruiter applicant workflows.
+13. **Live & Calls Service (`services/live`, `:8011`)**: LiveKit-backed video live streams, co-host approvals, audio Spaces, 1-on-1/group voice & video calls, and SHA-256-verified LiveKit webhooks.
+14. **Marketplace Service (`services/marketplace`, `:8009`)**: Classified listings (`sell`/`rent`/`service`), geospatial search, saved listings, verified seller reviews, chat-native offers, and escrow intent hooks.
+
+> **Client Parity Note**: Web (`Web/`) supports full LiveKit video/audio rooms, HLS/VOD playback, and multi-column Explore Masonry/Mosaic. Mobile (`MobileApp/ZuvoMobile/`) runs in Expo Go with REST/Socket.IO control rooms for Live/Spaces/Calls (native LiveKit WebRTC media requires an Expo dev build) and a custom lightweight Markdown renderer.
 
 ### Shared Infrastructure Kernel (`@zuvo/shared`)
 All services import one governance layer instead of duplicating logic:
