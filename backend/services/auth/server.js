@@ -36,10 +36,11 @@ app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(passport.initialize());
 
 // Rate Limiting (exempt service-to-service /internal routes)
+const INTERNAL_AUTH_PATH_RE = /^\/v1\/auth\/internal(?:\/|$)/i;
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // limit each IP to 100 requests per windowMs
-    skip: (req) => req.originalUrl.toLowerCase().includes("/internal"),
+    max: Math.max(10, Number.parseInt(process.env.RATE_LIMIT_MAX || "100", 10) || 100),
+    skip: (req) => INTERNAL_AUTH_PATH_RE.test(req.path || "") && Boolean(req.headers["x-internal-token"]),
     message: "Too many requests from this IP, please try again after 15 minutes"
 });
 app.use("/api", limiter);

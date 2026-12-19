@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import apiClient from "@/lib/api";
-import { safeImageSrc } from "@/lib/media";
+import { safeImageSrc, safeHref } from "@/lib/media";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmationContext";
 import { PostPoll } from "@/hooks/usePosts";
@@ -484,7 +484,7 @@ const PostCard = React.memo(function PostCard({
                                     </div>
                                 ) : (
                                     <a
-                                        href={item.url}
+                                        href={safeHref(item.url)}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         onClick={(e) => e.stopPropagation()}

@@ -2,34 +2,16 @@ const mongoSanitize = require("express-mongo-sanitize");
 
 /**
  * Enterprise Security Hardening Middleware
- * Sanitizes inputs against NoSQL operator injection and basic script tags
- * without corrupting valid URLs or passwords.
+ * Sanitizes body, params, and query against NoSQL operator injection
+ * without corrupting passwords, markdown, or valid URLs.
  */
 const securityMiddleware = [
     (req, res, next) => {
         if (req.body) mongoSanitize.sanitize(req.body);
         if (req.params) mongoSanitize.sanitize(req.params);
-        next();
-    },
-    (req, res, next) => {
-        if (req.body) stripXSS(req.body);
-        if (req.params) stripXSS(req.params);
+        if (req.query) mongoSanitize.sanitize(req.query);
         next();
     }
 ];
-
-function stripXSS(obj) {
-    if (typeof obj === "string") {
-        return obj
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;");
-    }
-    if (typeof obj === "object" && obj !== null) {
-        for (const key of Object.keys(obj)) {
-            obj[key] = stripXSS(obj[key]);
-        }
-    }
-    return obj;
-}
 
 module.exports = securityMiddleware;

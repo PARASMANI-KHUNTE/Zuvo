@@ -4,6 +4,7 @@ import { Award, Briefcase, GraduationCap, ExternalLink, FileText, MessageSquareQ
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
+import { safeHref } from "@/lib/media";
 
 interface CareerProfileTabProps {
     profileUser: any;
@@ -150,7 +151,7 @@ export default function CareerProfileTab({ profileUser, isOwnProfile }: CareerPr
                         </div>
                         {prof.resumeUrl && (
                             <a
-                                href={prof.resumeUrl}
+                                href={safeHref(prof.resumeUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="px-3.5 py-2 rounded-lg bg-white text-black text-xs font-semibold hover:bg-zinc-200 flex items-center gap-1.5"
@@ -245,7 +246,7 @@ export default function CareerProfileTab({ profileUser, isOwnProfile }: CareerPr
                         {prof.portfolio.map((proj: any, i: number) => (
                             <a
                                 key={i}
-                                href={proj.url}
+                                href={safeHref(proj.url)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="p-3.5 rounded-lg bg-white/[0.03] border border-white/[0.08] hover:border-white/20 transition-colors space-y-1 block"

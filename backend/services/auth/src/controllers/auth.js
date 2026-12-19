@@ -32,13 +32,16 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
     // Hash and store refresh token with metadata
     const userWithTokens = await User.findById(user._id).select("+refreshTokens");
 
-    // Prune sessions (Max 5)
+    // Prune revoked/stale sessions (> 7d) before enforcing max 5 active sessions
+    const sessionCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    userWithTokens.refreshTokens = (userWithTokens.refreshTokens || []).filter((t) => {
+        if (t.revoked) return false;
+        const createdMs = new Date(t.createdAt || Date.now()).getTime();
+        return createdMs >= sessionCutoff;
+    });
     if (userWithTokens.refreshTokens.length >= 5) {
-        const activeTokens = userWithTokens.refreshTokens.filter(t => !t.revoked);
-        if (activeTokens.length >= 5) {
-            activeTokens.sort((a, b) => a.createdAt - b.createdAt);
-            activeTokens[0].revoked = true;
-        }
+        userWithTokens.refreshTokens.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+        userWithTokens.refreshTokens.splice(0, userWithTokens.refreshTokens.length - 4);
     }
 
     userWithTokens.refreshTokens.push({
@@ -55,7 +58,7 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
         .json({
             success: true,
             accessToken,
-            ...(isMobileClient(req) || req.body?.refreshToken ? { refreshToken } : {}),
+            ...(isMobileClient(req) ? { refreshToken } : {}),
             user: {
                 id: user._id,
                 _id: user._id,
@@ -118,7 +121,9 @@ exports.searchInternalUsers = asyncHandler(async (req, res, next) => {
 
 // @route   POST /api/v1/auth/register
 exports.register = asyncHandler(async (req, res, next) => {
-    const { name, email, username, password } = req.body;
+    const { name, password } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const username = String(req.body.username || "").trim().toLowerCase();
 
     const risk = await evaluateAuthRisk(email, req);
     if (risk.action === "block") {
@@ -162,7 +167,8 @@ exports.register = asyncHandler(async (req, res, next) => {
 
 // @route   POST /api/v1/auth/login
 exports.login = asyncHandler(async (req, res, next) => {
-    const { email, password } = req.body;
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const { password } = req.body;
     if (!email || !password) {
         return res.status(400).json({ success: false, message: "Please provide an email and password" });
     }
@@ -205,7 +211,7 @@ exports.login = asyncHandler(async (req, res, next) => {
 
 // @route   POST /api/v1/auth/logout
 exports.logout = asyncHandler(async (req, res, next) => {
-    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    const refreshToken = req.cookies?.refreshToken || (isMobileClient(req) ? req.body?.refreshToken : null);
     if (refreshToken) {
         const userId = req.user?._id || req.user?.id;
         const user = userId ? await User.findById(userId).select("+refreshTokens") : null;
@@ -214,6 +220,8 @@ exports.logout = asyncHandler(async (req, res, next) => {
             const tokenRecord = user.refreshTokens.find(t => t.tokenHash === tokenHash);
             if (tokenRecord) {
                 tokenRecord.revoked = true;
+                // Explicitly expire rotation grace window on logout
+                tokenRecord.lastUsed = new Date(0);
                 await user.save({ validateBeforeSave: false });
             }
         }
@@ -229,7 +237,7 @@ exports.logout = asyncHandler(async (req, res, next) => {
 
 // @route   POST /api/v1/auth/refresh-token
 exports.refreshToken = asyncHandler(async (req, res, next) => {
-    const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+    const refreshToken = req.cookies?.refreshToken || (isMobileClient(req) ? req.body?.refreshToken : null);
     logger.info(`refreshToken: Attempting refresh. Cookie present: ${!!req.cookies?.refreshToken}, body present: ${!!req.body?.refreshToken}`);
 
     if (!refreshToken) {
@@ -309,7 +317,10 @@ exports.forgotPassword = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ success: false, message: "Valid email is required" });
     }
     const user = await User.findOne({ email: email.trim().toLowerCase() });
-    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user) {
+        // Return generic 200 to prevent account enumeration
+        return res.status(200).json({ success: true, message: "If an account exists with that email, an OTP has been sent." });
+    }
 
     const otp = crypto.randomInt(100000, 999999).toString();
     user.resetPasswordHash = user.hashToken(otp);
@@ -347,13 +358,25 @@ exports.resetPassword = asyncHandler(async (req, res, next) => {
         return res.status(429).json({ success: false, message: `Too many attempts. Try again in ${remaining} seconds.` });
     }
 
-    if (user.resetPasswordHash !== user.hashToken(otp)) {
-        user.otpAttempts = (user.otpAttempts || 0) + 1;
-        if (user.otpAttempts >= 5) {
-            user.otpLockedUntil = Date.now() + 15 * 60 * 1000;
-            user.otpAttempts = 0;
+    const expectedHash = Buffer.from(String(user.resetPasswordHash || ""), "utf8");
+    const providedHash = Buffer.from(String(user.hashToken(otp)), "utf8");
+    const otpMatches =
+        expectedHash.length > 0 &&
+        expectedHash.length === providedHash.length &&
+        crypto.timingSafeEqual(expectedHash, providedHash);
+
+    if (!otpMatches) {
+        const updatedUser = await User.findByIdAndUpdate(
+            user._id,
+            { $inc: { otpAttempts: 1 } },
+            { new: true, select: "+otpAttempts" }
+        );
+        if ((updatedUser?.otpAttempts || 0) >= 5) {
+            await User.updateOne(
+                { _id: user._id },
+                { $set: { otpLockedUntil: Date.now() + 15 * 60 * 1000, otpAttempts: 0 } }
+            );
         }
-        await user.save({ validateBeforeSave: false });
         return res.status(400).json({ success: false, message: "Invalid OTP" });
     }
 
@@ -401,12 +424,14 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
             return res.redirect(errorRedirect('user_not_found'));
         }
 
+        const sessionCutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+        userWithTokens.refreshTokens = (userWithTokens.refreshTokens || []).filter((t) => {
+            if (t.revoked) return false;
+            return new Date(t.createdAt || Date.now()).getTime() >= sessionCutoff;
+        });
         if (userWithTokens.refreshTokens.length >= 5) {
-            const activeTokens = userWithTokens.refreshTokens.filter(t => !t.revoked);
-            if (activeTokens.length >= 5) {
-                activeTokens.sort((a, b) => a.createdAt - b.createdAt);
-                activeTokens[0].revoked = true;
-            }
+            userWithTokens.refreshTokens.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+            userWithTokens.refreshTokens.splice(0, userWithTokens.refreshTokens.length - 4);
         }
         userWithTokens.refreshTokens.push({ tokenHash, ip: req.ip, userAgent: req.get("user-agent") || "unknown" });
         await userWithTokens.save({ validateBeforeSave: false });
@@ -480,7 +505,7 @@ exports.updateProfile = asyncHandler(async (req, res, next) => {
     const user = await User.findByIdAndUpdate(req.user.id || req.user._id, updates, {
         new: true,
         runValidators: true
-    });
+    }).select("-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -resetPasswordExpires -googleId -password");
 
     if (!user) {
         logger.warn(`updateProfile: User not found: ${req.user.id || req.user._id}`);

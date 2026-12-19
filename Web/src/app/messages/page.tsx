@@ -13,7 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import apiClient from "@/lib/api";
 import { useDebouncedCallback } from "@/hooks/useDebouncedCallback";
 import { useToast } from "@/context/ToastContext";
-import { safeImageSrc } from "@/lib/media";
+import { safeImageSrc, safeHref } from "@/lib/media";
 import { uploadMediaFile } from "@/lib/mediaUpload";
 import { safeFormatDate } from "@/lib/date";
 import { CHAT_QUICK_REACTIONS, ChatTheme, resolveChatTheme } from "@/lib/chatThemes";
@@ -735,7 +735,7 @@ function MessagesContent() {
                                                                             ) : (
                                                                                 <a
                                                                                     key={attIdx}
-                                                                                    href={attachment.url}
+                                                                                    href={safeHref(attachment.url)}
                                                                                     target="_blank"
                                                                                     rel="noreferrer"
                                                                                     className="underline break-all text-xs opacity-90"

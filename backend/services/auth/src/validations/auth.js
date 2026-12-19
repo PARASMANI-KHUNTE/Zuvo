@@ -15,6 +15,21 @@ const homeWidgetsSchema = Joi.object({
 const passwordRule = Joi.string().required().min(8).regex(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
     .message("Password must contain at least one uppercase letter, one lowercase letter, and one number");
 
+const safeUrlRule = Joi.string().allow("", null).max(500).custom((value, helpers) => {
+    if (!value) return value;
+    const trimmed = String(value).trim();
+    if (trimmed.startsWith("/")) return trimmed;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+            return trimmed;
+        }
+    } catch {
+        // fall through to invalid error
+    }
+    return helpers.error("any.invalid");
+}, "safe HTTP(S) URL").message("URL must use http://, https://, or a relative path");
+
 // FIX B8: Role removed — users cannot self-assign roles (server assigns "user" by default)
 exports.registerSchema = Joi.object({
     name: Joi.string().required().min(2).max(50),
@@ -47,10 +62,10 @@ exports.updateProfileSchema = Joi.object({
     name: Joi.string().trim().min(2).max(50).optional(),
     username: Joi.string().trim().regex(/^[a-zA-Z0-9_]{3,30}$/).message("Username must be 3-30 alphanumeric/underscore characters").optional(),
     bio: Joi.string().allow("").max(300).optional(),
-    avatar: Joi.string().allow("", null).max(500).optional(),
-    banner: Joi.string().allow("", null).max(500).optional(),
+    avatar: safeUrlRule.optional(),
+    banner: safeUrlRule.optional(),
     location: Joi.string().allow("").max(100).optional(),
-    website: Joi.string().allow("").max(200).optional(),
+    website: safeUrlRule.optional(),
     isPrivate: Joi.boolean().optional(),
     hasSetUsername: Joi.boolean().optional(),
     socials: Joi.object({
@@ -65,8 +80,7 @@ exports.updateProfileSchema = Joi.object({
         availability: Joi.string().valid("open_to_work", "freelancing", "hiring", "none").optional(),
         skills: Joi.array().items(
             Joi.object({
-                name: Joi.string().trim().min(1).max(50).required(),
-                endorsementsCount: Joi.number().min(0).optional()
+                name: Joi.string().trim().min(1).max(50).required()
             })
         ).max(30).optional(),
         experience: Joi.array().items(
@@ -90,12 +104,12 @@ exports.updateProfileSchema = Joi.object({
             Joi.object({
                 _id: Joi.string().optional(),
                 title: Joi.string().trim().max(100).required(),
-                url: Joi.string().trim().max(400).required(),
+                url: safeUrlRule.required(),
                 description: Joi.string().trim().max(300).allow("").optional(),
                 tags: Joi.array().items(Joi.string().trim().max(30)).max(8).optional()
             })
         ).max(15).optional(),
-        resumeUrl: Joi.string().allow("").max(500).optional()
+        resumeUrl: safeUrlRule.optional()
     }).optional()
 });
 

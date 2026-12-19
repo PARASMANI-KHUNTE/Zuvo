@@ -45,7 +45,8 @@ const renderInline = (text: string, keyPrefix: string): React.ReactNode[] => {
           key={key}
           style={styles.link}
           onPress={() => {
-            Linking.openURL(url).catch(() => {
+            if (!/^(https?:|mailto:)/i.test(url.trim())) return;
+            Linking.openURL(url.trim()).catch(() => {
               // Ignore malformed or unsupported links.
             });
           }}

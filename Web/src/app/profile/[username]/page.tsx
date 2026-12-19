@@ -11,7 +11,7 @@ import CareerProfileTab from "@/app/components/CareerProfileTab";
 import apiClient from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
-import { safeImageSrc } from "@/lib/media";
+import { safeImageSrc, safeHref } from "@/lib/media";
 import { safeFormatDate } from "@/lib/date";
 
 export default function ProfilePage() {
@@ -329,7 +329,7 @@ export default function ProfilePage() {
                             {user.website && (
                                 <div className="flex items-center gap-2">
                                     <LinkIcon className="w-3.5 h-3.5 text-zinc-500" />
-                                    <a href={user.website} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline">{user.website.replace("https://", "").replace("http://", "")}</a>
+                                    <a href={safeHref(user.website)} target="_blank" rel="noopener noreferrer" className="text-zinc-300 hover:text-white underline">{user.website.replace("https://", "").replace("http://", "")}</a>
                                 </div>
                             )}
                             <div className="flex items-center gap-2">
