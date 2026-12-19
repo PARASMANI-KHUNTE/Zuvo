@@ -34,6 +34,7 @@ const workspaceManifest = require("./domain/workspaceManifest");
 const chatThemes = require("./domain/chatThemes");
 const richPosts = require("./domain/richPosts");
 const contextAuth = require("./domain/contextAuth");
+const communityVisibility = require("./domain/communityVisibility");
 const { escapeRegex } = require("./utils/regex");
 
 module.exports = {
@@ -77,5 +78,6 @@ module.exports = {
     chatThemes,
     richPosts,
     contextAuth,
+    communityVisibility,
     escapeRegex
 };

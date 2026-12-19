@@ -1,7 +1,7 @@
 const express = require("express");
 const compression = require("compression");
 const dotenv = require("dotenv");
-const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, attachPostViewerState, richPosts, models, HealthCheck, audit } = require("@zuvo/shared");
+const { logger, requestTrace, connectRedis, redisClient, connectDB, initTracing, metrics, faultInjection, errorHandler, authenticate, authorize, internalServices, attachAuthorProfiles, attachPostViewerState, richPosts, models, HealthCheck, audit, communityVisibility } = require("@zuvo/shared");
 const startService = require("./src/startup");
 const { filterVisibleFeedItems } = require("./src/filterFeedItems");
 const { buildRankCandidates, applyRankedOrder } = require("./src/utils/rankFeed");
@@ -14,6 +14,8 @@ initTracing(process.env.SERVICE_NAME);
 const Post = models.Post();
 const HiddenPost = models.HiddenPost();
 const Relationship = models.Relationship();
+const Community = models.Community();
+const CommunityMember = models.CommunityMember();
 
 const app = express();
 
@@ -75,7 +77,9 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
                 userId,
                 Post,
                 HiddenPost,
-                Relationship
+                Relationship,
+                Community,
+                CommunityMember
             });
             const paginated = await attachPostViewerState(items.slice(skip, skip + limit), userId);
             return res.status(200).json({
@@ -119,6 +123,10 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
         );
         const filteredFollowing = followingIds.filter(id => !blockedUserIds.has(id.toString()));
 
+        const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(userId, {
+            isAdmin: req.user?.role === "admin",
+        });
+
         // Fetch posts with filtering
         const filter = {
             author: { $in: filteredFollowing },
@@ -126,6 +134,9 @@ app.get("/api/v1/feed", authenticate, async (req, res, next) => {
             isDeleted: { $ne: true },
             moderationStatus: { $ne: "flagged_hidden" }
         };
+        if (hiddenCommunityIds.length > 0) {
+            filter.communityId = { $nin: hiddenCommunityIds };
+        }
         if (hiddenPostIds.length > 0) {
             filter._id = { $nin: hiddenPostIds };
         }

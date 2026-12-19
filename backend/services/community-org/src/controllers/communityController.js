@@ -1,4 +1,4 @@
-const { asyncHandler, models, audit, richPosts } = require("@zuvo/shared");
+const { asyncHandler, models, audit, richPosts, escapeRegex } = require("@zuvo/shared");
 
 const Community = models.Community();
 const CommunityMember = models.CommunityMember();
@@ -87,12 +87,13 @@ exports.listCommunities = asyncHandler(async (req, res) => {
         filter.category = category;
     }
     if (q) {
+        const safeQ = escapeRegex(String(q).slice(0, 80));
         filter.$and = [
             {
                 $or: [
-                    { name: { $regex: q, $options: "i" } },
-                    { description: { $regex: q, $options: "i" } },
-                    { category: { $regex: q, $options: "i" } },
+                    { name: { $regex: safeQ, $options: "i" } },
+                    { description: { $regex: safeQ, $options: "i" } },
+                    { category: { $regex: safeQ, $options: "i" } },
                 ],
             },
         ];
@@ -244,10 +245,20 @@ exports.leaveCommunity = asyncHandler(async (req, res) => {
 
 // @route GET /api/v1/communities/:slugOrId/members
 exports.getCommunityMembers = asyncHandler(async (req, res) => {
-    const { communityId } = req.communityContext;
+    const { communityId, role } = req.communityContext;
+    const isMod = ["OWNER", "MODERATOR"].includes(role);
     const filter = { communityId };
     if (req.query.status) {
-        filter.status = String(req.query.status).toUpperCase();
+        const requestedStatus = String(req.query.status).toUpperCase();
+        if (!isMod && requestedStatus !== "ACTIVE") {
+            return res.status(403).json({
+                success: false,
+                message: "Only community moderators can view non-active memberships",
+            });
+        }
+        filter.status = requestedStatus;
+    } else if (!isMod) {
+        filter.status = "ACTIVE";
     }
 
     const members = await CommunityMember.find(filter).sort({ createdAt: 1 }).limit(100).lean();
@@ -258,7 +269,10 @@ exports.getCommunityMembers = asyncHandler(async (req, res) => {
 
     res.status(200).json({
         success: true,
-        data: members.map((m) => ({ ...m, user: userMap.get(m.userId.toString()) || null })),
+        data: members.map((m) => {
+            const sanitized = isMod ? m : { _id: m._id, communityId: m.communityId, userId: m.userId, role: m.role, status: m.status, createdAt: m.createdAt };
+            return { ...sanitized, user: userMap.get(m.userId.toString()) || null };
+        }),
     });
 });
 

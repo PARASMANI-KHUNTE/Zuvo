@@ -454,32 +454,59 @@ const startServer = async () => {
             }
         });
 
-        socket.on("disconnect", (reason) => {
+        socket.on("disconnect", async (reason) => {
             logger.info(`User ${userId} disconnected: ${reason}`);
+            if (socket.data?.joinedStreams instanceof Set && socket.data.joinedStreams.size > 0) {
+                const toLeave = [...socket.data.joinedStreams];
+                socket.data.joinedStreams.clear();
+                for (const sId of toLeave) {
+                    const updated = await LiveStream.findOneAndUpdate(
+                        { _id: sId, viewerCount: { $gt: 0 } },
+                        { $inc: { viewerCount: -1 } },
+                        { returnDocument: "after" }
+                    ).select("viewerCount").lean().catch(() => null);
+                    if (updated) {
+                        io.to(`stream:${sId}`).emit("stream:viewers", { streamId: sId, viewerCount: updated.viewerCount });
+                    }
+                }
+            }
         });
 
         // Calling & Live Stream Socket Signaling (#143, #144)
-        socket.on("call:signal", (data) => {
+        socket.on("call:signal", async (data) => {
             if (!data || typeof data !== "object") return;
             const { targetUserId, conversationId, signalType, callId } = data;
-            if (targetUserId) {
+            if (!targetUserId || !conversationId || !ObjectId.isValid(String(conversationId)) || !ObjectId.isValid(String(targetUserId))) return;
+            try {
+                const conv = await Conversation.findById(conversationId).select("participants").lean();
+                if (!conv) return;
+                const participants = (conv.participants || []).map((p) => p.toString());
+                if (!participants.includes(userId.toString()) || !participants.includes(String(targetUserId))) return;
+                if (await Relationship.exists({ status: "blocked", $or: [{ follower: userId, following: targetUserId }, { follower: targetUserId, following: userId }] })) {
+                    return;
+                }
                 io.to(`user:${targetUserId}`).emit("call:signal", {
                     fromUserId: userId,
                     conversationId,
                     signalType,
                     callId,
                 });
+            } catch {
+                // ignore invalid signaling attempts
             }
         });
 
         socket.on("stream:join", async (streamId) => {
-            if (typeof streamId !== "string" || !streamId) return;
+            if (typeof streamId !== "string" || !ObjectId.isValid(streamId)) return;
+            if (!(socket.data.joinedStreams instanceof Set)) socket.data.joinedStreams = new Set();
             socket.join(`stream:${streamId}`);
+            if (socket.data.joinedStreams.has(streamId)) return;
+            socket.data.joinedStreams.add(streamId);
             try {
                 const updated = await LiveStream.findByIdAndUpdate(
                     streamId,
                     { $inc: { viewerCount: 1 } },
-                    { new: true }
+                    { returnDocument: "after" }
                 ).select("viewerCount peakViewers").lean();
                 if (updated) {
                     if ((updated.viewerCount || 0) > (updated.peakViewers || 0)) {
@@ -493,13 +520,14 @@ const startServer = async () => {
         });
 
         socket.on("stream:leave", async (streamId) => {
-            if (typeof streamId !== "string" || !streamId) return;
+            if (typeof streamId !== "string" || !ObjectId.isValid(streamId)) return;
             socket.leave(`stream:${streamId}`);
+            if (!(socket.data.joinedStreams instanceof Set) || !socket.data.joinedStreams.delete(streamId)) return;
             try {
                 const updated = await LiveStream.findOneAndUpdate(
                     { _id: streamId, viewerCount: { $gt: 0 } },
                     { $inc: { viewerCount: -1 } },
-                    { new: true }
+                    { returnDocument: "after" }
                 ).select("viewerCount").lean();
                 if (updated) {
                     io.to(`stream:${streamId}`).emit("stream:viewers", { streamId, viewerCount: updated.viewerCount });
@@ -543,11 +571,14 @@ const startServer = async () => {
 
         socket.on("stream:heart", async (data) => {
             const streamId = typeof data === "string" ? data : data?.streamId;
-            if (!streamId) return;
+            if (!streamId || !ObjectId.isValid(String(streamId))) return;
+            const nowMs = Date.now();
+            if (socket.data.lastHeartMs && nowMs - socket.data.lastHeartMs < 200) return;
+            socket.data.lastHeartMs = nowMs;
             const updated = await LiveStream.findByIdAndUpdate(
                 streamId,
                 { $inc: { heartsCount: 1 } },
-                { new: true }
+                { returnDocument: "after" }
             ).select("heartsCount").lean().catch(() => null);
             io.to(`stream:${streamId}`).emit("stream:heart", {
                 streamId,
@@ -662,7 +693,12 @@ const startServer = async () => {
         try {
             const payload = JSON.parse(raw);
             if (payload?.spaceId) {
-                io.to(`stream:${payload.spaceId}`).emit(payload.event || "space:event", payload);
+                const { token, ...publicPayload } = payload;
+                io.to(`stream:${payload.spaceId}`).emit(payload.event || "space:event", publicPayload);
+                // Deliver sensitive LiveKit publisher tokens ONLY to the promoted user's private room
+                if (token && payload.targetUserId) {
+                    io.to(`user:${payload.targetUserId}`).emit(payload.event || "space:event", payload);
+                }
             }
         } catch (err) {
             logger.error("Failed to parse space_events pubsub payload", err);
@@ -673,7 +709,12 @@ const startServer = async () => {
         try {
             const payload = JSON.parse(raw);
             if (payload?.streamId) {
-                io.to(`stream:${payload.streamId}`).emit(payload.event || "stream:event", payload);
+                const { token, ...publicPayload } = payload;
+                io.to(`stream:${payload.streamId}`).emit(payload.event || "stream:event", publicPayload);
+                // Deliver sensitive LiveKit publisher tokens ONLY to the approved user's private room
+                if (token && payload.userId) {
+                    io.to(`user:${payload.userId}`).emit(payload.event || "stream:event", payload);
+                }
             }
         } catch (err) {
             logger.error("Failed to parse stream_events pubsub payload", err);

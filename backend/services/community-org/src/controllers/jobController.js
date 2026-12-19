@@ -1,4 +1,4 @@
-const { asyncHandler, models, audit } = require("@zuvo/shared");
+const { asyncHandler, models, audit, escapeRegex } = require("@zuvo/shared");
 
 const JobPosting = models.JobPosting();
 const JobApplication = models.JobApplication();
@@ -22,12 +22,13 @@ exports.listJobs = asyncHandler(async (req, res) => {
     if (["full-time", "part-time", "contract", "internship", "freelance"].includes(String(req.query.employmentType || ""))) {
         filter.employmentType = String(req.query.employmentType);
     }
-    const q = String(req.query.q || "").trim();
+    const q = String(req.query.q || "").trim().slice(0, 80);
     if (q) {
+        const safeQ = escapeRegex(q);
         filter.$or = [
-            { title: { $regex: q, $options: "i" } },
-            { description: { $regex: q, $options: "i" } },
-            { skillsRequired: { $regex: q, $options: "i" } },
+            { title: { $regex: safeQ, $options: "i" } },
+            { description: { $regex: safeQ, $options: "i" } },
+            { skillsRequired: { $regex: safeQ, $options: "i" } },
         ];
     }
 

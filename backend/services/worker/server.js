@@ -2,7 +2,7 @@
 dotenv.config();
 const express = require("express");
 const { trace, context, propagation } = require("@opentelemetry/api");
-const { logger, connectRedis, MessageBus, redisClient, connectDB, initTracing, metrics, requireMetricsAuth, faultInjection, HealthCheck, internalServices, models, authenticate, authorize, audit } = require("@zuvo/shared");
+const { logger, connectRedis, MessageBus, redisClient, connectDB, initTracing, metrics, requireMetricsAuth, faultInjection, HealthCheck, internalServices, models, authenticate, authorize, audit, communityVisibility } = require("@zuvo/shared");
 process.env.SERVICE_NAME = process.env.SERVICE_NAME || "worker-service";
 
 // Initialize Tracing FIRST
@@ -387,6 +387,26 @@ const fanOutPost = async (task) => {
         return;
     }
 
+    if (post.communityId) {
+        const Community = models.Community();
+        const CommunityMember = models.CommunityMember();
+        const com = await Community.findById(post.communityId).select("visibility").lean();
+        if (com?.visibility === "private") {
+            const members = await CommunityMember.find({
+                communityId: post.communityId,
+                status: "ACTIVE",
+            })
+                .select("userId")
+                .lean();
+            const memberIds = [...new Set([authorId.toString(), ...members.map((m) => m.userId.toString())])];
+            const author = await internalServices.getUserProfile(authorId);
+            const item = buildFeedItem(post, author);
+            await writeFeedItems(memberIds, [item]);
+            logger.info(`FEED_FANOUT: private community post ${postId} delivered to ${memberIds.length} member(s)`);
+            return;
+        }
+    }
+
     const author = await internalServices.getUserProfile(authorId);
     const item = buildFeedItem(post, author);
 
@@ -407,13 +427,39 @@ const fanOutPost = async (task) => {
 // Pull the most recent posts of a newly followed author into the follower's feed.
 const backfillFeed = async (followerId, authorId) => {
     const Post = models.Post();
-    const posts = await Post.find({ author: authorId, status: "published", isDeleted: { $ne: true } })
+    const hiddenCommunityIds = await communityVisibility.getHiddenPrivateCommunityIds(followerId);
+    const posts = await Post.find({
+        author: authorId,
+        status: "published",
+        isDeleted: { $ne: true },
+        ...(hiddenCommunityIds.length > 0 ? { communityId: { $nin: hiddenCommunityIds } } : {}),
+    })
         .sort({ createdAt: -1 })
         .limit(BACKFILL_POST_LIMIT)
         .select("title slug author tags content media createdAt likesCount commentsCount status")
         .lean();
 
     if (!posts.length) return;
+
+    if (post.communityId) {
+        const Community = models.Community();
+        const CommunityMember = models.CommunityMember();
+        const com = await Community.findById(post.communityId).select("visibility").lean();
+        if (com?.visibility === "private") {
+            const members = await CommunityMember.find({
+                communityId: post.communityId,
+                status: "ACTIVE",
+            })
+                .select("userId")
+                .lean();
+            const memberIds = [...new Set([authorId.toString(), ...members.map((m) => m.userId.toString())])];
+            const author = await internalServices.getUserProfile(authorId);
+            const item = buildFeedItem(post, author);
+            await writeFeedItems(memberIds, [item]);
+            logger.info(`FEED_FANOUT: private community post ${postId} delivered to ${memberIds.length} member(s)`);
+            return;
+        }
+    }
 
     const author = await internalServices.getUserProfile(authorId);
     const items = posts.map(post => buildFeedItem(post, author));
