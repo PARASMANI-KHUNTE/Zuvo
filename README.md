@@ -54,6 +54,21 @@ node backend/load-tests/staged-load.js --base-url=http://localhost:5000 --email=
 ```
 k6 scripts (`backend/load-tests/basic-load.js`, `backend/load-tests/login-stress.js`) are also provided for teams using k6.
 
+#### Verified Local Benchmark (Docker Desktop 29.5.2, 20 containers, default rate limits)
+Run against `http://localhost:5000` seeded with dummy data (`13,678` total requests, authenticated as `alex@zuvo.dev`):
+
+| Stage (VUs) | Requests | 200 OK | 429 Rate-Limited | 5xx Errors | Client Timeouts | RPS | p50 (ms) | p95 (ms) | p99 (ms) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **10** | 2,548 | 2,437 | 111 | 0 | 0 | 317.9 | 26.5 | 64.9 | 138.1 |
+| **25** | 3,353 | 3,071 | 277 | 0 | 5 | 276.8 | 46.7 | 85.2 | 120.7 |
+| **50** | 3,600 | 2,820 | 780 | 0 | 0 | 445.4 | 104.9 | 178.2 | 258.4 |
+| **100** | 4,177 | 3,128 | 1,049 | 0 | 0 | 513.2 | 173.6 | 271.7 | 628.3 |
+
+- **Security & failure probes (`7/7` passed)**: unauthenticated `/feed` (`401`), invalid stream `ObjectId` (`400`), direct & URL-encoded `/internal/` bypass routes (`404`), invalid marketplace geo bounds (`400`), and malformed JSON (`400`).
+- **E2E smoke (`21/21` passed)** + full micro-post CRUD cycle (`create -> read -> edit -> like -> unlike -> save -> delete`).
+- **AI/ML outage resilience**: with `backend-ai-ml-1` stopped, `/feed/for-you`, `/search`, `/blogs`, and `/auth/me` all stayed `200` with zero cascading failures.
+- **Methodology note**: Single-IP runs hit the default per-IP rate limiters on `/api/v1/blogs` (`1,037`), `/api/v1/search` (`639`), and `/api/v1/search/explore` (`541`); those fast `429` rejections raise peak RPS and lower tail latency relative to a fully unthrottled DB-backed benchmark. The 5 client-side timeouts occurred only in the 25-VU stage (`max=8014.9ms`, zero gateway logs `>= 1s`). For pure backend capacity measurement, re-run with `RATE_LIMIT_MAX` raised and longer stages (`60s+`).
+
 ### 5. Interactive Endpoints
 - **API Gateway & Swagger Docs**: [http://localhost:5000/api-docs](http://localhost:5000/api-docs) (disabled in production unless `ENABLE_API_DOCS=true`)
 - **Jaeger Distributed Tracing UI**: [http://localhost:16686](http://localhost:16686)
