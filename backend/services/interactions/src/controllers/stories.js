@@ -78,7 +78,7 @@ exports.getStoryFeed = asyncHandler(async (req, res) => {
             blockedSet.add(fId === viewerId ? tId : fId);
         } else if (fId === viewerId && r.muted) {
             blockedSet.add(tId);
-        } else if (fId === viewerId && r.status === "accepted") {
+        } else if (fId === viewerId && r.status === "following") {
             followingSet.add(tId);
         }
     }

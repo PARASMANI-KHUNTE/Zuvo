@@ -43,7 +43,8 @@ passport.use(new GoogleStrategy({
                 updated = true;
             }
             // Update avatar if not set
-            if (profile.photos && profile.photos.length > 0 && (!user.avatar || user.avatar === "default-avatar.png")) {
+            const isDefaultAvatar = !user.avatar || user.avatar === "default-avatar.png" || user.avatar === "default-avatar.jpg";
+            if (profile.photos && profile.photos.length > 0 && isDefaultAvatar) {
                 user.avatar = profile.photos[0].value;
                 updated = true;
             }

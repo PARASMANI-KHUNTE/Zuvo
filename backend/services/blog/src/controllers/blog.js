@@ -158,6 +158,10 @@ exports.createPost = asyncHandler(async (req, res, next) => {
                 media: Array.isArray(item.media) ? item.media : [],
                 status: createPayload.status || "published",
                 author: actorId,
+                authorType: createPayload.authorType,
+                organizationId: createPayload.organizationId || null,
+                communityId: createPayload.communityId || null,
+                postFlair: createPayload.postFlair || "",
                 threadRootId: post.threadRootId || post._id,
                 threadParentId: parentId,
                 threadOrder: i + 1,
@@ -617,6 +621,23 @@ exports.repostPost = asyncHandler(async (req, res) => {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
 
+    if (!quoteContent) {
+        const existingRepost = await Post.findOne({
+            postType: "repost",
+            author: actorId,
+            repostOfPostId: target._id,
+            isDeleted: { $ne: true },
+        }).lean();
+        if (existingRepost) {
+            const [hydratedExisting] = await richPosts.hydrateRichPosts([existingRepost], actorId);
+            return res.status(200).json({
+                success: true,
+                duplicate: true,
+                data: hydratedExisting,
+            });
+        }
+    }
+
     const created = await Post.create({
         postType: "repost",
         title: "",
@@ -645,8 +666,17 @@ exports.repostPost = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/blogs/:id/thread
 // @access  Public
 exports.getThread = asyncHandler(async (req, res) => {
-    const post = await Post.findById(req.params.id).select("_id threadRootId status").lean();
-    if (!post || post.status !== "published") {
+    const post = await Post.findById(req.params.id).select("_id threadRootId status moderationStatus communityId").lean();
+    if (!post || post.status !== "published" || post.moderationStatus === "flagged_hidden") {
+        return res.status(404).json({ success: false, message: "Post not found" });
+    }
+    const threadViewerId = (req.user?._id || req.user?.id || "").toString();
+    if (
+        post.communityId &&
+        !(await communityVisibility.canAccessCommunityContent(post.communityId, threadViewerId, {
+            isAdmin: req.user?.role === "admin",
+        }))
+    ) {
         return res.status(404).json({ success: false, message: "Post not found" });
     }
     const rootId = post.threadRootId || post._id;
@@ -695,12 +725,12 @@ exports.getPostInsights = asyncHandler(async (req, res) => {
             redisClient.get(`post:impressions:${post._id}`).catch(() => null),
         ]);
         totalDwellMs = Number(dwellHash?.totalMs) || 0;
-        readSessions = Number(dwellHash?.sessions) || 0;
+        readSessions = Number(dwellHash?.sessions || dwellHash?.views) || 0;
         impressions = Number(impRaw) || Number(dwellHash?.impressions) || 0;
     }
 
     const engagementTotal = (post.likesCount || 0) + (post.commentsCount || 0) + (post.repostsCount || 0) + savesCount;
-    const effectiveImpressions = Math.max(impressions, engagementTotal * 4, 1);
+    const effectiveImpressions = impressions > 0 ? impressions : Math.max(engagementTotal, 0);
 
     res.status(200).json({
         success: true,
@@ -715,8 +745,8 @@ exports.getPostInsights = asyncHandler(async (req, res) => {
             savesCount,
             totalDwellMs,
             avgReadSeconds: readSessions > 0 ? Number((totalDwellMs / readSessions / 1000).toFixed(1)) : 0,
-            engagementRate: Number(((engagementTotal / effectiveImpressions) * 100).toFixed(1)),
-            saveRate: Number(((savesCount / effectiveImpressions) * 100).toFixed(1)),
+            engagementRate: effectiveImpressions > 0 ? Number(((engagementTotal / effectiveImpressions) * 100).toFixed(1)) : 0,
+            saveRate: effectiveImpressions > 0 ? Number(((savesCount / effectiveImpressions) * 100).toFixed(1)) : 0,
         },
     });
 });

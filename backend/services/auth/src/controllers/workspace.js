@@ -436,7 +436,7 @@ function createWorkspaceHandlers(deps = {}) {
         const postIds = (posts || []).map((p) => p._id);
         const [savesCount, followersCount] = await Promise.all([
             postIds.length > 0 ? SavedModel.countDocuments({ post: { $in: postIds } }) : 0,
-            RelModel.countDocuments({ following: userId, status: "accepted" }),
+            RelModel.countDocuments({ following: userId, status: "following" }),
         ]);
 
         let totalDwellMs = 0;

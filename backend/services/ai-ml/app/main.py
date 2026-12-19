@@ -52,8 +52,16 @@ async def health():
 
 
 @app.get("/ready")
-async def ready():
+async def ready(response: Response):
     qdrant_ok = await asyncio.to_thread(vector_store.is_qdrant_healthy)
+    qdrant_required = os.getenv("QDRANT_REQUIRED", "false").lower() == "true"
+    if qdrant_required and not qdrant_ok:
+        response.status_code = 503
+        return {
+            "status": "DOWN",
+            "service": settings.SERVICE_NAME,
+            "qdrant": "DOWN",
+        }
     return {
         "status": "UP",
         "service": settings.SERVICE_NAME,
@@ -337,15 +345,25 @@ async def moderate_media(body: ModerateMediaRequest):
     }
 
 
+def _safe_weight(raw: Any, default: float) -> float:
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(val):
+        return default
+    return max(0.0, min(100.0, val))
+
+
 @app.post("/internal/ml/rank", dependencies=[Depends(verify_internal_token)])
 async def rank_feed(body: RankRequest):
     interests = {t.lower() for t in body.userInterests}
     w = body.weights or {}
-    w_interest = float(w.get("interest", 2.5))
-    w_affinity = float(w.get("affinity", 2.0))
-    w_dwell = float(w.get("dwell", 1.5))
-    w_engagement = float(w.get("engagement", 1.2))
-    w_freshness = float(w.get("freshness", 3.0))
+    w_interest = _safe_weight(w.get("interest"), 2.5)
+    w_affinity = _safe_weight(w.get("affinity"), 2.0)
+    w_dwell = _safe_weight(w.get("dwell"), 1.5)
+    w_engagement = _safe_weight(w.get("engagement"), 1.2)
+    w_freshness = _safe_weight(w.get("freshness"), 3.0)
     ranked = []
     for c in body.candidates:
         overlap = len(interests.intersection({t.lower() for t in c.tags}))

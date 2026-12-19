@@ -98,7 +98,7 @@ describe("Phase 2B: Stories (#135), Notes/View-Once (#136), and Creator Insights
         Relationship.find = () => ({
             select: () => ({
                 lean: async () => [
-                    { follower: viewerId, following: friendId, status: "accepted", muted: false },
+                    { follower: viewerId, following: friendId, status: "following", muted: false },
                     { follower: viewerId, following: blockedId, status: "blocked", muted: false },
                 ],
             }),
