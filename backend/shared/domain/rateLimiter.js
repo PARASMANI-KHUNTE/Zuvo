@@ -27,9 +27,16 @@ const buildRateLimitKey = (req) => {
     return `ratelimit:${actor}:${cleanPath}`;
 };
 
-const rateLimiter = (windowInSeconds, maxRequests) => {
+const rateLimiter = (windowInSeconds, maxRequests, options = {}) => {
+    const failClosed = Boolean(options.failClosed);
     return async (req, res, next) => {
         if (!redisClient?.isOpen) {
+            if (failClosed) {
+                return res.status(503).json({
+                    success: false,
+                    message: "Service temporarily unavailable",
+                });
+            }
             return next();
         }
         const key = buildRateLimitKey(req);
@@ -52,7 +59,13 @@ const rateLimiter = (windowInSeconds, maxRequests) => {
             next();
         } catch (err) {
             logger.error("Rate Limiter Error", err);
-            next(); // Fail open for availability in case of Redis failure
+            if (failClosed) {
+                return res.status(503).json({
+                    success: false,
+                    message: "Service temporarily unavailable",
+                });
+            }
+            next(); // Fail open for non-sensitive availability in case of Redis failure
         }
     };
 };

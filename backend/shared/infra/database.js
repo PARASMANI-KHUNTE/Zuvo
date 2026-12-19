@@ -20,6 +20,19 @@ function resolveMongoUri(rawUri, dbName = "zuvo") {
     }
 }
 
+function redactMongoUri(uri) {
+    try {
+        const parsed = new URL(uri);
+        if (parsed.username || parsed.password) {
+            parsed.username = "***";
+            parsed.password = "***";
+        }
+        return parsed.toString();
+    } catch {
+        return String(uri || "").replace(/\/\/([^:@/]+):([^@/]+)@/, "//***:***@");
+    }
+}
+
 const connectDB = async () => {
     try {
         const uri = (process.env.MONGODB_URI || process.env.MONGO_URI || "mongodb://localhost:27017").trim();
@@ -38,8 +51,8 @@ const connectDB = async () => {
             heartbeatFrequencyMS: 10000,
         });
 
-        // FIX I1: Use structured logger instead of console.log
-        logger.info(`MongoDB connected: ${mongoURI}`);
+        // FIX I1/174: Use structured logger and redact credentials from URI
+        logger.info(`MongoDB connected: ${redactMongoUri(mongoURI)}`);
     } catch (error) {
         // FIX I2: Log before exiting so the error appears in centralized logs
         logger.error(`MongoDB connection error: ${error.message}`);
@@ -49,4 +62,5 @@ const connectDB = async () => {
 
 module.exports = connectDB;
 module.exports.resolveMongoUri = resolveMongoUri;
+module.exports.redactMongoUri = redactMongoUri;
 

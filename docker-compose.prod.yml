@@ -304,6 +304,96 @@ services:
     networks:
       - zuvo-network
 
+  community-org:
+    build:
+      context: ./backend
+      dockerfile: ./services/community-org/Dockerfile
+    container_name: zuvo-community-org
+    restart: always
+    environment:
+      - PORT=8012
+      - DB_NAME=Zuvo
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongodb:27017/Zuvo}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - AUTH_INTERNAL_URL=http://auth:8000
+      - BLOG_INTERNAL_URL=http://blog:8001
+      - INTERACTIONS_INTERNAL_URL=http://interactions:8002
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - zuvo-network
+
+  marketplace:
+    build:
+      context: ./backend
+      dockerfile: ./services/marketplace/Dockerfile
+    container_name: zuvo-marketplace
+    restart: always
+    environment:
+      - PORT=8009
+      - DB_NAME=Zuvo
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongodb:27017/Zuvo}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - AUTH_INTERNAL_URL=http://auth:8000
+      - AI_ML_INTERNAL_URL=http://ai-ml:8008
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - zuvo-network
+
+  livekit:
+    image: livekit/livekit-server:v1.7.2
+    container_name: zuvo-livekit
+    restart: always
+    command: --bind 0.0.0.0
+    environment:
+      - "LIVEKIT_KEYS=${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+    networks:
+      - zuvo-network
+
+  live:
+    build:
+      context: ./backend
+      dockerfile: ./services/live/Dockerfile
+    container_name: zuvo-live
+    restart: always
+    environment:
+      - PORT=8011
+      - DB_NAME=Zuvo
+      - MONGODB_URI=${MONGODB_URI:-mongodb://mongodb:27017/Zuvo}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
+      - JWT_SECRET=${JWT_SECRET}
+      - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
+      - METRICS_SECRET=${METRICS_SECRET}
+      - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
+      - LIVEKIT_URL=${LIVEKIT_URL:-ws://livekit:7880}
+      - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL}
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    networks:
+      - zuvo-network
+
   # -------------------------------------------------------------
   # API Gateway
   # -------------------------------------------------------------
@@ -320,7 +410,8 @@ services:
       - ENABLE_VERSIONING=${ENABLE_VERSIONING:-true}
       - ENABLE_CONTRACT_VALIDATION=${ENABLE_CONTRACT_VALIDATION:-true}
       - METRICS_SECRET=${METRICS_SECRET}
-      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:3000}
+      - CORS_ORIGIN=${CORS_ORIGIN:-https://${DOMAIN:-localhost}}
+      - LIVEKIT_PUBLIC_URL=${LIVEKIT_PUBLIC_URL}
       - AUTH_SERVICE_URL=http://auth:8000
       - BLOG_SERVICE_URL=http://blog:8001
       - INTERACTIONS_SERVICE_URL=http://interactions:8002
@@ -329,9 +420,12 @@ services:
       - FEED_SERVICE_URL=http://feed:8005
       - SEARCH_SERVICE_URL=http://search:8006
       - CHAT_SERVICE_URL=http://chat:8007
-      - WORKER_SERVICE_URL=http://worker:8010
       - AI_ML_SERVICE_URL=http://ai-ml:8008
-      - REDIS_URL=redis://redis:6379
+      - MARKETPLACE_SERVICE_URL=http://marketplace:8009
+      - WORKER_SERVICE_URL=http://worker:8010
+      - LIVE_SERVICE_URL=http://live:8011
+      - COMMUNITY_ORG_SERVICE_URL=http://community-org:8012
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379}
       - JWT_SECRET=${JWT_SECRET}
       - ACCESS_TOKEN_SECRET=${ACCESS_TOKEN_SECRET}
       - INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}
@@ -344,9 +438,12 @@ services:
       - feed
       - search
       - chat
+      - marketplace
+      - live
+      - community-org
       - redis
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     networks:
       - zuvo-network
 
@@ -396,7 +493,7 @@ services:
     container_name: zuvo-frontend
     restart: always
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     networks:
       - zuvo-network
 
@@ -409,7 +506,7 @@ services:
     restart: always
     logging: *default-logging
     ports:
-      - "16686:16686"
+      - "127.0.0.1:16686:16686"
     networks:
       - zuvo-network
 
@@ -423,7 +520,7 @@ services:
       - ./backend/observability/prometheus-alerts.yml:/etc/prometheus/prometheus-alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     networks:
       - zuvo-network
 
