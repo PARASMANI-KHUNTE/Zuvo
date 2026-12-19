@@ -20,6 +20,7 @@ interface User {
         github?: string;
     };
     isPrivate?: boolean;
+    twoFactorEnabled?: boolean;
     role?: string;
     isVerified?: boolean;
     hasSetUsername?: boolean;

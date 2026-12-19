@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Mail, Lock, ArrowRight, Loader2, Eye, EyeOff, AlertTriangle } from "lucide-react";
+import { Mail, Lock, ArrowRight, Loader2, Eye, EyeOff, AlertTriangle, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -38,6 +38,8 @@ function LoginContent() {
     const [showPassword, setShowPassword] = useState(false);
     // Special state for unverified email (403)
     const [unverified, setUnverified] = useState(false);
+    const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
+    const [twoFactorCode, setTwoFactorCode] = useState("");
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -52,7 +54,10 @@ function LoginContent() {
         setUnverified(false);
 
         try {
-            const res = await apiClient.post("/auth/login", formData);
+            const payload = twoFactorCode.trim()
+                ? { ...formData, twoFactorCode: twoFactorCode.trim() }
+                : formData;
+            const res = await apiClient.post("/auth/login", payload);
             // Store access token and user data in context immediately
             if (res.data?.accessToken && res.data?.user) {
                 login(res.data.user, res.data.accessToken);
@@ -63,7 +68,10 @@ function LoginContent() {
         } catch (err: any) {
             const status = err.response?.status;
             const message = err.response?.data?.message;
-            if (status === 403) {
+            if (err.response?.data?.twoFactorRequired) {
+                setRequiresTwoFactor(true);
+                setError(message || "Enter the 6-digit code from your authenticator app.");
+            } else if (status === 403) {
                 setUnverified(true);
                 setError(message || "Account not verified. Please check your email.");
             } else {
@@ -170,6 +178,31 @@ function LoginContent() {
                             </button>
                         </div>
                     </div>
+
+                    {/* Two-Factor Authentication Code */}
+                    {requiresTwoFactor && (
+                        <div className="space-y-2">
+                            <label className="text-xs font-semibold text-primary uppercase tracking-wider ml-1">
+                                Two-Factor Code
+                            </label>
+                            <div className="relative group">
+                                <ShieldCheck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-primary" />
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    required
+                                    value={twoFactorCode}
+                                    onChange={(e) => {
+                                        setTwoFactorCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                                        setError(null);
+                                    }}
+                                    placeholder="000000"
+                                    className="w-full bg-white/5 border border-primary/40 rounded-xl py-3 pl-12 pr-4 outline-none focus:border-primary transition-all text-sm font-mono tracking-[0.35em]"
+                                />
+                            </div>
+                        </div>
+                    )}
 
                     {/* Submit */}
                     <button
