@@ -544,7 +544,7 @@ exports.getNotes = asyncHandler(async (req, res) => {
             blockedSet.add(f === viewerId ? t : f);
         } else if (f === viewerId && r.muted) {
             blockedSet.add(t);
-        } else if (f === viewerId && r.status === "accepted") {
+        } else if (f === viewerId && r.status === "following") {
             allowedAuthors.add(t);
         }
     }

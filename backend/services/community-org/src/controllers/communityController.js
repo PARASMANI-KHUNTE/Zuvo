@@ -313,7 +313,15 @@ exports.moderateCommunityMember = asyncHandler(async (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid member status" });
         }
         member.status = status;
-        member.mutedUntil = status === "MUTED" && mutedHours ? new Date(Date.now() + Number(mutedHours) * 3600 * 1000) : null;
+        const parsedMutedHours = mutedHours !== undefined ? Number(mutedHours) : null;
+        if (status === "MUTED" && parsedMutedHours !== null) {
+            if (!Number.isFinite(parsedMutedHours) || parsedMutedHours <= 0 || parsedMutedHours > 24 * 365) {
+                return res.status(400).json({ success: false, message: "mutedHours must be between 1 and 8760" });
+            }
+            member.mutedUntil = new Date(Date.now() + parsedMutedHours * 3600 * 1000);
+        } else {
+            member.mutedUntil = null;
+        }
         if (banReason !== undefined) member.banReason = String(banReason).trim().slice(0, 300);
     }
 

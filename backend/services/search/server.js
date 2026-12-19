@@ -337,7 +337,7 @@ app.get("/api/v1/search/explore", optionalAuth, rateLimiter(3600, 600), async (r
         if (viewerId && /^[0-9a-fA-F]{24}$/.test(viewerId)) {
             const rels = await Relationship.find({
                 $or: [
-                    { follower: viewerId, status: { $in: ["blocked", "muted"] } },
+                    { follower: viewerId, $or: [{ status: { $in: ["blocked", "muted"] } }, { muted: true }] },
                     { following: viewerId, status: "blocked" },
                 ],
             }).select("follower following").lean().catch(() => []);
@@ -397,10 +397,21 @@ app.get("/api/v1/search/explore", optionalAuth, rateLimiter(3600, 600), async (r
         let hydratedListings = rawListings;
         const sellerIds = [...new Set(rawListings.map((l) => l.sellerId?.toString()).filter(Boolean))];
         if (sellerIds.length > 0) {
-            const sellerMap = await internalServices.getUsersProfiles(sellerIds).catch(() => ({}));
+            const sellerProfiles = await internalServices.getUsersProfiles(sellerIds).catch(() => []);
+            const sellerMap = new Map();
+            if (Array.isArray(sellerProfiles)) {
+                for (const u of sellerProfiles) {
+                    const uid = (u?._id || u?.id || "").toString();
+                    if (uid && !u.isFallback) sellerMap.set(uid, u);
+                }
+            } else if (sellerProfiles && typeof sellerProfiles === "object") {
+                for (const [k, v] of Object.entries(sellerProfiles)) {
+                    sellerMap.set(k, v);
+                }
+            }
             hydratedListings = rawListings.map((l) => ({
                 ...l,
-                seller: sellerMap?.[l.sellerId?.toString()] || null,
+                seller: sellerMap.get(l.sellerId?.toString()) || null,
             }));
         }
 

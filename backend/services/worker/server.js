@@ -525,7 +525,7 @@ const scrubUserData = async (userId) => {
         }
     }
 
-    await Promise.all([
+    const gdprOps = [
         User.findByIdAndUpdate(userId, {
             $set: {
                 name: "[DELETED USER]",
@@ -535,9 +535,9 @@ const scrubUserData = async (userId) => {
                 accountStatus: "deleted"
             },
             $unset: { password: 1, googleId: 1 }
-        }),
-        Post.updateMany({ author: userId }, { isDeleted: true, title: "[DELETED]", content: "[DELETED BY USER REQUEST]" }),
-        Message.updateMany({ sender: userId }, { content: "[DELETED]" }),
+        }, { includeAllStates: true }),
+        Post.updateMany({ author: userId }, { isDeleted: true, title: "[DELETED]", content: "[DELETED BY USER REQUEST]" }, { includeAllStates: true }),
+        Message.updateMany({ sender: userId }, { content: "[DELETED]", attachments: [] }),
         Comment.updateMany({ user: userId }, { isDeleted: true, content: "[DELETED]" }),
         Notification.deleteMany({ userId }),
         Relationship.deleteMany({ $or: [{ follower: userId }, { following: userId }] }),
@@ -545,10 +545,41 @@ const scrubUserData = async (userId) => {
         HiddenPost.deleteMany({ user: userId }),
         Like.deleteMany({ user: userId }),
         Report.deleteMany({ reporter: userId }),
-        // Invalidate cached profile + personalized feed
-        redisClient.del(`user:profile:${userId}`),
-        redisClient.del(feedKey(userId))
-    ]);
+        // Invalidate cached profile, feed, workspace, interests, and story state
+        redisClient?.isOpen ? redisClient.del(`user:profile:${userId}`) : Promise.resolve(),
+        redisClient?.isOpen ? redisClient.del(feedKey(userId)) : Promise.resolve(),
+        redisClient?.isOpen ? redisClient.del(`user:workspace:${userId}`) : Promise.resolve(),
+        redisClient?.isOpen ? redisClient.del(`user:interests:${userId}`) : Promise.resolve(),
+        redisClient?.isOpen ? redisClient.del(`story:seen:${userId}`) : Promise.resolve(),
+    ];
+
+    const optionalScrubs = [
+        ["Story", (M) => M.deleteMany({ author: userId })],
+        ["StoryView", (M) => M.deleteMany({ viewer: userId })],
+        ["StoryHighlight", (M) => M.deleteMany({ owner: userId })],
+        ["Note", (M) => M.deleteMany({ author: userId })],
+        ["OrganizationMember", (M) => M.deleteMany({ userId })],
+        ["CommunityMember", (M) => M.deleteMany({ userId })],
+        ["JobApplication", (M) => M.deleteMany({ applicantId: userId })],
+        ["SkillEndorsement", (M) => M.deleteMany({ $or: [{ endorserId: userId }, { targetUserId: userId }] })],
+        ["Recommendation", (M) => M.deleteMany({ $or: [{ authorId: userId }, { recipientId: userId }] })],
+        ["CallSession", (M) => M.updateMany({ participants: userId }, { $pull: { participants: userId, activeParticipantIds: userId } })],
+        ["LiveStream", (M) => M.updateMany({ hostId: userId }, { status: "ended", title: "[DELETED]" })],
+        ["Listing", (M) => M.updateMany({ sellerId: userId }, { isDeleted: true, availability: "paused", title: "[DELETED]" })],
+        ["SellerReview", (M) => M.deleteMany({ reviewerId: userId })],
+        ["PollVote", (M) => M.deleteMany({ user: userId })],
+    ];
+    for (const [modelName, fn] of optionalScrubs) {
+        if (typeof models[modelName] === "function") {
+            try {
+                gdprOps.push(Promise.resolve(fn(models[modelName]())).catch((e) => logger.warn(`GDPR scrub skipped ${modelName}: ${e.message}`)));
+            } catch (e) {
+                logger.warn(`GDPR scrub model lookup skipped ${modelName}: ${e.message}`);
+            }
+        }
+    }
+
+    await Promise.all(gdprOps);
 
     if (counterDeltas.size) {
         await Promise.all([...counterDeltas.entries()].map(([id, fields]) =>
@@ -700,7 +731,7 @@ const handleTask = async (task) => {
                     }
                     if (ev.postId && ev.dwellMs > 0 && redisClient?.isOpen) {
                         await redisClient.hIncrBy(`post:dwell:${ev.postId}`, "totalMs", Math.round(ev.dwellMs)).catch(() => null);
-                        await redisClient.hIncrBy(`post:dwell:${ev.postId}`, "views", 1).catch(() => null);
+                        await redisClient.hIncrBy(`post:dwell:${ev.postId}`, "sessions", 1).catch(() => null);
                     }
                 }
             } catch (behErr) {
@@ -954,4 +985,7 @@ const handleTask = async (task) => {
     }
 };
 
-startWorker().catch(err => logger.error("Fatal Worker Error", err));
+startWorker().catch(err => {
+    logger.error("Fatal Worker Error", err);
+    process.exit(1);
+});

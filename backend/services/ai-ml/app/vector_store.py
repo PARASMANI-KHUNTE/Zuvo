@@ -17,6 +17,7 @@ def _cosine(a: List[float], b: List[float]) -> float:
 class VectorStore:
     def __init__(self):
         self._collections_mem: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self._ensured_collections: set[str] = set()
         self._client: Optional[QdrantClient] = None
         try:
             self._client = QdrantClient(url=settings.QDRANT_URL, timeout=2.0)
@@ -36,6 +37,8 @@ class VectorStore:
         target = collection_name or settings.QDRANT_COLLECTION
         if not self._client:
             return False
+        if target in self._ensured_collections:
+            return True
         try:
             collections = [c.name for c in self._client.get_collections().collections]
             if target not in collections:
@@ -43,14 +46,13 @@ class VectorStore:
                     collection_name=target,
                     vectors_config=VectorParams(size=EMBED_DIM, distance=Distance.COSINE),
                 )
+            self._ensured_collections.add(target)
             return True
         except Exception:
             return False
 
     def upsert(self, item_id: str, vector: List[float], payload: Dict[str, Any], collection_name: Optional[str] = None):
         target = collection_name or settings.QDRANT_COLLECTION
-        bucket = self._collections_mem.setdefault(target, {})
-        bucket[item_id] = {"id": item_id, "vector": vector, "payload": payload}
         if self._ensure_collection(target):
             try:
                 point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{target}:{item_id}"))
@@ -58,8 +60,14 @@ class VectorStore:
                     collection_name=target,
                     points=[PointStruct(id=point_id, vector=vector, payload={"postId": item_id, "itemId": item_id, **payload})],
                 )
+                return
             except Exception:
-                pass
+                self._ensured_collections.discard(target)
+        # Fallback to bounded in-memory store only when Qdrant is unavailable
+        bucket = self._collections_mem.setdefault(target, {})
+        if len(bucket) >= 5000 and item_id not in bucket:
+            bucket.pop(next(iter(bucket)))
+        bucket[item_id] = {"id": item_id, "vector": vector, "payload": payload}
 
     @staticmethod
     def _matches_filters(payload: Dict[str, Any], filters: Optional[Dict[str, Any]] = None) -> bool:

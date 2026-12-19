@@ -243,20 +243,27 @@ exports.getListing = asyncHandler(async (req, res) => {
     }
 
     const viewerId = (req.user?._id || req.user?.id || "").toString();
-    const [seller, org, reviews] = await Promise.all([
+    const [seller, org, reviews, ratingAgg] = await Promise.all([
         User.findById(listing.sellerId).select("name username avatar isVerified createdAt").lean(),
         listing.organizationId ? Organization.findById(listing.organizationId).select("name slug logo verified").lean() : null,
         SellerReview.find({ sellerId: listing.sellerId }).sort({ createdAt: -1 }).limit(20).lean(),
+        SellerReview.aggregate([
+            { $match: { sellerId: listing.sellerId } },
+            { $group: { _id: "$sellerId", avgRating: { $avg: "$rating" }, reviewsCount: { $sum: 1 } } },
+        ]).catch(() => []),
     ]);
 
     const reviewerIds = [...new Set(reviews.map((r) => r.reviewerId.toString()))];
     const reviewers = reviewerIds.length ? await User.find({ _id: { $in: reviewerIds } }).select("name username avatar").lean() : [];
     const revMap = new Map(reviewers.map((u) => [u._id.toString(), u]));
 
-    const avgRating =
-        reviews.length > 0
-            ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10
-            : null;
+    const aggRow = Array.isArray(ratingAgg) && ratingAgg[0] ? ratingAgg[0] : null;
+    const reviewsCount = aggRow ? aggRow.reviewsCount : reviews.length;
+    const avgRating = aggRow
+        ? Math.round(aggRow.avgRating * 10) / 10
+        : reviews.length > 0
+          ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10
+          : null;
 
     await Listing.findByIdAndUpdate(listing._id, { $inc: { viewsCount: 1 } }).catch(() => null);
 
@@ -267,7 +274,7 @@ exports.getListing = asyncHandler(async (req, res) => {
             seller,
             organization: org,
             isSaved: Boolean(viewerId && (listing.savedBy || []).some((id) => id.toString() === viewerId)),
-            sellerStats: { avgRating, reviewsCount: reviews.length },
+            sellerStats: { avgRating, reviewsCount },
             reviews: reviews.map((r) => ({ ...r, reviewer: revMap.get(r.reviewerId.toString()) || null })),
         },
     });
@@ -478,6 +485,20 @@ exports.respondToOffer = asyncHandler(async (req, res) => {
             return res.status(400).json({ success: false, message: "Valid counterAmount is required" });
         }
         message.metadata.amount = nextAmt;
+    }
+
+    if (message.metadata?.offerStatus && message.metadata.offerStatus !== "pending" && action !== "declined") {
+        return res.status(409).json({
+            success: false,
+            message: `Offer has already been ${message.metadata.offerStatus}`,
+        });
+    }
+
+    if (action === "accepted" && listing.availability && listing.availability !== "active") {
+        return res.status(409).json({
+            success: false,
+            message: "Listing is no longer available",
+        });
     }
 
     message.metadata.offerStatus = action;

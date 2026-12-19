@@ -126,7 +126,15 @@ exports.toggleLike = asyncHandler(async (req, res, next) => {
                 likesDelta
             });
         }
-        return res.status(200).json({ success: true, message: "like removed" });
+        const [likesVal, dislikesVal] = await Promise.all([
+            redisClient.get(likeKey).catch(() => "0"),
+            redisClient.get(dislikeKey).catch(() => "0"),
+        ]);
+        return res.status(200).json({
+            success: true,
+            message: "like removed",
+            data: { likes: Math.max(0, Number(likesVal) || 0), dislikes: Math.max(0, Number(dislikesVal) || 0) },
+        });
     }
 
     if (currentVote === action) {
@@ -145,7 +153,15 @@ exports.toggleLike = asyncHandler(async (req, res, next) => {
             userId,
             likesDelta
         });
-        return res.status(200).json({ success: true, message: `${action} removed` });
+        const [likesVal, dislikesVal] = await Promise.all([
+            redisClient.get(likeKey).catch(() => "0"),
+            redisClient.get(dislikeKey).catch(() => "0"),
+        ]);
+        return res.status(200).json({
+            success: true,
+            message: `${action} removed`,
+            data: { likes: Math.max(0, Number(likesVal) || 0), dislikes: Math.max(0, Number(dislikesVal) || 0) },
+        });
     }
 
     if (currentVote) {

@@ -7,8 +7,9 @@ const createCircuitBreaker = require("./resilience");
 class InternalServiceClient {
     constructor() {
         const timeoutMs = Number(process.env.INTERNAL_HTTP_TIMEOUT) || 3000;
+        const aiTimeoutMs = Number(process.env.AI_ML_HTTP_TIMEOUT) || 8000;
 
-        // Dedicated Circuit Breakers for inter-service communication
+        // Dedicated Circuit Breakers for inter-service communication (isolated per class of traffic)
         this._httpGetBreaker = createCircuitBreaker(
             async ({ url, requestId, headers }) => {
                 const response = await axios.get(url, {
@@ -39,6 +40,23 @@ class InternalServiceClient {
                 resetTimeout: 10000
             },
             "InternalService-POST"
+        );
+
+        // Isolated breaker so slow or unavailable AI/ML calls never trip Auth/Media/Blog calls
+        this._aiMlBreaker = createCircuitBreaker(
+            async ({ url, body, requestId, headers }) => {
+                const response = await axios.post(url, body, {
+                    headers,
+                    timeout: aiTimeoutMs
+                });
+                return response.data?.data ?? response.data;
+            },
+            {
+                timeout: aiTimeoutMs,
+                errorThresholdPercentage: 50,
+                resetTimeout: 10000
+            },
+            "InternalService-AIML"
         );
     }
 
@@ -74,6 +92,12 @@ class InternalServiceClient {
                 halfOpen: this._httpPostBreaker.halfOpen,
                 closed: this._httpPostBreaker.closed,
                 stats: this._httpPostBreaker.stats
+            },
+            aiMlBreaker: {
+                opened: this._aiMlBreaker.opened,
+                halfOpen: this._aiMlBreaker.halfOpen,
+                closed: this._aiMlBreaker.closed,
+                stats: this._aiMlBreaker.stats
             }
         };
     }
@@ -268,10 +292,15 @@ class InternalServiceClient {
     async callAiMl(path, body = {}, fallback = null, requestId = null) {
         const reqId = requestId || asyncLocalStorage.getStore()?.requestId || "system-aiml";
         const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+        const token = process.env.INTERNAL_API_TOKEN || process.env.INTERNAL_SERVICE_TOKEN || "";
+        const headers = {
+            "X-Request-ID": reqId,
+            ...(token ? { "x-internal-token": token } : {}),
+        };
         try {
-            return await this._post(`${this.aiMlBaseUrl}${normalizedPath}`, body, reqId);
+            return await this._aiMlBreaker.fire({ url: `${this.aiMlBaseUrl}${normalizedPath}`, body, requestId: reqId, headers });
         } catch (err) {
-            logger.warn(`AI/ML call ${normalizedPath} fell back [Breaker: ${this._httpPostBreaker.opened ? "OPEN" : "CLOSED"}]: ${err.message}`);
+            logger.warn(`AI/ML call ${normalizedPath} fell back [Breaker: ${this._aiMlBreaker.opened ? "OPEN" : "CLOSED"}]: ${err.message}`);
             return fallback;
         }
     }
