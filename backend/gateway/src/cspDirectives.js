@@ -21,8 +21,16 @@ function toWebSocketOrigins(origins) {
 function buildGatewayCspDirectives(env = process.env) {
     const baseDefaults = helmet.contentSecurityPolicy.getDefaultDirectives();
 
-    const corsOrigins = parseOriginList(env.CORS_ORIGIN || "http://localhost:3000");
-    const livekitOrigins = parseOriginList(env.LIVEKIT_PUBLIC_URL || env.LIVEKIT_URL || "ws://localhost:7880,http://localhost:7880");
+    const isProd = env.NODE_ENV === "production";
+    const devLocalMedia = isProd ? [] : ["http://localhost:7880", "http://localhost:5000"];
+    const devLocalConnect = isProd
+        ? []
+        : ["http://localhost:5000", "ws://localhost:5000", "http://localhost:7880", "ws://localhost:7880"];
+
+    const corsOrigins = parseOriginList(env.CORS_ORIGIN || (isProd ? "" : "http://localhost:3000"));
+    const livekitOrigins = parseOriginList(
+        env.LIVEKIT_PUBLIC_URL || env.LIVEKIT_URL || (isProd ? "" : "ws://localhost:7880,http://localhost:7880")
+    );
     const mediaCdnOrigins = parseOriginList(env.MEDIA_CDN_ORIGINS || "");
     const hlsOrigins = parseOriginList(env.HLS_CDN_ORIGINS || "");
 
@@ -44,8 +52,7 @@ function buildGatewayCspDirectives(env = process.env) {
             "data:",
             "blob:",
             "https://res.cloudinary.com",
-            "http://localhost:7880",
-            "http://localhost:5000",
+            ...devLocalMedia,
             ...mediaCdnOrigins,
             ...hlsOrigins,
         ])
@@ -54,10 +61,7 @@ function buildGatewayCspDirectives(env = process.env) {
     const connectSrc = Array.from(
         new Set([
             "'self'",
-            "http://localhost:5000",
-            "ws://localhost:5000",
-            "http://localhost:7880",
-            "ws://localhost:7880",
+            ...devLocalConnect,
             ...corsOrigins,
             ...toWebSocketOrigins(corsOrigins),
             ...livekitOrigins,

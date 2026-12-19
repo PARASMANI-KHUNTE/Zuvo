@@ -9,7 +9,7 @@ const swaggerDocs = require("./src/docs/swagger");
 const contractValidator = require("./src/middleware/contractValidator");
 const { buildGatewayCspDirectives } = require("./src/cspDirectives");
 
-const { logger, requestTrace, metrics, requireMetricsAuth, security, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize, optionalAuth, MessageBus, connectRedis } = require("@zuvo/shared");
+const { logger, requestTrace, metrics, requireMetricsAuth, security, rateLimiter, initTracing, versioning, faultInjection, HealthCheck, errorHandler, authenticate, authorize, optionalAuth, MessageBus, connectRedis } = require("@zuvo/shared");
 const { normalizeBehaviourBatch } = require("./src/utils/behaviourEvents");
 
 
@@ -28,6 +28,7 @@ dotenv.config();
 process.env.SERVICE_NAME = "gateway";
 
 const app = express();
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 server.setMaxListeners(30);
 const enableSecurityMiddleware = process.env.ENABLE_SECURITY_MIDDLEWARE === "true";
@@ -44,8 +45,17 @@ app.use(helmet({
 if (process.env.NODE_ENV !== "production") {
     app.use(morgan("dev"));
 }
+const allowedOrigins = (process.env.CORS_ORIGIN || "http://localhost:3000")
+    .split(",")
+    .map((o) => o.trim())
+    .filter((o) => o && o !== "*");
 app.use(cors({
-    origin: process.env.CORS_ORIGIN || "http://localhost:3000",
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+        return callback(new Error("Not allowed by CORS"));
+    },
     credentials: true
 }));
 app.use(compression());
@@ -62,8 +72,10 @@ if (enableFaultInjection) {
 
 app.use(requestTrace);
 
-// API Documentation
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocs));
+// API Documentation (disabled in production unless explicitly enabled)
+if (process.env.NODE_ENV !== "production" || process.env.ENABLE_API_DOCS === "true") {
+    app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerDocs));
+}
 
 // Proxy Definitions
 const AUTH_SERVICE_URL = process.env.AUTH_SERVICE_URL || "http://localhost:8000";
@@ -168,6 +180,7 @@ app.use(createProxyMiddleware(proxyConfig("/api/v1/marketplace", MARKETPLACE_SER
 // Behaviour Event Ingestion (non-blocking -> Redis Streams)
 app.post(
     "/api/v1/events/batch",
+    rateLimiter(60, 120),
     express.json({ limit: "64kb" }),
     ...(enableSecurityMiddleware ? [security] : []),
     ...(enableContractValidation ? [contractValidator] : []),

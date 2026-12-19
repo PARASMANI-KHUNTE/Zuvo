@@ -22,5 +22,8 @@ scrape_configs:
           - feed:8005
           - search:8006
           - chat:8007
-          - worker:8010
           - ai-ml:8008
+          - marketplace:8009
+          - worker:8010
+          - live:8011
+          - community-org:8012
