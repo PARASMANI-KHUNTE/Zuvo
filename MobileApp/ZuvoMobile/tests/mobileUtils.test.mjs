@@ -68,4 +68,15 @@ describe('Mobile critical fixes & security regression tests (#176)', () => {
     assert.match(read('components/markdown.tsx'), /https\?:|mailto:/);
     assert.match(read('app/profile/[username].tsx'), /https\?:/);
   });
+
+  it('Marketplace omits hardcoded Bengaluru coords and Settings uses dynamic theme (#193)', () => {
+    const marketplace = read('app/marketplace.tsx');
+    assert.doesNotMatch(marketplace, /77\.6245/);
+    assert.doesNotMatch(marketplace, /12\.9352/);
+    assert.match(marketplace, /loadError/);
+
+    const settings = read('app/settings.tsx');
+    assert.match(settings, /createStyles\(theme\)/);
+    assert.doesNotMatch(settings, /ZuvoTheme\./);
+  });
 });

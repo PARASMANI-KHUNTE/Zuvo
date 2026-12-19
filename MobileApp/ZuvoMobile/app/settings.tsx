@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,8 +21,9 @@ import { useAuth } from '../context/AuthContext';
 import { useZuvoTheme } from '../context/ThemeContext';
 import { AppearanceSection } from '../components/AppearanceSection';
 import { WorkspaceSection } from '../components/WorkspaceSection';
-import { ZuvoTheme } from '@/constants/theme';
 import { safeImageUri } from '../utils/media';
+
+type ThemeColors = ReturnType<typeof useZuvoTheme>['theme'];
 
 const PREF_LABELS: { key: 'email' | 'push' | 'in_app' | 'dm'; label: string; sub: string }[] = [
   { key: 'email', label: 'Email Notifications', sub: 'Important alerts and activity summaries.' },
@@ -35,6 +36,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { theme } = useZuvoTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const { user, refreshUser, logout } = useAuth();
 
   const [name, setName] = useState(user?.name || '');
@@ -291,7 +293,7 @@ export default function SettingsScreen() {
               <Image source={{ uri: bannerUri }} style={{ width: '100%', height: '100%' }} />
             ) : (
               <View style={styles.bannerPlaceholder}>
-                <Ionicons name="image-outline" size={22} color={ZuvoTheme.secondary} />
+                <Ionicons name="image-outline" size={22} color={theme.secondary} />
                 <Text style={styles.rowSub}>{uploadingMedia === 'banner' ? 'Uploading...' : 'Change Cover'}</Text>
               </View>
             )}
@@ -301,7 +303,7 @@ export default function SettingsScreen() {
               {avatarUri ? (
                 <Image source={{ uri: avatarUri }} style={{ width: '100%', height: '100%' }} />
               ) : (
-                <Text style={{ color: ZuvoTheme.primary, fontSize: 22, fontWeight: '700' }}>
+                <Text style={{ color: theme.primary, fontSize: 22, fontWeight: '700' }}>
                   {(user?.name || user?.username || 'Z').charAt(0).toUpperCase()}
                 </Text>
               )}
@@ -315,10 +317,10 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Edit Profile</Text>
         <View style={styles.card}>
           <Text style={styles.label}>Display Name</Text>
-          <TextInput style={styles.input} value={name} onChangeText={setName} placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={name} onChangeText={setName} placeholderTextColor={theme.muted} />
 
           <Text style={styles.label}>Username</Text>
-          <TextInput style={styles.input} value={username} onChangeText={setUsername} autoCapitalize="none" placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={username} onChangeText={setUsername} autoCapitalize="none" placeholderTextColor={theme.muted} />
 
           <Text style={styles.label}>Bio</Text>
           <TextInput
@@ -327,7 +329,7 @@ export default function SettingsScreen() {
             value={bio}
             onChangeText={setBio}
             placeholder="Tell people about yourself..."
-            placeholderTextColor={ZuvoTheme.muted}
+            placeholderTextColor={theme.muted}
           />
 
           <Text style={styles.label}>Location</Text>
@@ -336,7 +338,7 @@ export default function SettingsScreen() {
             value={location}
             onChangeText={setLocation}
             placeholder="City, Country"
-            placeholderTextColor={ZuvoTheme.muted}
+            placeholderTextColor={theme.muted}
           />
 
           <Text style={styles.label}>Website</Text>
@@ -346,21 +348,21 @@ export default function SettingsScreen() {
             onChangeText={setWebsite}
             autoCapitalize="none"
             placeholder="https://..."
-            placeholderTextColor={ZuvoTheme.muted}
+            placeholderTextColor={theme.muted}
           />
 
           <Text style={styles.label}>Twitter / X</Text>
-          <TextInput style={styles.input} value={twitter} onChangeText={setTwitter} autoCapitalize="none" placeholder="@handle" placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={twitter} onChangeText={setTwitter} autoCapitalize="none" placeholder="@handle" placeholderTextColor={theme.muted} />
 
           <Text style={styles.label}>Instagram</Text>
-          <TextInput style={styles.input} value={instagram} onChangeText={setInstagram} autoCapitalize="none" placeholder="@handle" placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={instagram} onChangeText={setInstagram} autoCapitalize="none" placeholder="@handle" placeholderTextColor={theme.muted} />
 
           <Text style={styles.label}>GitHub</Text>
-          <TextInput style={styles.input} value={github} onChangeText={setGithub} autoCapitalize="none" placeholder="username" placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={github} onChangeText={setGithub} autoCapitalize="none" placeholder="username" placeholderTextColor={theme.muted} />
 
           <TouchableOpacity style={styles.primaryBtn} onPress={handleSaveProfile} disabled={savingProfile}>
             {savingProfile ? (
-              <ActivityIndicator color={ZuvoTheme.primaryForeground} />
+              <ActivityIndicator color={theme.primaryForeground} />
             ) : (
               <Text style={styles.primaryBtnText}>Save Profile</Text>
             )}
@@ -380,12 +382,12 @@ export default function SettingsScreen() {
                   paddingVertical: 8,
                   borderRadius: 10,
                   alignItems: 'center',
-                  backgroundColor: accountMode === mode ? ZuvoTheme.primary : ZuvoTheme.surfaceElevated,
+                  backgroundColor: accountMode === mode ? theme.primary : theme.surfaceElevated,
                   borderWidth: 1,
-                  borderColor: ZuvoTheme.border,
+                  borderColor: theme.border,
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '700', color: accountMode === mode ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary, textTransform: 'capitalize' }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: accountMode === mode ? theme.primaryForeground : theme.secondary, textTransform: 'capitalize' }}>
                   {mode}
                 </Text>
               </TouchableOpacity>
@@ -402,12 +404,12 @@ export default function SettingsScreen() {
                   paddingHorizontal: 10,
                   paddingVertical: 7,
                   borderRadius: 10,
-                  backgroundColor: careerAvailability === avail ? '#10B981' : ZuvoTheme.surfaceElevated,
+                  backgroundColor: careerAvailability === avail ? '#10B981' : theme.surfaceElevated,
                   borderWidth: 1,
-                  borderColor: ZuvoTheme.border,
+                  borderColor: theme.border,
                 }}
               >
-                <Text style={{ fontSize: 11, fontWeight: '700', color: careerAvailability === avail ? '#000' : ZuvoTheme.secondary }}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: careerAvailability === avail ? '#000' : theme.secondary }}>
                   {avail.replace(/_/g, ' ').toUpperCase()}
                 </Text>
               </TouchableOpacity>
@@ -415,16 +417,16 @@ export default function SettingsScreen() {
           </ScrollView>
 
           <Text style={styles.label}>Professional Headline</Text>
-          <TextInput style={styles.input} value={careerHeadline} onChangeText={setCareerHeadline} placeholder="Senior Full-Stack Engineer" placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={careerHeadline} onChangeText={setCareerHeadline} placeholder="Senior Full-Stack Engineer" placeholderTextColor={theme.muted} />
 
           <Text style={styles.label}>Skills (comma separated)</Text>
-          <TextInput style={styles.input} value={careerSkillsText} onChangeText={setCareerSkillsText} placeholder="React Native, TypeScript, Node.js" placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={careerSkillsText} onChangeText={setCareerSkillsText} placeholder="React Native, TypeScript, Node.js" placeholderTextColor={theme.muted} />
 
           <Text style={styles.label}>Resume / CV URL</Text>
-          <TextInput style={styles.input} value={careerResumeUrl} onChangeText={setCareerResumeUrl} autoCapitalize="none" placeholder="https://..." placeholderTextColor={ZuvoTheme.muted} />
+          <TextInput style={styles.input} value={careerResumeUrl} onChangeText={setCareerResumeUrl} autoCapitalize="none" placeholder="https://..." placeholderTextColor={theme.muted} />
 
           <TouchableOpacity style={styles.primaryBtn} onPress={handleSaveCareer} disabled={savingCareer}>
-            {savingCareer ? <ActivityIndicator color={ZuvoTheme.primaryForeground} /> : <Text style={styles.primaryBtnText}>Save Career Profile</Text>}
+            {savingCareer ? <ActivityIndicator color={theme.primaryForeground} /> : <Text style={styles.primaryBtnText}>Save Career Profile</Text>}
           </TouchableOpacity>
         </View>
 
@@ -437,8 +439,8 @@ export default function SettingsScreen() {
           <Switch
             value={isPrivate}
             onValueChange={handleTogglePrivacy}
-            trackColor={{ false: ZuvoTheme.surfaceElevated, true: ZuvoTheme.primary }}
-            thumbColor={isPrivate ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary}
+            trackColor={{ false: theme.surfaceElevated, true: theme.primary }}
+            thumbColor={isPrivate ? theme.primaryForeground : theme.secondary}
           />
         </View>
 
@@ -453,8 +455,8 @@ export default function SettingsScreen() {
               <Switch
                 value={Boolean(prefs[item.key])}
                 onValueChange={() => handleTogglePref(item.key)}
-                trackColor={{ false: ZuvoTheme.surfaceElevated, true: ZuvoTheme.primary }}
-                thumbColor={prefs[item.key] ? ZuvoTheme.primaryForeground : ZuvoTheme.secondary}
+                trackColor={{ false: theme.surfaceElevated, true: theme.primary }}
+                thumbColor={prefs[item.key] ? theme.primaryForeground : theme.secondary}
               />
             </View>
           ))}
@@ -463,7 +465,7 @@ export default function SettingsScreen() {
         <Text style={styles.sectionTitle}>Blocked & Muted Accounts</Text>
         <View style={styles.card}>
           {loadingSafety ? (
-            <ActivityIndicator color={ZuvoTheme.primary} />
+            <ActivityIndicator color={theme.primary} />
           ) : blockedList.length === 0 ? (
             <Text style={styles.rowSub}>No blocked or muted accounts.</Text>
           ) : (
@@ -488,7 +490,7 @@ export default function SettingsScreen() {
                     )}
                     {isBlocked && (
                       <TouchableOpacity style={styles.smallBtn} onPress={() => handleUnblock(targetId)}>
-                        <Text style={[styles.smallBtnText, { color: ZuvoTheme.danger }]}>Unblock</Text>
+                        <Text style={[styles.smallBtnText, { color: theme.danger }]}>Unblock</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -503,7 +505,7 @@ export default function SettingsScreen() {
           <TextInput
             style={styles.input}
             placeholder="Current Password"
-            placeholderTextColor={ZuvoTheme.muted}
+            placeholderTextColor={theme.muted}
             secureTextEntry
             value={currentPassword}
             onChangeText={setCurrentPassword}
@@ -511,14 +513,14 @@ export default function SettingsScreen() {
           <TextInput
             style={styles.input}
             placeholder="New Password (min 8 chars)"
-            placeholderTextColor={ZuvoTheme.muted}
+            placeholderTextColor={theme.muted}
             secureTextEntry
             value={newPassword}
             onChangeText={setNewPassword}
           />
           <TouchableOpacity style={styles.outlineBtn} onPress={handleChangePassword} disabled={savingPassword}>
             {savingPassword ? (
-              <ActivityIndicator color={ZuvoTheme.primary} />
+              <ActivityIndicator color={theme.primary} />
             ) : (
               <Text style={styles.outlineBtnText}>Update Password</Text>
             )}
@@ -536,7 +538,7 @@ export default function SettingsScreen() {
 
         <Text style={styles.sectionTitle}>Danger Zone</Text>
         <TouchableOpacity style={styles.dangerBtn} onPress={handleDeleteAccount}>
-          <Ionicons name="trash-outline" size={18} color={ZuvoTheme.danger} />
+          <Ionicons name="trash-outline" size={18} color={theme.danger} />
           <Text style={styles.dangerBtnText}>Delete Account</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -544,8 +546,8 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: ZuvoTheme.background },
+const createStyles = (theme: ThemeColors) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: theme.background },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -553,26 +555,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderColor: ZuvoTheme.border,
+    borderColor: theme.border,
   },
-  topTitle: { color: ZuvoTheme.primary, fontSize: 18, fontWeight: 'bold' },
+  topTitle: { color: theme.primary, fontSize: 18, fontWeight: 'bold' },
   content: { padding: 20, paddingBottom: 48 },
-  sectionTitle: { color: ZuvoTheme.primary, fontSize: 16, fontWeight: '700', marginTop: 18, marginBottom: 10 },
+  sectionTitle: { color: theme.primary, fontSize: 16, fontWeight: '700', marginTop: 18, marginBottom: 10 },
   card: {
-    backgroundColor: ZuvoTheme.surface,
+    backgroundColor: theme.surface,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: ZuvoTheme.border,
+    borderColor: theme.border,
     gap: 10,
   },
   bannerBox: {
     height: 96,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: ZuvoTheme.surfaceSubtle,
+    backgroundColor: theme.surfaceSubtle,
     borderWidth: 1,
-    borderColor: ZuvoTheme.borderStrong,
+    borderColor: theme.borderStrong,
   },
   bannerPlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 4 },
   avatarRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -581,49 +583,49 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     overflow: 'hidden',
-    backgroundColor: ZuvoTheme.surfaceElevated,
+    backgroundColor: theme.surfaceElevated,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: ZuvoTheme.borderStrong,
+    borderColor: theme.borderStrong,
   },
-  label: { color: ZuvoTheme.secondary, fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
+  label: { color: theme.secondary, fontSize: 12, fontWeight: '600', textTransform: 'uppercase' },
   input: {
-    backgroundColor: ZuvoTheme.surfaceSubtle,
+    backgroundColor: theme.surfaceSubtle,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: ZuvoTheme.borderStrong,
+    borderColor: theme.borderStrong,
     paddingHorizontal: 14,
     height: 46,
-    color: ZuvoTheme.primary,
+    color: theme.primary,
     fontSize: 15,
   },
   textArea: { height: 86, paddingTop: 12, textAlignVertical: 'top' },
   primaryBtn: {
-    backgroundColor: ZuvoTheme.primary,
+    backgroundColor: theme.primary,
     height: 46,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
   },
-  primaryBtnText: { color: ZuvoTheme.primaryForeground, fontWeight: '700', fontSize: 15 },
+  primaryBtnText: { color: theme.primaryForeground, fontWeight: '700', fontSize: 15 },
   outlineBtn: {
-    backgroundColor: ZuvoTheme.surfaceSubtle,
+    backgroundColor: theme.surfaceSubtle,
     borderWidth: 1,
-    borderColor: ZuvoTheme.borderStrong,
+    borderColor: theme.borderStrong,
     height: 46,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  outlineBtnText: { color: ZuvoTheme.primary, fontWeight: '600', fontSize: 15 },
+  outlineBtnText: { color: theme.primary, fontWeight: '600', fontSize: 15 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 },
-  rowTitle: { color: ZuvoTheme.primary, fontSize: 15, fontWeight: '600' },
-  rowSub: { color: ZuvoTheme.secondary, fontSize: 13, marginTop: 2 },
-  safetyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderColor: ZuvoTheme.border },
-  smallBtn: { backgroundColor: ZuvoTheme.surfaceSubtle, borderWidth: 1, borderColor: ZuvoTheme.borderStrong, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
-  smallBtnText: { color: ZuvoTheme.primary, fontSize: 12, fontWeight: '600' },
+  rowTitle: { color: theme.primary, fontSize: 15, fontWeight: '600' },
+  rowSub: { color: theme.secondary, fontSize: 13, marginTop: 2 },
+  safetyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6, borderBottomWidth: 1, borderColor: theme.border },
+  smallBtn: { backgroundColor: theme.surfaceSubtle, borderWidth: 1, borderColor: theme.borderStrong, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  smallBtnText: { color: theme.primary, fontSize: 12, fontWeight: '600' },
   dangerBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -635,5 +637,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(239,68,68,0.3)',
   },
-  dangerBtnText: { color: ZuvoTheme.danger, fontWeight: '700', fontSize: 15 },
+  dangerBtnText: { color: theme.danger, fontWeight: '700', fontSize: 15 },
 });
