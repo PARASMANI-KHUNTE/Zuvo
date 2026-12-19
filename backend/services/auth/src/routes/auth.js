@@ -19,6 +19,9 @@ const {
     changePassword,
     deleteAccount,
     getPublicProfile,
+    setupTwoFactor,
+    verifyTwoFactor,
+    disableTwoFactor,
     getAdminUsers,
     updateAdminUserStatus,
     updateAdminUserRole
@@ -188,6 +191,9 @@ router.put("/theme", authenticate, rateLimiter(3600, 300), validator(themeUpdate
 router.put("/profile", authenticate, rateLimiter(3600, 500), validator(updateProfileSchema), updateProfile);
 router.delete("/profile", authenticate, rateLimiter(3600, 500), deleteAccount);
 router.put("/change-password", authenticate, rateLimiter(3600, 500), validator(changePasswordSchema), changePassword);
+router.post("/2fa/setup", authenticate, rateLimiter(900, 20), setupTwoFactor);
+router.post("/2fa/verify", authenticate, rateLimiter(900, 30), verifyTwoFactor);
+router.post("/2fa/disable", authenticate, rateLimiter(900, 30), disableTwoFactor);
 router.get("/profile/:username", rateLimiter(3600, 500), getPublicProfile);
 
 router.get("/check-username/:username", rateLimiter(60, 60), checkUsername);

@@ -6,6 +6,21 @@ function resolveMongoUri(rawUri, dbName = "zuvo") {
     const cleanDb = String(dbName || "zuvo").trim();
     try {
         const parsed = new URL(uri);
+        // Azure Cosmos DB specific handling
+        if (parsed.hostname.includes('.documents.azure.com')) {
+            // Cosmos DB doesn't support retryWrites by default
+            let search = parsed.search;
+            if (search) {
+                search = search.replace(/retryWrites=true/gi, 'retryWrites=false');
+                search = search.replace(/&retryWrites=true/gi, '');
+                search = search.replace(/\?retryWrites=true/gi, '?');
+                parsed.search = search;
+            }
+            // Ensure TLS invalid certs flag for student account workarounds
+            if (!parsed.search.includes('tlsInvalidCerts')) {
+                parsed.search = parsed.search + (parsed.search ? '&' : '?') + 'tlsInvalidCerts=true';
+            }
+        }
         const pathPart = parsed.pathname.replace(/^\/+|\/+$/g, "");
         if (!pathPart) {
             parsed.pathname = `/${cleanDb}`;
@@ -40,19 +55,25 @@ const connectDB = async () => {
 
         const mongoURI = resolveMongoUri(uri, dbName);
 
+        // Detect Azure Cosmos DB hostname for compatibility settings
+        const parsedUri = new URL(uri);
+        const isCosmosDb = parsedUri.hostname?.includes('.documents.azure.com');
+
         const maxPoolSize = Math.max(5, Number.parseInt(process.env.MONGO_MAX_POOL_SIZE || "30", 10) || 30);
         const minPoolSize = Math.min(maxPoolSize, Math.max(1, Number.parseInt(process.env.MONGO_MIN_POOL_SIZE || "5", 10) || 5));
 
-        await mongoose.connect(mongoURI, {
+        const connOptions = {
             maxPoolSize,
             minPoolSize,
-            serverSelectionTimeoutMS: 5000,
-            socketTimeoutMS: 45000,
-            connectTimeoutMS: 10000,
-            retryWrites: true,
+            serverSelectionTimeoutMs: isCosmosDb ? 10000 : 5000,
+            socketTimeoutMs: 45000,
+            connectTimeoutMs: 10000,
+            retryWrites: false, // CRITICAL: Cosmos DB doesn't support retryWrites
             retryReads: true,
-            heartbeatFrequencyMS: 10000,
-        });
+            heartbeatFrequencyMs: 10000,
+        };
+
+        await mongoose.connect(mongoURI, connOptions);
 
         // FIX I1/174: Use structured logger and redact credentials from URI
         logger.info(`MongoDB connected: ${redactMongoUri(mongoURI)}`);

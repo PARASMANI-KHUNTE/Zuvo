@@ -40,7 +40,8 @@ exports.registerSchema = Joi.object({
 
 exports.loginSchema = Joi.object({
     email: Joi.string().email().required(),
-    password: Joi.string().required()
+    password: Joi.string().required(),
+    twoFactorCode: Joi.string().trim().max(12).allow("").optional()
 });
 
 exports.forgotPasswordSchema = Joi.object({

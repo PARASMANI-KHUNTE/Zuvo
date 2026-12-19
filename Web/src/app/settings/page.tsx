@@ -64,6 +64,10 @@ export default function SettingsPage() {
 
     // Change password state
     const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
+    const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(user?.twoFactorEnabled));
+    const [twoFactorSetup, setTwoFactorSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+    const [twoFactorCode, setTwoFactorCode] = useState("");
+    const [twoFactorBusy, setTwoFactorBusy] = useState(false);
     const [pwSaving, setPwSaving] = useState(false);
     const [pwStatus, setPwStatus] = useState<{ type: "success" | "error"; message: string } | null>(null);
     const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -100,6 +104,7 @@ export default function SettingsPage() {
 
     useEffect(() => {
         if (user) {
+            setTwoFactorEnabled(Boolean(user.twoFactorEnabled));
             setFormData({
                 name: user.name || "",
                 username: user.username || "",
@@ -513,17 +518,105 @@ export default function SettingsPage() {
                                     <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all duration-300 ${formData.isPrivate ? "right-1" : "left-1"}`} />
                                 </button>
                             </div>
-                            <div className="flex items-center justify-between p-4 bg-white/5 rounded-xl border border-white/5">
-                                <div>
-                                    <p className="font-bold text-slate-200">Two-Factor Authentication</p>
-                                    <p className="text-xs text-slate-500">Add an extra layer of security to your account.</p>
+                            <div className="p-4 bg-white/5 rounded-xl border border-white/5 space-y-4">
+                                <div className="flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="font-bold text-slate-200">Two-Factor Authentication (TOTP)</p>
+                                        <p className="text-xs text-slate-500">
+                                            {twoFactorEnabled
+                                                ? "Your account is protected with an authenticator app."
+                                                : "Add an extra layer of security with any TOTP authenticator app."}
+                                        </p>
+                                    </div>
+                                    {!twoFactorSetup && (
+                                        <button
+                                            type="button"
+                                            disabled={twoFactorBusy}
+                                            onClick={async () => {
+                                                setTwoFactorBusy(true);
+                                                try {
+                                                    if (twoFactorEnabled) {
+                                                        setTwoFactorSetup({ secret: "", otpauthUrl: "" });
+                                                    } else {
+                                                        const res = await apiClient.post("/auth/2fa/setup");
+                                                        setTwoFactorSetup(res.data?.data || null);
+                                                    }
+                                                } catch (err: any) {
+                                                    toast(err.response?.data?.message || "Could not start 2FA setup", "error");
+                                                } finally {
+                                                    setTwoFactorBusy(false);
+                                                }
+                                            }}
+                                            className={`text-xs font-bold px-4 py-2 rounded-lg transition-colors ${
+                                                twoFactorEnabled
+                                                    ? "text-rose-400 bg-rose-500/10 hover:bg-rose-500/20"
+                                                    : "text-primary bg-primary/10 hover:bg-primary/20"
+                                            }`}
+                                        >
+                                            {twoFactorEnabled ? "Disable 2FA" : "Enable"}
+                                        </button>
+                                    )}
                                 </div>
-                                <button
-                                    onClick={() => toast("Two-factor authentication is coming soon!", "info")}
-                                    className="text-xs font-bold text-primary hover:underline px-4 py-2 bg-primary/10 rounded-lg"
-                                >
-                                    Enable
-                                </button>
+
+                                {twoFactorSetup && (
+                                    <div className="p-4 rounded-xl bg-black/30 border border-white/10 space-y-3">
+                                        {!twoFactorEnabled && twoFactorSetup.secret && (
+                                            <div className="space-y-1.5">
+                                                <p className="text-xs text-zinc-300 font-medium">
+                                                    Add this setup key to Google Authenticator / 1Password / Authy:
+                                                </p>
+                                                <code className="block text-xs font-mono bg-white/[0.06] px-3 py-2 rounded-lg text-emerald-300 break-all select-all">
+                                                    {twoFactorSetup.secret}
+                                                </code>
+                                            </div>
+                                        )}
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                maxLength={6}
+                                                placeholder="Enter 6-digit code"
+                                                value={twoFactorCode}
+                                                onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                                                className="bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-zinc-500 w-44 focus:outline-none focus:border-white/30"
+                                            />
+                                            <button
+                                                type="button"
+                                                disabled={twoFactorBusy || twoFactorCode.length !== 6}
+                                                onClick={async () => {
+                                                    setTwoFactorBusy(true);
+                                                    try {
+                                                        const endpoint = twoFactorEnabled ? "/auth/2fa/disable" : "/auth/2fa/verify";
+                                                        await apiClient.post(endpoint, { code: twoFactorCode });
+                                                        const nextState = !twoFactorEnabled;
+                                                        setTwoFactorEnabled(nextState);
+                                                        setTwoFactorSetup(null);
+                                                        setTwoFactorCode("");
+                                                        if (user) setUser({ ...user, twoFactorEnabled: nextState });
+                                                        toast(nextState ? "Two-factor authentication enabled!" : "Two-factor authentication disabled.", "success");
+                                                    } catch (err: any) {
+                                                        toast(err.response?.data?.message || "Invalid 2FA code", "error");
+                                                    } finally {
+                                                        setTwoFactorBusy(false);
+                                                    }
+                                                }}
+                                                className="btn-primary !py-2 !px-4 text-xs disabled:opacity-50"
+                                            >
+                                                {twoFactorEnabled ? "Confirm Disable" : "Verify & Enable"}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setTwoFactorSetup(null);
+                                                    setTwoFactorCode("");
+                                                }}
+                                                className="btn-secondary !py-2 !px-3 text-xs"
+                                            >
+                                                Cancel
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
 

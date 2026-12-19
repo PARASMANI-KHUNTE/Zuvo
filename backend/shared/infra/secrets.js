@@ -22,12 +22,31 @@ class SecretManager {
         let value;
 
         switch (this.provider) {
-            case "vault":
-                // Placeholder for HashiCorp Vault integration
-                // value = await vaultClient.read(key);
-                logger.warn(`Vault provider requested for ${key} but not implemented. Falling back to ENV.`);
+            case "vault": {
+                const vaultAddr = (process.env.VAULT_ADDR || "").replace(/\/+$/, "");
+                const vaultToken = process.env.VAULT_TOKEN || "";
+                const vaultPath = (process.env.VAULT_SECRET_PATH || "v1/secret/data/zuvo").replace(/^\/+/, "");
+                if (vaultAddr && vaultToken && typeof fetch === "function") {
+                    try {
+                        const res = await fetch(`${vaultAddr}/${vaultPath}`, {
+                            headers: { "X-Vault-Token": vaultToken },
+                            signal: AbortSignal.timeout(3000),
+                        });
+                        if (res.ok) {
+                            const body = await res.json();
+                            const kvData = body?.data?.data || body?.data || {};
+                            if (kvData && kvData[key] !== undefined) {
+                                value = kvData[key];
+                                break;
+                            }
+                        }
+                    } catch (err) {
+                        logger.warn(`Vault lookup failed for ${key}, using ENV fallback: ${err.message}`);
+                    }
+                }
                 value = process.env[key];
                 break;
+            }
             case "env":
             default:
                 value = process.env[key];

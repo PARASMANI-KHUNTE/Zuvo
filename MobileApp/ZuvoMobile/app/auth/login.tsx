@@ -19,6 +19,8 @@ export default function LoginScreen() {
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [twoFactorCode, setTwoFactorCode] = useState('');
+    const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
     const [loading, setLoading] = useState(false);
     const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -40,7 +42,14 @@ export default function LoginScreen() {
             const response = await api.post('/api/v1/auth/login', {
                 email,
                 password,
+                ...(twoFactorCode.trim() ? { twoFactorCode: twoFactorCode.trim() } : {}),
             });
+
+            if (response.data?.twoFactorRequired) {
+                setRequiresTwoFactor(true);
+                Alert.alert('2FA Required', response.data?.message || 'Enter your 6-digit authenticator code.');
+                return;
+            }
 
             // Backend returns the token as 'accessToken'
             const backendToken = response.data.accessToken;
@@ -128,6 +137,21 @@ export default function LoginScreen() {
                         onChangeText={setPassword}
                     />
                 </View>
+
+                {requiresTwoFactor ? (
+                    <View style={styles.inputContainer}>
+                        <Text style={styles.label}>Authenticator Code (2FA)</Text>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="6-digit code"
+                            placeholderTextColor={ZuvoTheme.muted}
+                            keyboardType="number-pad"
+                            maxLength={6}
+                            value={twoFactorCode}
+                            onChangeText={(t) => setTwoFactorCode(t.replace(/\D/g, '').slice(0, 6))}
+                        />
+                    </View>
+                ) : null}
 
                 <TouchableOpacity
                     style={{ alignSelf: 'flex-end', marginBottom: 16 }}

@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const { asyncHandler, MessageBus, logger, models, audit, workspaceManifest, escapeRegex } = require("@zuvo/shared");
 const { evaluateAuthRisk } = require("../utils/fraudRisk");
 const { parseState, DEFAULT_MOBILE_REDIRECT_URI } = require("../utils/oauthState");
+const { generateTotpSecret, verifyTotpCode, buildOtpAuthUri } = require("../utils/totp");
 const User = models.User();
 
 const withQuery = (baseUri, query) => `${baseUri}${baseUri.includes("?") ? "&" : "?"}${query}`;
@@ -67,9 +68,11 @@ const sendTokenResponse = async (user, statusCode, res, req) => {
                 username: user.username,
                 role: user.role,
                 avatar: user.avatar,
+                twoFactorEnabled: Boolean(user.twoFactorEnabled),
                 accountStatus: user.accountStatus || "active",
                 hasSetUsername: user.hasSetUsername,
                 workspaceConfig: workspaceManifest.normalizeWorkspaceConfig(user.workspaceConfig),
+                savedPresets: Array.isArray(user.savedPresets) ? user.savedPresets : [],
                 uiPreferences: {
                     theme: workspaceManifest.normalizeThemeConfig(user.uiPreferences?.theme)
                 }
@@ -180,7 +183,7 @@ exports.login = asyncHandler(async (req, res, next) => {
     }
 
     // Include all states during login to allow reactivation
-    const user = await User.findOne({ email }).select("+password").setOptions({ includeAllStates: true });
+    const user = await User.findOne({ email }).select("+password +twoFactorSecret").setOptions({ includeAllStates: true });
     if (!user) {
         return res.status(401).json({ success: false, message: "Invalid credentials" });
     }
@@ -193,6 +196,24 @@ exports.login = asyncHandler(async (req, res, next) => {
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
         return res.status(401).json({ success: false, message: "Invalid credentials" });
+    }
+
+    if (user.twoFactorEnabled && user.twoFactorSecret) {
+        const twoFactorCode = String(req.body.twoFactorCode || "").trim();
+        if (!twoFactorCode) {
+            return res.status(200).json({
+                success: false,
+                twoFactorRequired: true,
+                message: "Two-factor authentication code required",
+            });
+        }
+        if (!verifyTotpCode(user.twoFactorSecret, twoFactorCode)) {
+            return res.status(401).json({
+                success: false,
+                twoFactorRequired: true,
+                message: "Invalid two-factor authentication code",
+            });
+        }
     }
 
     // Handle reactivation/state transition
@@ -459,7 +480,7 @@ exports.googleAuthSuccess = asyncHandler(async (req, res, next) => {
 exports.getMe = asyncHandler(async (req, res, next) => {
     logger.info(`getMe: ID: ${req.user?._id || req.user?.id}`);
     const user = await User.findById(req.user?._id || req.user?.id)
-        .select('-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -resetPasswordExpires -googleId')
+        .select('-refreshTokens -verificationToken -resetPasswordHash -otpAttempts -otpLockedUntil -deletionScheduledAt -resetPasswordExpires -googleId -twoFactorSecret -twoFactorPendingSecret')
         .lean();
     res.status(200).json({
         success: true,
@@ -515,6 +536,81 @@ exports.updateProfile = asyncHandler(async (req, res, next) => {
     res.status(200).json({ success: true, data: user });
 });
 
+// @route   POST /api/v1/auth/2fa/setup
+exports.setupTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (user.twoFactorEnabled) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is already enabled" });
+    }
+
+    const secret = generateTotpSecret();
+    user.twoFactorPendingSecret = secret;
+    await user.save({ validateBeforeSave: false });
+
+    const otpauthUrl = buildOtpAuthUri({
+        issuer: "Zuvo",
+        accountName: user.email || user.username || String(user._id),
+        secret,
+    });
+
+    res.status(200).json({
+        success: true,
+        data: { secret, otpauthUrl },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/verify
+exports.verifyTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorPendingSecret) {
+        return res.status(400).json({ success: false, message: "No pending 2FA setup found. Start setup first." });
+    }
+    if (!verifyTotpCode(user.twoFactorPendingSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorSecret = user.twoFactorPendingSecret;
+    user.twoFactorPendingSecret = undefined;
+    user.twoFactorEnabled = true;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication enabled",
+        data: { twoFactorEnabled: true },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/disable
+exports.disableTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is not enabled" });
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorEnabled = false;
+    user.twoFactorSecret = undefined;
+    user.twoFactorPendingSecret = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication disabled",
+        data: { twoFactorEnabled: false },
+    });
+});
+
 // @route   GET /api/v1/auth/profile/:username
 exports.getPublicProfile = asyncHandler(async (req, res, next) => {
     const user = await User.findOne({ username: req.params.username.toLowerCase() })
@@ -524,11 +620,161 @@ exports.getPublicProfile = asyncHandler(async (req, res, next) => {
     res.status(200).json({ success: true, data: user });
 });
 
+// @route   POST /api/v1/auth/2fa/setup
+exports.setupTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (user.twoFactorEnabled) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is already enabled" });
+    }
+
+    const secret = generateTotpSecret();
+    user.twoFactorPendingSecret = secret;
+    await user.save({ validateBeforeSave: false });
+
+    const otpauthUrl = buildOtpAuthUri({
+        issuer: "Zuvo",
+        accountName: user.email || user.username || String(user._id),
+        secret,
+    });
+
+    res.status(200).json({
+        success: true,
+        data: { secret, otpauthUrl },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/verify
+exports.verifyTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorPendingSecret) {
+        return res.status(400).json({ success: false, message: "No pending 2FA setup found. Start setup first." });
+    }
+    if (!verifyTotpCode(user.twoFactorPendingSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorSecret = user.twoFactorPendingSecret;
+    user.twoFactorPendingSecret = undefined;
+    user.twoFactorEnabled = true;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication enabled",
+        data: { twoFactorEnabled: true },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/disable
+exports.disableTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is not enabled" });
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorEnabled = false;
+    user.twoFactorSecret = undefined;
+    user.twoFactorPendingSecret = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication disabled",
+        data: { twoFactorEnabled: false },
+    });
+});
+
 // @route   GET /api/v1/auth/internal/user/:id
 exports.getInternalUser = asyncHandler(async (req, res, next) => {
     const user = await User.findById(req.params.id).select('-refreshTokens -verificationToken -resetPasswordHash -password -otpAttempts -otpLockedUntil').lean();
     if (!user) return res.status(404).json({ success: false, message: "User not found" });
     res.status(200).json({ success: true, data: user });
+});
+
+// @route   POST /api/v1/auth/2fa/setup
+exports.setupTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (user.twoFactorEnabled) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is already enabled" });
+    }
+
+    const secret = generateTotpSecret();
+    user.twoFactorPendingSecret = secret;
+    await user.save({ validateBeforeSave: false });
+
+    const otpauthUrl = buildOtpAuthUri({
+        issuer: "Zuvo",
+        accountName: user.email || user.username || String(user._id),
+        secret,
+    });
+
+    res.status(200).json({
+        success: true,
+        data: { secret, otpauthUrl },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/verify
+exports.verifyTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorPendingSecret) {
+        return res.status(400).json({ success: false, message: "No pending 2FA setup found. Start setup first." });
+    }
+    if (!verifyTotpCode(user.twoFactorPendingSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorSecret = user.twoFactorPendingSecret;
+    user.twoFactorPendingSecret = undefined;
+    user.twoFactorEnabled = true;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication enabled",
+        data: { twoFactorEnabled: true },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/disable
+exports.disableTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is not enabled" });
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorEnabled = false;
+    user.twoFactorSecret = undefined;
+    user.twoFactorPendingSecret = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication disabled",
+        data: { twoFactorEnabled: false },
+    });
 });
 
 // @route   GET /api/v1/auth/check-username/:username
@@ -750,4 +996,79 @@ exports.updateAdminUserRole = asyncHandler(async (req, res) => {
     });
 
     res.status(200).json({ success: true, data: user });
+});
+
+// @route   POST /api/v1/auth/2fa/setup
+exports.setupTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (user.twoFactorEnabled) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is already enabled" });
+    }
+
+    const secret = generateTotpSecret();
+    user.twoFactorPendingSecret = secret;
+    await user.save({ validateBeforeSave: false });
+
+    const otpauthUrl = buildOtpAuthUri({
+        issuer: "Zuvo",
+        accountName: user.email || user.username || String(user._id),
+        secret,
+    });
+
+    res.status(200).json({
+        success: true,
+        data: { secret, otpauthUrl },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/verify
+exports.verifyTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorPendingSecret) {
+        return res.status(400).json({ success: false, message: "No pending 2FA setup found. Start setup first." });
+    }
+    if (!verifyTotpCode(user.twoFactorPendingSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorSecret = user.twoFactorPendingSecret;
+    user.twoFactorPendingSecret = undefined;
+    user.twoFactorEnabled = true;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication enabled",
+        data: { twoFactorEnabled: true },
+    });
+});
+
+// @route   POST /api/v1/auth/2fa/disable
+exports.disableTwoFactor = asyncHandler(async (req, res) => {
+    const userId = req.user?._id || req.user?.id;
+    const code = String(req.body?.code || "").trim();
+    const user = await User.findById(userId).select("+twoFactorSecret +twoFactorPendingSecret");
+    if (!user) return res.status(404).json({ success: false, message: "User not found" });
+    if (!user.twoFactorEnabled || !user.twoFactorSecret) {
+        return res.status(400).json({ success: false, message: "Two-factor authentication is not enabled" });
+    }
+    if (!verifyTotpCode(user.twoFactorSecret, code)) {
+        return res.status(400).json({ success: false, message: "Invalid 6-digit authenticator code" });
+    }
+
+    user.twoFactorEnabled = false;
+    user.twoFactorSecret = undefined;
+    user.twoFactorPendingSecret = undefined;
+    await user.save({ validateBeforeSave: false });
+
+    res.status(200).json({
+        success: true,
+        message: "Two-factor authentication disabled",
+        data: { twoFactorEnabled: false },
+    });
 });
