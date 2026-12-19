@@ -27,6 +27,7 @@ export default function MarketplaceScreen() {
   const [listingType, setListingType] = useState<'' | 'sell' | 'rent' | 'service'>('');
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const [newType, setNewType] = useState<'sell' | 'rent' | 'service'>('sell');
@@ -38,12 +39,15 @@ export default function MarketplaceScreen() {
 
   const loadListings = useCallback(async (query = q, type = listingType) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (type) params.set('listingType', type);
       if (query.trim()) params.set('q', query.trim());
       const res = await api.get(`/api/v1/marketplace?${params.toString()}`);
       setListings(res.data?.data || []);
+    } catch (err: any) {
+      setLoadError(err?.response?.data?.message || 'Failed to load listings.');
     } finally {
       setLoading(false);
     }
@@ -62,7 +66,7 @@ export default function MarketplaceScreen() {
         description: description.trim(),
         category: category.trim() || 'general',
         pricing: { amount: Number(amount) || 0, currency: 'USD', billingUnit: newType === 'sell' ? 'one_time' : 'day' },
-        location: { coordinates: [77.6245, 12.9352], city: city.trim() },
+        ...(city.trim() ? { location: { city: city.trim() } } : {}),
       });
       if (res.data?.success) {
         setCreateOpen(false);
@@ -116,7 +120,14 @@ export default function MarketplaceScreen() {
 
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? (
-          <ActivityIndicator color={ZuvoTheme.primary} style={{ marginTop: 24 }} />
+          <ActivityIndicator color={theme.primary} style={{ marginTop: 24 }} />
+        ) : loadError ? (
+          <View style={{ alignItems: 'center', marginTop: 24, gap: 10 }}>
+            <Text style={[styles.empty, { marginTop: 0 }]}>{loadError}</Text>
+            <TouchableOpacity style={styles.pillActive} onPress={() => loadListings(q, listingType)}>
+              <Text style={[styles.pillText, { color: '#000' }]}>Retry</Text>
+            </TouchableOpacity>
+          </View>
         ) : listings.length === 0 ? (
           <Text style={styles.empty}>No listings yet. Tap + to post one.</Text>
         ) : (
